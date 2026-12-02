@@ -3,6 +3,8 @@
  * The behaviour – slices on eighth notes, two play heads with a cross-fade, retriggers chosen by a second button,
  * jump / tunnel / reverse / gate probabilities, the wave folder, the 46-step resonant filter, the grain time-stretch and
  * the 128-step sequencer – follows pikocore/src/main.cpp (MIT, Copyright (c) 2023 Zack Scholl). See LICENSE.
+ * This port's own: slices that start on the hits found in the sample (CUT = HITS, pv_cut.c), and the clock handed on,
+ * frame by frame, to the punch-in effects (pv_fx.c) and the tape (pv_tape.c), which the engine's output runs through.
  *
  * Like the original, the engine runs at its own tick rate: one tick = one 33 kHz frame of the sample, sped up or slowed
  * down by tempo / sample tempo. The filter, the gate and the retriggers count ticks, so everything scales with the tempo
@@ -15,6 +17,8 @@
 #define LPF_MAX    45
 #define HEAD_SHIFT 10
 #define XFADE      (1 << HEAD_SHIFT)
+#define XHIT       48                 /* CUT = HITS: a slice that is played comes in within 1.5 ms – the air auto-cut leaves before a hit */
+#define NO_END     1e30f
 #define NUM_RETRIGS 19
 #define GRAIN_LEN  2048.0f
 #define GRAIN_HOP  1024.0f
@@ -34,10 +38,11 @@ void pv_send(int cmd, int a, int b)
   VIBE_RELEASE();
   qw = w + 1;
 }
-volatile uint32_t pv_held;
-volatile int32_t pv_stutter, pv_dist_src;
+volatile uint32_t pv_held, pv_fx_bits;
+volatile int32_t pv_stutter, pv_dist_src, pv_fx_src = -1, pv_tape_mute, pv_rt_latency, pv_in_latency;
 volatile float pv_clk_bpm;
 pv_state_t pv_st;
+int32_t pv_cuts[PV_SLOTS][PV_CUTS];
 
 /* ---- the engine's own state (audio only) -------------------------------------------------------------------- */
 static uint32_t rng = 0x1234567u;
@@ -47,7 +52,8 @@ static int sample_slot, sample_set = -1, sample_beats = 16, frames_per_slice = 4
 static float source_bpm = 165;
 static int  valid_list[PV_SLOTS], valid_n;
 static float phase_sample[2];         /* source frames */
-static int  phase_head, phase_xfade;
+static int  phase_head, phase_xfade, xfade_len = XFADE;
+static float hit_end[2] = { NO_END, NO_END }, hit_g[2] = { 1.0f, 1.0f };   /* HITS: where a played slice stops (the next hit), and its gain */
 static int  direction[2] = { 1, 1 }, base_direction = 1;
 static int  select_beat, select_beat_freeze;
 static uint32_t beat_num_total;
@@ -73,6 +79,9 @@ static float tick_acc, out_now, out_prev, out_smooth, crush_hold; static float a
 static double eighth_acc; static int daw_align, daw_prev, daw_eighth_prev = -1; static float bpm_now = 165;
 static uint64_t clk_last, frame_now; static float clk_interval; static int clk_active, clk_paused;
 static int gate_out_left, last_midi_note = -1;
+/* this port: the hits, the break's own mute, a tempo a hand-made loop asks for, the clock for the effects and the tape */
+static int cut_on, mute_break, align_once; static float brk_g = 1.0f, bpm_force, bpm_force_ref;
+static float eng_buf[VIBE_MAX_BLOCK], fr_buf[VIBE_MAX_BLOCK]; static int32_t e8_buf[VIBE_MAX_BLOCK];
 
 /* ---- helpers after the original ---------------------------------------------------------------------------- */
 static int retrig_len(int index)
@@ -116,6 +125,7 @@ static void restart_loop_from_beginning(void)
   reset_retrig_fx();
   beat_num_total = 0; select_beat = 0; select_beat_freeze = 0;
   phase_sample[0] = phase_sample[1] = 0; phase_head = 0; phase_xfade = 0; phase_retrig = 0;
+  hit_end[0] = hit_end[1] = NO_END; hit_g[0] = hit_g[1] = 1.0f;
   ts_phase = 0; ts_init = 0; eighth_acc = 0; btn_reset = 1;
 }
 
@@ -125,6 +135,34 @@ static void do_start_everything(void)
 }
 
 static inline int held(int i) { return (int)((pv_held >> i) & 1u) || i == tap_slice; }
+
+/* where slice e's hit is (CUT = HITS: the cut auto-cut found next to its grid line), or the line itself where it found none */
+static int hit_of(int e)
+{
+  int nc = pv_slots[sample_slot].cuts;
+  if (nc > 0 && nc <= PV_CUTS && (e * nc) % sample_beats == 0) { int p = pv_cuts[sample_slot][e * nc / sample_beats]; if (p >= 0 && p < slot_len) return p; }
+  return (int)(((int64_t)e * frames_per_slice) % slot_len);
+}
+
+/* where a slice starts: on the grid, as the Pikocore cuts – or, for a slice that is PLAYED with CUT = HITS, on its hit */
+static float slice_pos(int beat, int hit)
+{
+  int64_t eff = (int64_t)beat << flag_half_time;
+  if (hit && sample_beats > 0) return (float)hit_of((int)(eff % sample_beats));
+  return (float)((eff * frames_per_slice) % slot_len);
+}
+
+/* HITS: the head has just been put on a played slice's hit. It comes in fast, and it stops where the next slice's hit begins
+ * if it gets there before its beat is over (it began late): the next hit is the next slice's, not this one's tail. */
+static void hit_start(int beat, int both)
+{
+  int h = phase_head; float pos = phase_sample[h];
+  if (both) { phase_sample[1 - h] = pos; phase_xfade = 0; hit_g[1 - h] = 1.0f; hit_end[1 - h] = NO_END; }
+  else phase_xfade = xfade_len = XHIT;
+  if (flag_half_time || sample_beats < 1) return;
+  int e = beat % sample_beats, next = e + 1 < sample_beats ? hit_of(e + 1) : slot_len;
+  if ((float)next - pos < (float)(frames_per_slice - 96) && (float)next - pos > 256.0f) hit_end[h] = (float)(next - 64);
+}
 
 static float pitch_factor(void)
 {
@@ -224,7 +262,8 @@ static void beat_logic(int transport_beat)
 
 static void new_slice(void)              /* a beat that is not eaten by a retrigger: choose the next slice */
 {
-  int do_switch = 1;
+  int do_switch = 1, slot_before = sample_slot;
+  int played = 0, first = 0;               /* HITS: this slice is chosen (a pad, the sequencer, a jump), not just the next one */
   /* tunnel: another sample for this beat */
   int add = 0;
   if (prob_tunnel > 0 && valid_n > 1 && randint(0, 255) < prob_tunnel) add = randint(0, valid_n - 1);
@@ -233,33 +272,41 @@ static void new_slice(void)              /* a beat that is not eaten by a retrig
     if (valid_list[idx] != sample_slot || add) refresh_sample_timing(valid_list[idx]);
   }
   beat_onset = 0;
-  if (do_lock_clock) select_beat = (int)(beat_num_total % (uint32_t)sample_beats);
+  if (do_lock_clock || align_once) select_beat = (int)(beat_num_total % (uint32_t)sample_beats);
   else select_beat++;
+  align_once = 0;
   if (flag_half_time) { select_beat++; if (select_beat % 2) select_beat++; }
   if (select_beat >= sample_beats) { do_switch = 0; select_beat = 0; }
-  if (prob_jump > 0 && randint(0, 255) < prob_jump) select_beat = randint(0, sample_beats - 1);
+  if (prob_jump > 0 && randint(0, 255) < prob_jump) { select_beat = randint(0, sample_beats - 1); played = 1; }
   if (prob_gate > 0 && randint(0, 255) < prob_gate) noise_gate_thresh_use = frames_per_slice * randint(800, 1000) / 1000;
   else noise_gate_thresh_use = noise_gate_thresh;
-  if (btn_reset) { btn_reset = 0; select_beat = 0; }
-  if (seq_play && seq_len > 0) select_beat = seq_mem[beat_num_total % (uint32_t)seq_len] % sample_beats;
+  if (btn_reset) { btn_reset = 0; select_beat = 0; played = first = 1; }
+  if (seq_play && seq_len > 0) { select_beat = seq_mem[beat_num_total % (uint32_t)seq_len] % sample_beats; played = 1; }
   if (button_on < NB) {
-    select_beat = (button_on + select_beat_freeze) % sample_beats;
+    select_beat = (button_on + select_beat_freeze) % sample_beats; played = 1;
     if (seq_rec && seq_len < 128) seq_mem[seq_len++] = (uint8_t)select_beat;   /* record what is held */
   }
-  if (tap_slice >= 0 && button_on == NB) select_beat = tap_slice % sample_beats;
+  if (tap_slice >= 0 && button_on == NB) { select_beat = tap_slice % sample_beats; played = 1; }
   tap_slice = -1;
+  if (sample_slot != slot_before) played = 1;
   if (midi_out) {                         /* each slice a note (the Pikocore's MIDI out: 8 notes, C major from C2) */
     static const uint8_t notes[8] = { 36, 38, 40, 41, 43, 45, 47, 48 };
     if (last_midi_note >= 0) vibe_midi_send(0x80, (uint8_t)last_midi_note, 0);
     last_midi_note = notes[select_beat % 8]; vibe_midi_send(0x90, (uint8_t)last_midi_note, 127);
   }
-  if (do_switch) { phase_head = 1 - phase_head; phase_xfade = XFADE; }
-  phase_sample[phase_head] = (float)((select_beat * (frames_per_slice << flag_half_time)) % slot_len);
+  /* HITS: a slice that is played starts on its hit. A break that simply plays on keeps to the grid – its own feel, as with GRID */
+  int hit = cut_on && played && pv_slots[sample_slot].cuts > 0;
+  if (hit) do_switch = 1;
+  if (do_switch) { phase_head = 1 - phase_head; phase_xfade = xfade_len = XFADE; }
   if (prob_dir > 0) {
     int r = randint(0, 255);
     if (direction[phase_head] == base_direction) { if (r < prob_dir) direction[phase_head] = 1 - base_direction; }
     else if (r > prob_dir) direction[phase_head] = base_direction;
   } else direction[phase_head] = base_direction;
+  if (!direction[phase_head]) hit = 0;    /* (backwards: from the line, as ever) */
+  phase_sample[phase_head] = slice_pos(select_beat, hit);
+  hit_g[phase_head] = 1.0f; hit_end[phase_head] = NO_END;
+  if (hit) hit_start(select_beat << flag_half_time, first);
 }
 
 static void tick(int audio_tick, float inc)   /* one engine step: inc = source frames this tick (1, or less on a beat) */
@@ -282,6 +329,7 @@ static void tick(int audio_tick, float inc)   /* one engine step: inc = source f
       for (int i = 0; i < 2; i++) {
         if (direction[i]) { phase_sample[i] += 1; if (phase_sample[i] >= (float)(slot_len - 1)) phase_sample[i] = 0; }
         else { if (phase_sample[i] < 1) phase_sample[i] = (float)(slot_len - 2); else phase_sample[i] -= 1; }
+        if (phase_sample[i] >= hit_end[i]) { hit_g[i] *= 0.93f; if (hit_g[i] < 1e-4f) hit_g[i] = 0; }   /* HITS: the next slice's hit is not ours */
       }
     }
     if (fx_retrig && audio_tick) {
@@ -299,8 +347,11 @@ static void tick(int audio_tick, float inc)   /* one engine step: inc = source f
         if (retrig_pitch_up) retrig_pitch_change++; else if (retrig_pitch_down) retrig_pitch_change--;
         if (retrig_count >= retrig_max && !(pv_stutter && button_on == NB)) reset_retrig_fx();
         else if (retrig_count >= retrig_max) retrig_count = 0;   /* F4 held: keep stuttering */
-        phase_head = 1 - phase_head; phase_xfade = XFADE;
-        phase_sample[phase_head] = (float)((select_beat * (frames_per_slice << flag_half_time)) % slot_len);
+        phase_head = 1 - phase_head; phase_xfade = xfade_len = XFADE;
+        { int hit = cut_on && direction[phase_head] && pv_slots[sample_slot].cuts > 0;    /* (HITS: every repeat is the hit) */
+          phase_sample[phase_head] = slice_pos(select_beat, hit);
+          hit_g[phase_head] = 1.0f; hit_end[phase_head] = NO_END;
+          if (hit) phase_xfade = xfade_len = XHIT; }
       }
     }
   }
@@ -308,11 +359,15 @@ static void tick(int audio_tick, float inc)   /* one engine step: inc = source f
   /* the sample under the heads */
   float a;
   if (ts_active) a = audio_now;
-  else if (phase_xfade == 0) a = raw_val((int)phase_sample[phase_head]);
-  else {
+  else if (phase_xfade == 0) {
+    a = raw_val((int)phase_sample[phase_head]);
+    if (hit_g[phase_head] != 1.0f) { a = 128.0f + (a - 128.0f) * hit_g[phase_head]; if (lofi) a = (float)(int)a; }
+  } else {
     if (audio_tick) phase_xfade--;
     float u = raw_val((int)phase_sample[phase_head]), v = raw_val((int)phase_sample[1 - phase_head]);
-    float t = (float)phase_xfade / (float)XFADE;
+    if (hit_g[phase_head] != 1.0f) u = 128.0f + (u - 128.0f) * hit_g[phase_head];
+    if (hit_g[1 - phase_head] != 1.0f) v = 128.0f + (v - 128.0f) * hit_g[1 - phase_head];
+    float t = (float)phase_xfade / (float)xfade_len;
     a = u * (1.0f - t) + v * t;
     if (lofi) a = (float)(int)a;
   }
@@ -361,6 +416,7 @@ void pv_engine_init(float host_rate)
     lpf_b0[k] = (1 - cw) * 0.5f / a0; lpf_b1[k] = (1 - cw) / a0; lpf_a1[k] = -2 * cw / a0; lpf_a2[k] = (1 - al) / a0;
   }
   noise_gate_thresh = noise_gate_thresh_use = 1 << 30;
+  pv_fx_init(host_rate); pv_tape_init(host_rate);
   restart_loop_from_beginning();
 }
 
@@ -390,6 +446,7 @@ static void read_knobs(void)
   flag_half_time = vibe_param_get(P_HALF) > 0.5f;
   do_lock_clock = vibe_param_get(P_LOCK) > 0.5f;
   base_direction = vibe_param_get(P_DIR) > 0.5f ? 0 : 1;
+  cut_on = vibe_param_get(P_CUT) > 0.5f; mute_break = vibe_param_get(P_MUTE_BREAK) > 0.5f;
   if (valid_n > 0) sample_set = (int)vibe_param_get(P_SAMPLE) % valid_n; else sample_set = 0;
   noise_gate_thresh = gate_knob > 3700 ? frames_per_slice * 4 : frames_per_slice * (gate_knob * 1000 / 4095) / 1000;
   if (noise_gate_thresh < 1) noise_gate_thresh = 1;
@@ -418,15 +475,27 @@ static void commands(void)
       eighth_acc = -1.0;                /* the pulse is the beat: fire it now */
       break; }
     case C_TAP: tap_slice = c.a; break;
+    case C_ALIGN: align_once = 1; break;
+    case C_TAPE_REC: case C_TAPE_ERASE: case C_TAPE_UNDO: case C_TAPE_REBAR:
+      pv_tape_cmd(c.cmd, c.a, bpm_now, vibe_param_get(P_TEMPO),
+                  (!do_mute && !clk_paused ? RUN_PLAY : 0) | (!daw_prev && !clk_active ? RUN_INTERNAL : 0) | (!do_mute && !mute_break ? RUN_BREAK : 0));
+      break;
     }
   }
   VIBE_RELEASE();
   qr = w;
 }
 
-void pv_engine_audio(float *l, float *r, int frames)
+void pv_engine_audio(const float *in, float *l, float *r, int frames)
 {
+  if (frames > VIBE_MAX_BLOCK) frames = VIBE_MAX_BLOCK;
   commands();
+  { float want;                                         /* a loop made by hand is the clock now: from its top, at its tempo */
+    if (pv_tape_take_restart(&want)) {
+      do_start_everything(); restart_loop_from_beginning();
+      bpm_force = want; bpm_force_ref = vibe_param_get(P_TEMPO);
+      pv_st.req_bpm = want; VIBE_RELEASE(); pv_st.req_gen = pv_st.req_gen + 1;   /* (the control turns TEMPO there; until then: held here) */
+    } }
   refresh_valid();
   VIBE_ACQUIRE();                                      /* the slots' flags first, then their data */
   if (!pv_slots[sample_slot].valid || pv_slots[sample_slot].len != slot_len) {   /* the control took it away: another */
@@ -441,6 +510,7 @@ void pv_engine_audio(float *l, float *r, int frames)
   if (!daw && daw_prev) do_mute = 1;                   /* the DAW stopped: so do we (as on MIDI STOP) */
   daw_prev = daw;
   float bpm_param = vibe_param_get(P_TEMPO);
+  if (bpm_force > 0) { if (bpm_param != bpm_force_ref) bpm_force = 0; else bpm_param = bpm_force; }
   if (clk_active && clk_interval > 0) {
     float since = (float)(frame_now - clk_last);
     if (since > 2.5f * clk_interval) clk_paused = 1;   /* two pulses missing: hold and mute, as the Pikocore does */
@@ -454,24 +524,29 @@ void pv_engine_audio(float *l, float *r, int frames)
   if (stretch < 1.1f) { if (ts_active) { phase_sample[0] = phase_sample[1] = ts_phase; phase_xfade = 0; ts_init = 0; } ts_active = 0; }
   else if (!ts_active) { ts_phase = phase_sample[phase_head]; ts_init = 0; reset_retrig_fx(); ts_active = 1; }
 
-  float peak = 0;
+  float peak = 0, bgk = 1.0f - vd_coef(0.004f, SR);
   float smooth_c = 1.0f - vd_coef(1.0f / (VD_TAU * 9000.0f), SR);   /* (PIKO: the PWM's RC filter after the pin – a guess) */
   for (int n = 0; n < frames; n++) {
-    int transport_beat = 0;
+    int transport_beat = 0; float frac = 0;
     if (daw) {
-      int e8 = (int)((tp->beat + n * per_frame) * 2.0 + 1e-9);
+      double q8 = (tp->beat + n * per_frame) * 2.0 + 1e-9;
+      int e8 = (int)q8; frac = (float)(q8 - (double)e8); if (frac < 0) frac = 0;
       if (e8 != daw_eighth_prev) {
         transport_beat = 1; daw_eighth_prev = e8;
         if (daw_align) {                               /* joined mid-song: the slice the song is at (resume_transport_phase) */
           int b = sample_beats > 0 ? sample_beats : 1, m = (e8 - 1) % b; if (m < 0) m += b;
           select_beat = m; daw_align = 0;
         }
-        beat_num_total = (uint32_t)(e8 > 0 ? e8 - 1 : 0);   /* the song's eighth: CLOCK LOCK follows the song */
+        beat_num_total = (uint32_t)(e8 - 1);            /* the song's eighth (beat_logic adds the one): CLOCK LOCK and the tape follow the song */
       }
     } else if (!clk_active) {
       eighth_acc += bpm_now / 30.0 / SR;
       if (eighth_acc >= 1.0) { eighth_acc -= 1.0; transport_beat = 1; }
-    } else if (eighth_acc < 0) { eighth_acc = 0; transport_beat = 1; }
+      frac = (float)eighth_acc;
+    } else {
+      if (eighth_acc < 0) { eighth_acc = 0; transport_beat = 1; }
+      frac = clk_interval > 0 ? (float)(frame_now - clk_last) / clk_interval : 0; if (frac > 0.999f) frac = 0.999f;
+    }
 
     float o = 0;
     if (valid_n && !clk_paused) {
@@ -494,12 +569,16 @@ void pv_engine_audio(float *l, float *r, int frames)
     out_smooth += (o - out_smooth) * (lofi == 1 ? smooth_c : 1.0f);
     float y = out_smooth * level;
     if (y > 1) y = 1; if (y < -1) y = -1;
-    l[n] = r[n] = y;
-    float ay = y < 0 ? -y : y; if (ay > peak) peak = ay;
+    brk_g += ((mute_break ? 0.0f : 1.0f) - brk_g) * bgk;
+    eng_buf[n] = y * brk_g; e8_buf[n] = (int32_t)beat_num_total; fr_buf[n] = frac;
     if (gate_out_left > 0) { if (--gate_out_left == 0) vibe_gate_out(0); }
     frame_now++;
   }
   if (gate_out_left > 0) vibe_gate_out(1);
+  /* the break, the input and the tape through the punch-in effects, onto the tape and out (pv_tape.c) */
+  pv_mix(in, eng_buf, e8_buf, fr_buf, (!do_mute && !clk_paused && valid_n ? RUN_PLAY : 0) | (!daw && !clk_active ? RUN_INTERNAL : 0) | (!do_mute && !mute_break ? RUN_BREAK : 0),
+         bpm_now, l, r, frames);
+  for (int n = 0; n < frames; n++) { float ay = l[n] < 0 ? -l[n] : l[n]; if (ay > peak) peak = ay; }
 
   /* for the display */
   pv_st.slot = sample_slot; pv_st.beat = select_beat; pv_st.beats = sample_beats;
