@@ -229,10 +229,20 @@ with the firmware.
 
 Your own: **K1 again (LOAD)** browses the host's media (the VIBE's card or a USB stick, the Playground's media folder,
 the plugin's) and loads WAV files (8, 16, 24 or 32 bit, float, mono or stereo, any rate) into slots 5 to 16. A WAV
-dropped onto the window is loaded too. Named the Pikocore way, `mybreak_bpm150_beats8.wav` (beats are quarter notes),
-a file brings its tempo and length along. Without that PIKOVIBE takes a little silence off the front and works the
+dropped onto the plugin's window is loaded too (the Playground takes a dropped folder as media, not single files).
+Named the Pikocore way, `mybreak_bpm150_beats8.wav` (beats are quarter notes), a file brings its tempo and length along. Without that PIKOVIBE takes a little silence off the front and works the
 length out: the number of beats that puts the tempo between 70 and 190 BPM (as near to 130 as it gets), and three, six
 or twelve beats where the hits say so clearly.
+
+Several WAVs dropped at once each get a slot of their own, until the twelve are full. SAVE remembers which file is in
+which slot. When a file's stick is not in at the next start, or the browser has not let the page read its folder
+again yet (after a reload it wants one click on the Playground's media button), the slot waits for it: the LOAD page
+says how many samples wait, and they come in the moment the stick or the folder does. A load that fails (the file is
+gone, it is no WAV) leaves the slot as it was. A waiting slot is kept for its sample: a dropped file takes another one.
+
+SAMPLE stays on the sample it is on when the slots around it fill and empty; only its number moves along. In the
+list, a file name too long for its row shows its beginning and its end (the end is what tells `…_01` from `…_02`),
+and the FM-1's knob list, which has eleven characters, does the same.
 
 ## The DAW, the clock, saving
 
@@ -322,6 +332,32 @@ emulator page in a headless browser (it reports 1,764 frames of latency), with a
 bars grabbed by 1.1 carry three clicks, heard again on every lap, and the same two bars grabbed by 1.1.1 carry none.
 Each fault has its own test now, and all 125 scripted runs made before give the same output and pass through the
 same states in 1.1.1 as in 1.1.
+
+Version 1.1.2 came out of building on the loader. A sample saved from a stick or a folder was forgotten when that
+source was not there at the next start, and in a browser that is every reload until the folder is allowed again.
+Several files dropped at once all went into one slot, a load that failed emptied the slot it was meant for, and the
+LOAD page drew a question mark in front of every folder (a character the SDK's font does not have). A long sample name
+ran under the next card on the display: it now takes two lines there, and ends in … where it has one.
+
+These changes were then read by reviewers who had not written them, each finding checked by a second one. Eleven
+held, and all are fixed. A save in the first moments after a start, while the saved WAVs were still on their way in,
+wrote empty paths and forgot every sample (a host that never draws did not load them at all). A slot that waited for
+its stick was the next dropped file's target, and the stick's WAV could come in over a newer one. SAMPLE could end on
+another break than the one saved, and another break played until the saved one was in. A WAV whose header claims a
+chunk of two gigabytes hung or crashed the firmware. On the display and the FM-1's screen, the LOAD page's lower
+rows could not be touched, its title, path, names and sizes ran into each other, a name with an umlaut could be cut
+inside the character (and was then drawn to its end, over what stands beside it), and a long name's message covered
+the logo.
+
+15 scripted runs cover the loader's first faults (sticks that come and go, a start without the stick and a save in
+between, five and fourteen files dropped together, a file that is no WAV, a stick pulled while it is read, the tape
+erased in the moment it becomes a sample); run against 1.1.1, they show each of them. The eleven findings have 62
+checks of their own, among them WAVs with broken headers and a host that never draws, and the build before the fixes
+fails the checks of every one of the eleven. Of the 130 runs made before, 127 give the same output and pass through
+the same states in 1.1.2 as in 1.1.1. Three differ, as meant: in two a saved sample plays from the first frame (1.1.1
+played another break for the first 150 ms), and in one, with all twelve slots full at the start, the LOAD page names
+slot 5 (1.1.1 named slot 8 there). 43 runs of random events (keys, knobs, drops, sticks pulled) end with no slot lost
+and nothing hung.
 
 Not tested: real VIBE hardware (only prototypes exist), a real FM-1 under Link, and human ears on a real loop pedal
 session. Reports are welcome.

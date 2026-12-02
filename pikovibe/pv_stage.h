@@ -355,7 +355,7 @@ void vibe_on_stage(uint16_t *fb, int w, int h)
   { int lw = vg_text("PIKO", 20, 4, VG_BIG | VG_X2, ACCENT, VG_LEFT); vg_text("VIBE", 20 + lw, 4, VG_BIG | VG_X2, TEXT, VG_LEFT); }
   vg_round(212, 8, 262, 48, 8, PANEL);
   vg_tri(226, 32, 238, 22, 238, 42, DIM); vg_tri(460, 32, 448, 22, 448, 42, DIM);
-  value_text(P_SAMPLE, b, sizeof b); st_fit(b, VG_BIG, 190);
+  value_text(P_SAMPLE, b, sizeof b); fit_dots(b, sizeof b, VG_BIG, 190);
   vg_text(b, 343, 9, VG_BIG, TEXT, VG_CENTER);
   vg_text("SAMPLE  ·  A", 343, 36, VG_SMALL, DIM, VG_CENTER);
   vg_round(490, 12, 40, 40, 8, PANEL);

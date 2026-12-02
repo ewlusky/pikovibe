@@ -140,12 +140,76 @@ static void stage_event(const vibe_event *e);
 static void stage_let_go(void);
 
 /* ---- small text helpers (no libc) ---------------------------------------------------------------------------- */
-static int scpy(char *d, const char *s, int max) { int n = 0; while (s && s[n] && n < max - 1) { d[n] = s[n]; n++; } d[n] = 0; return n; }
+/* A text that was cut in the middle of a character: that piece goes. (The font's reader steps over as many bytes as a lead
+ * byte announces, two or three, and does not look for the end on the way: a lone lead byte at the end takes it past the 0.) */
+static int utf8_end(char *s) __attribute__((noinline));   /* (seldom needed: not copied into every place that copies a text) */
+static int utf8_end(char *s)
+{
+  int i = 0;
+  while (s[i]) {
+    unsigned char c = (unsigned char)s[i]; int n = (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : 1;
+    for (int k = 1; k < n; k++) if (!s[i + k]) { s[i] = 0; return i; }
+    i += n;
+  }
+  return i;
+}
+static int scpy(char *d, const char *s, int max) { int n = 0; while (s && s[n] && n < max - 1) { d[n] = s[n]; n++; } d[n] = 0; return s && s[n] ? utf8_end(d) : n; }
 static int scat(char *d, const char *s, int max) { int n = 0; while (d[n]) n++; return n + scpy(d + n, s, max - n); }
 static char lc(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 static void say(const char *s) { scpy(toast, s, sizeof toast); toast_t = 45; }
 static int starts(const char *s, const char *p) { while (*p) if (*s++ != *p++) return 0; return 1; }
 static const char *plain(const char *s) { return (unsigned char)s[0] >= 0x80 ? "-" : s; }   /* (an FM-1's screen has no dash) */
+static void fit_dots(char *s, int max, int font, int w)   /* a text too wide for its place ends in … (a sample has its file's name: up to 39 characters) */
+{
+  char t[64]; int n = 0;
+  if (vg_text_width(s, font) <= w) return;
+  while (s[n]) n++;
+  while (n > 0) {
+    n--; while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) n--;   /* a whole character off */
+    while (n > 0 && s[n - 1] == ' ') n--;                             /* and the blank before it */
+    if (n + 4 > max || n + 4 > (int)sizeof t) continue;
+    for (int i = 0; i < n; i++) t[i] = s[i];
+    t[n] = 0; scat(t, "…", sizeof t);
+    if (vg_text_width(t, font) <= w) { scpy(s, t, max); return; }
+  }
+  s[0] = 0;
+}
+static void fit_mid(char *s, int max, int font, int w)    /* a file's name too wide for its place: its beginning, … and its end – the end tells one of a pack from the next (…_01, …_02) */
+{
+  char t[160]; int n = 0, e, k = 0;
+  if (vg_text_width(s, font) <= w) return;
+  while (s[n]) n++;
+  for (e = n; e > 0 && k < 12; k++) { e--; while (e > 0 && ((unsigned char)s[e] & 0xC0) == 0x80) e--; }   /* its last twelve characters */
+  for (int h = e; h > 0; ) {                              /* and as much of its beginning as fits before them */
+    h--; while (h > 0 && ((unsigned char)s[h] & 0xC0) == 0x80) h--;
+    if (h + 4 + (n - e) >= (int)sizeof t) continue;
+    for (int i = 0; i < h; i++) t[i] = s[i];
+    t[h] = 0; scat(t, "…", sizeof t); scat(t, s + e, sizeof t);
+    if (vg_text_width(t, font) <= w) { scpy(s, t, max); return; }
+  }
+  fit_dots(s, max, font, w);                              /* (no room for both) */
+}
+/* a value on its card (w wide): big; a longer one smaller; a sample's long name on two lines, broken at a blank, _ or -
+ * (else where the line is full) – what the second line cannot hold ends in … */
+static void value_card(const char *v, int x, int y, int w)
+{
+  char a[64], c[64], k; int cut = -1, skip = 0;
+  if (vg_text_width(v, VG_BIG) <= w) { vg_text(v, x, y, VG_BIG, TEXT, VG_LEFT); return; }
+  if (vg_text_width(v, VG_MED) <= w) { vg_text(v, x, y, VG_MED, TEXT, VG_LEFT); return; }
+  scpy(a, v, sizeof a);
+  for (int i = 1; a[i]; i++) {                         /* the last place to break at that the first line fits before */
+    int sp = a[i] == ' ', e = sp ? i : i + 1;          /* (a blank goes, _ and - stay on the first line) */
+    if ((!sp && a[i] != '_' && a[i] != '-') || !a[e]) continue;
+    k = a[e]; a[e] = 0; if (vg_text_width(a, VG_MED) <= w) { cut = e; skip = sp; } a[e] = k;
+  }
+  if (cut < 0) for (int i = 1; a[i]; i++) {            /* one long word: as much of it as fits */
+    if (((unsigned char)a[i] & 0xC0) == 0x80) continue;
+    k = a[i]; a[i] = 0; if (vg_text_width(a, VG_MED) <= w) cut = i; a[i] = k;
+  }
+  if (cut < 0) cut = 1;
+  scpy(c, a + cut + skip, sizeof c); a[cut] = 0; fit_dots(c, sizeof c, VG_MED, w);
+  vg_text(a, x, y - 3, VG_MED, TEXT, VG_LEFT); vg_text(c, x, y + 14, VG_MED, TEXT, VG_LEFT);
+}
 
 static void held_update(void)
 {
@@ -216,14 +280,25 @@ static int note_hold(int k, int down)                  /* a note on a slice (k 0
 #define USER_SLOTS (PV_SLOTS - PV_BUILTIN)
 #define SAVE_P 64
 static char user_path[USER_SLOTS][256];
+/* SAMPLE counts the slots that hold something – so when a slot comes or goes, the same number means another slot. on_slot is
+ * the slot SAMPLE is on: looked up whenever the number has changed (a knob, the host, the stage: sample_on), and the number is
+ * moved along when slots before that one come and go (slot_set). It can be a slot that is still to come: what was saved, on
+ * its way in or waiting for its stick. SAMPLE is on it when it comes – unless it was turned meanwhile. */
+static int on_slot = -1, on_idx = -1, saved_slot = -1;
+static int boot = 1;                                   /* the start: SAMPLE is looked at when everything is set up */
+static uint32_t ever;                                  /* the slots that have held something since the start: the audio may have read those */
+#define SAVE_ON (SAVE_P - 1)                           /* (1.1.2) the last number saved is no parameter: the slot SAMPLE is on, + 1 · 0: an older file */
 typedef struct { uint32_t magic; int32_t n; float p[SAVE_P]; int32_t seq_len; uint8_t seq[128]; char path[USER_SLOTS][256]; } save_t;
 typedef struct { uint32_t magic; float p[21]; int32_t seq_len; uint8_t seq[128]; char path[USER_SLOTS][256]; } save09_t;   /* what 0.9 wrote */
 static union { save_t v; save09_t old; } sv;
+static int sample_on(void);
+static void sample_to(int slot);
 static void save_state(int quiet)
 {
   sv.v.magic = 0x32564B50u;   /* "PKV2" */
   sv.v.n = P_COUNT;
   for (int i = 0; i < SAVE_P; i++) sv.v.p[i] = i < P_COUNT ? pget(i) : 0;
+  sv.v.p[SAVE_ON] = (float)(sample_on() + 1);
   sv.v.seq_len = pv_st.seq_len; for (int i = 0; i < 128; i++) sv.v.seq[i] = pv_st.seq[i];
   for (int i = 0; i < USER_SLOTS; i++) scpy(sv.v.path[i], user_path[i], 256);
   int r = vibe_store_write("state.bin", &sv.v, sizeof sv.v);
@@ -232,24 +307,39 @@ static void save_state(int quiet)
 static void queue_load(const char *path, int slot, int restore);
 static int take_load(int slot, const char *file);
 static void input_apply(void);
+static int was_filled(const char *p) { return p[0] != 0; }   /* did a slot of yours hold something when this was saved? */
+static int saved_on(int idx, char (*path)[256])        /* a file from before 1.1.2 names SAMPLE by its number among the slots that held something then: which slot was that? */
+{
+  int n = PV_BUILTIN, k;
+  for (int i = 0; i < USER_SLOTS; i++) if (was_filled(path[i])) n++;
+  k = (idx < 0 ? 0 : idx) % n;
+  if (k < PV_BUILTIN) return k;
+  k -= PV_BUILTIN;
+  for (int i = 0; i < USER_SLOTS; i++) if (was_filled(path[i]) && k-- == 0) return PV_BUILTIN + i;
+  return 0;
+}
 static void load_state(int at_start)
 {
-  int got = vibe_store_read("state.bin", &sv, sizeof sv), seq_len; const uint8_t *seq; char (*path)[256];
+  int got = vibe_store_read("state.bin", &sv, sizeof sv), seq_len, on = -1; const uint8_t *seq; char (*path)[256];
   if (got == (int)sizeof sv.v && sv.v.magic == 0x32564B50u) {
     for (int i = 0; i < P_COUNT && i < sv.v.n && i < SAVE_P; i++) pset(i, sv.v.p[i]);
     seq_len = sv.v.seq_len; seq = sv.v.seq; path = sv.v.path;
+    on = (int)sv.v.p[SAVE_ON] - 1;
   } else if (got == (int)sizeof sv.old && sv.old.magic == 0x31564B50u) {   /* "PKV1": the first 21 parameters are the same */
     for (int i = 0; i < 21; i++) pset(i, sv.old.p[i]);
     seq_len = sv.old.seq_len; seq = sv.old.seq; path = sv.old.path;
   } else { if (!at_start) say("NOTHING SAVED"); return; }
+  if (on < 0 || on >= PV_SLOTS) on = saved_on((int)pget(P_SAMPLE), path);
   pset(P_SEQREC, 0);
   if (at_start) pset(P_MUTE_BREAK, 0);                 /* the tape is blank after a start: the break must be heard */
+  if (at_start) saved_slot = on;                       /* (vibe_on_init: SAMPLE is on that slot, also while its WAV is still to come) */
+  else if (pv_slots[on].valid) sample_to(on);          /* loaded by hand: the slots are what they are – SAMPLE goes to the one it was saved on if that holds something */
   pv_send(C_SEQ_CLEAR, 0, 0);
   for (int i = 0; i < seq_len && i < 128; i++) pv_send(C_SEQ_SET, i, seq[i]);
   pv_send(C_SEQ_LEN, seq_len, 0);
   if (at_start) for (int i = 0; i < USER_SLOTS; i++) if (path[i][0]) {
     if (starts(path[i], "store:")) { if (take_load(PV_BUILTIN + i, path[i] + 6) == 0) scpy(user_path[i], path[i], 256); }
-    else queue_load(path[i], PV_BUILTIN + i, 1);
+    else { scpy(user_path[i], path[i], 256); queue_load(path[i], PV_BUILTIN + i, 1); }   /* the slot is that WAV's from here on: a save before it is in keeps it, and nothing else is put there unasked */
   }
   input_apply();
   if (!at_start) say("LOADED");
@@ -288,27 +378,85 @@ static uint8_t filebuf[FILEBUF];
 static char cur[VIBE_MEDIA_PATH], lines[64][160]; static int nlines, sel, top, list_want = 1;
 static char srcs[2048];
 enum { J_IDLE, J_WAIT, J_READ };
-static struct { int state; char path[VIBE_MEDIA_PATH]; int slot, restore; uint64_t off; uint32_t b0; } job;
-static struct { char path[VIBE_MEDIA_PATH]; int slot, restore; } jq[16]; static int jq_n;
-static int restore_n; static float restore_sample;   /* WAVs that come back after a start: the saved choice of sample stays */
-static int load_slot = PV_BUILTIN;
+static struct { int state; char path[VIBE_MEDIA_PATH]; int slot, restore, was, fresh; uint64_t off; uint32_t b0, gen; } job;   /* was: the slot held a sample when the job took it · fresh: it never has, since the start */
+static struct { char path[VIBE_MEDIA_PATH]; int slot, restore; } jq[16]; static int jq_n;   /* restore: a WAV that comes back (after a start, when its stick comes) – SAMPLE is not moved to it */
+static uint32_t src_wait;                              /* your slots (bit 0: slot 5) whose WAV waits for its source – a stick that is not in, a folder the browser may not read yet */
+static uint32_t src_gen;                               /* how often a source has come */
+static struct { int state, slot, was; uint32_t b0; } bnc; static int take_no;   /* the tape on its way into a slot (>SLOT, further down) */
+static int load_slot = PV_BUILTIN, load_hand;          /* the slot the LOAD page names · chosen by hand (F3 / F4)? */
 static char load_err[64];
 
 static const char *field(const char *l, int k) { while (k-- > 0) { while (*l && *l != '\t') l++; if (*l) l++; } return l; }
 static int ends_wav(const char *s) { int n = 0; while (s[n]) n++; return n > 4 && s[n - 4] == '.' && lc(s[n - 3]) == 'w' && lc(s[n - 2]) == 'a' && lc(s[n - 1]) == 'v'; }
 
+static int srcs_read(void) { int r = vibe_media_sources(srcs, sizeof srcs - 1); srcs[r > 0 ? r : 0] = 0; return r > 0; }   /* the host's sources, now */
+static int src_listed(const char *path)                /* is the source that path begins with among them? */
+{
+  int k = 0;
+  while (path[k] && path[k] != '/') k++;
+  for (const char *p = srcs; *p; ) {
+    int i = 0; while (i < k && p[i] == path[i]) i++;
+    if (i == k && p[i] == '\t') return 1;
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+  }
+  return 0;
+}
+static int src_here(const char *path) { return srcs_read() && src_listed(path); }
+static int slot_busy(int slot)                         /* is a WAV, or the tape, on its way into it? */
+{
+  if ((job.state != J_IDLE && job.slot == slot) || (bnc.state && bnc.slot == slot)) return 1;
+  for (int q = 0; q < jq_n; q++) if (jq[q].slot == slot) return 1;
+  return 0;
+}
+static int slot_waits(int slot) { return slot >= PV_BUILTIN && ((src_wait >> (slot - PV_BUILTIN)) & 1u); }   /* does its WAV wait for its source? */
 static void queue_load(const char *path, int slot, int restore)
 {
   if (jq_n >= 16) return;
   scpy(jq[jq_n].path, path, VIBE_MEDIA_PATH); jq[jq_n].slot = slot; jq[jq_n].restore = restore; jq_n++;
-  if (restore && !restore_n++) restore_sample = pget(P_SAMPLE);
-}
-static int next_free_slot(void)
-{
-  for (int i = PV_BUILTIN; i < PV_SLOTS; i++) if (!pv_slots[i].valid && !user_path[i - PV_BUILTIN][0]) return i;
-  return load_slot;
 }
 static int valid_index_of(int slot) { int n = 0; for (int i = 0; i < PV_SLOTS; i++) { if (i == slot) return n; if (pv_slots[i].valid) n++; } return 0; }
+static int slot_of_index(int idx)                      /* the slot SAMPLE = idx plays (as the engine counts: the valid ones, round and round) · -1: none */
+{
+  int v = 0, n = 0;
+  for (int i = 0; i < PV_SLOTS; i++) if (pv_slots[i].valid) v++;
+  if (!v || idx < 0) return -1;
+  idx %= v;
+  for (int i = 0; i < PV_SLOTS; i++) if (pv_slots[i].valid && n++ == idx) return i;
+  return -1;
+}
+static int sample_on(void)                             /* the slot SAMPLE is on */
+{
+  int i = (int)pget(P_SAMPLE);
+  if (i != on_idx || on_slot < 0 || (!pv_slots[on_slot].valid && !slot_waits(on_slot) && !slot_busy(on_slot))) { on_idx = i; on_slot = slot_of_index(i); }   /* turned – or nothing is to come into that slot any more */
+  return on_slot;
+}
+static void sample_to(int slot) { on_slot = slot; on_idx = valid_index_of(slot); pset(P_SAMPLE, (float)on_idx); }   /* SAMPLE onto a slot that holds something */
+static void slot_set(int slot, int v)                  /* a slot comes (1) or goes (0): what SAMPLE is on stays what it is on */
+{
+  int now;
+  if (boot) { pv_slots[slot].valid = v; if (v) ever |= 1u << slot; return; }
+  sample_on();
+  now = slot_of_index(on_idx);                         /* what plays: the slot SAMPLE is on – or, while that one is still to come, the one its number means meanwhile */
+  pv_slots[slot].valid = v; if (v) ever |= 1u << slot;
+  if (on_slot >= 0 && pv_slots[on_slot].valid) now = on_slot;
+  if (now >= 0 && pv_slots[now].valid && valid_index_of(now) != on_idx) { on_idx = valid_index_of(now); pset(P_SAMPLE, (float)on_idx); }
+}
+static int next_free_slot(void)                        /* the slot the LOAD page names next: the first empty one */
+{
+  for (int i = PV_BUILTIN; i < PV_SLOTS; i++) if (!pv_slots[i].valid && !user_path[i - PV_BUILTIN][0]) return i;
+  if (slot_waits(load_slot) && !load_hand)             /* none is empty: the one it names – but, unless chosen by hand, not one whose WAV waits while another does not */
+    for (int i = PV_BUILTIN; i < PV_SLOTS; i++) if (!slot_waits(i)) return i;
+  return load_slot;
+}
+static void load_next(void) { int s = next_free_slot(); if (s != load_slot) { load_slot = s; load_hand = 0; } }
+static int load_target(void)                           /* where a WAV goes now: the slot the LOAD page names · while another is still on its way into that one
+                                                          (several dropped at once, LOAD pressed again), the next empty slot · -1: there is none */
+{
+  if (!slot_busy(load_slot)) return load_slot;
+  for (int i = PV_BUILTIN; i < PV_SLOTS; i++) if (!pv_slots[i].valid && !user_path[i - PV_BUILTIN][0] && !slot_busy(i)) return i;
+  return -1;
+}
 
 /* the file's own name tells its tempo and length the Pikocore way: "my break_bpm150_beats8.wav" */
 static int num_after(const char *s, const char *key)
@@ -320,7 +468,7 @@ static int num_after(const char *s, const char *key)
   return 0;
 }
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-static int decode_wav(int n, int slot, const char *name)
+static int decode_wav(int n, int slot, const char *name)   /* -1: not a WAV this can read – said before a single frame is written, the slot is as it was */
 {
   if (n < 44 || rd32(filebuf) != 0x46464952u || rd32(filebuf + 8) != 0x45564157u) { scpy(load_err, "NOT A WAV FILE", 64); return -1; }
   int fmt = 0, ch = 0, bits = 0; uint32_t rate = 0; const uint8_t *data = 0; uint32_t dlen = 0;
@@ -334,6 +482,7 @@ static int decode_wav(int n, int slot, const char *name)
       data = filebuf + p + 8; dlen = sz; if ((int64_t)(p + 8) + dlen > n) dlen = (uint32_t)(n - p - 8);
       break;
     }
+    if (sz > (uint32_t)(n - p - 8)) break;             /* a chunk that says it is longer than the file: no step is taken with that number */
     p += 8 + (int)sz + (int)(sz & 1);
   }
   if (!data || !ch || !rate || !(fmt == 1 || fmt == 3) || !(bits == 8 || bits == 16 || bits == 24 || bits == 32)) { scpy(load_err, "UNSUPPORTED WAV", 64); return -1; }
@@ -386,22 +535,37 @@ static int decode_wav(int n, int slot, const char *name)
   pv_slot *s = &pv_slots[slot];
   s->len = out; s->beats = beats * 2; s->bpm_x100 = bpm_x100;
   const char *b = name; for (const char *p = name; *p; p++) if (*p == '/') b = p + 1;
-  int k = 0; while (b[k] && b[k] != '.' && k < 39) { s->name[k] = b[k]; k++; } s->name[k] = 0;
+  int k = 0; while (b[k] && b[k] != '.' && k < 39) { s->name[k] = b[k]; k++; } s->name[k] = 0; utf8_end(s->name);
   pv_overview(slot);
   pv_autocut(slot);
   return 0;
 }
 
+static void media_back(void);
+static void job_end(const char *err)                   /* the job is over · err: it failed – nothing was written, so the slot is what it was before */
+{
+  int j = job.slot - PV_BUILTIN;
+  if (err) {
+    VIBE_RELEASE(); slot_set(job.slot, job.was);
+    if (!job.was && !slot_waits(job.slot)) user_path[j][0] = 0;
+    if (err != load_err) scpy(load_err, err, 64);
+    say(load_err);
+  }
+  job.state = J_IDLE;
+  if (src_wait) media_back();                          /* (one whose source came while its slot was busy) */
+}
 static void job_step(void)
 {
   for (int guard = 0; guard < 64; guard++) {
     if (job.state == J_IDLE) {
-      if (!jq_n) return;
+      if (!jq_n || bnc.state) return;                  /* (the tape on its way into a slot: that first) */
       scpy(job.path, jq[0].path, VIBE_MEDIA_PATH); job.slot = jq[0].slot; job.restore = jq[0].restore;
       for (int i = 1; i < jq_n; i++) jq[i - 1] = jq[i];
       jq_n--;
-      pv_slots[job.slot].valid = 0; VIBE_RELEASE();    /* the audio lets go of it … */
-      job.b0 = pv_st.blocks; job.off = 0; job.state = J_READ; load_err[0] = 0;
+      job.was = pv_slots[job.slot].valid; job.fresh = !((ever >> job.slot) & 1u);
+      job.off = 0; job.gen = src_gen; job.state = J_READ; load_err[0] = 0;
+      slot_set(job.slot, 0); VIBE_RELEASE();           /* the audio lets go of it … */
+      job.b0 = pv_st.blocks;
       say("LOADING …");
     }
     if (job.state == J_READ) {
@@ -409,24 +573,40 @@ static void job_step(void)
       int want = FILEBUF - (int)job.off; if (want > (1 << 20)) want = 1 << 20;
       int r = vibe_media_read(job.path, job.off, filebuf + job.off, want);
       if (r == VIBE_MEDIA_PENDING) return;
-      if (r < 0) { scpy(load_err, "FILE GONE", 64); say("FILE GONE"); job.state = J_IDLE; user_path[job.slot - PV_BUILTIN][0] = 0; if (job.restore && !--restore_n) pset(P_SAMPLE, restore_sample); continue; }
+      if (r < 0) {
+        if (job.restore && job.gen != src_gen) { job.gen = src_gen; job.off = 0; continue; }   /* a source came while it was asked for: once more, from the top */
+        if (job.restore && !job.was && !src_here(job.path)) {   /* what was saved, and its source is not here: the slot waits for it (media_back) */
+          scpy(user_path[job.slot - PV_BUILTIN], job.path, 256); src_wait |= 1u << (job.slot - PV_BUILTIN);
+          say("SAMPLES WAIT FOR THEIR MEDIA"); job_end(0);
+        } else job_end("FILE GONE");
+        continue;
+      }
       if (r == 0) { job.state = J_WAIT; continue; }
       job.off += (uint64_t)r; continue;
     }
-    if (job.state == J_WAIT) {                         /* … two whole blocks later it surely has */
+    if (job.state == J_WAIT) {                         /* … two whole blocks later it surely has. (A WAV that comes back into a slot that has held nothing since
+                                                          the start does not wait: the audio has never read that slot – and so a host that does not draw, the
+                                                          plugin with its window closed, gets its samples too) */
       VIBE_ACQUIRE();
-      if (pv_st.blocks - job.b0 < 2) return;
-      int ok = decode_wav((int)job.off, job.slot, job.path) == 0;
-      if (ok) {
-        VIBE_RELEASE(); pv_slots[job.slot].valid = 1;
-        scpy(user_path[job.slot - PV_BUILTIN], job.path, 256);
-        if (!job.restore) pset(P_SAMPLE, (float)valid_index_of(job.slot));
+      if (!(job.restore && job.fresh) && pv_st.blocks - job.b0 < 2) return;
+      if (decode_wav((int)job.off, job.slot, job.path) == 0) {
+        VIBE_RELEASE(); slot_set(job.slot, 1);
+        scpy(user_path[job.slot - PV_BUILTIN], job.path, 256); src_wait &= ~(1u << (job.slot - PV_BUILTIN));
+        if (!job.restore) sample_to(job.slot);
         say(pv_slots[job.slot].name);
-        load_slot = next_free_slot();
-      } else { say(load_err); user_path[job.slot - PV_BUILTIN][0] = 0; }
-      if (job.restore && !--restore_n) pset(P_SAMPLE, restore_sample);
-      job.state = J_IDLE;
+        job_end(0);
+        load_next();
+      } else job_end(load_err);
     }
+  }
+}
+static void media_back(void)                           /* a source has come: the WAVs that waited for it come in (SAMPLE stays on its slot: slot_set) */
+{
+  if (!srcs_read()) return;
+  for (int j = 0; j < USER_SLOTS; j++) {
+    if (!((src_wait >> j) & 1u) || jq_n >= 16 || slot_busy(PV_BUILTIN + j) || !src_listed(user_path[j])) continue;   /* (busy: something else is on its way into that slot – if it fails, job_end asks again) */
+    src_wait &= ~(1u << j);
+    queue_load(user_path[j], PV_BUILTIN + j, 1);
   }
 }
 
@@ -442,8 +622,8 @@ static void list_step(void)
     for (char *p = srcs; *p && nlines < 64; ) {
       char *nl = p; while (*nl && *nl != '\n') nl++;
       /* "<key>\t<flags>\t<label>" -> a row "s\t<key>\t<label>" */
-      char key[64]; int k = 0; while (p[k] && p[k] != '\t' && p[k] != '\n' && k < 63) { key[k] = p[k]; k++; } key[k] = 0;
-      const char *lab = field(p, 2); char labb[96]; int m = 0; while (lab[m] && lab[m] != '\n' && m < 95) { labb[m] = lab[m]; m++; } labb[m] = 0;
+      char key[64]; int k = 0; while (p[k] && p[k] != '\t' && p[k] != '\n' && k < 63) { key[k] = p[k]; k++; } key[k] = 0; utf8_end(key);
+      const char *lab = field(p, 2); char labb[96]; int m = 0; while (lab[m] && lab[m] != '\n' && m < 95) { labb[m] = lab[m]; m++; } labb[m] = 0; utf8_end(labb);
       scpy(lines[nlines], "s\t", 160); scat(lines[nlines], key, 160); scat(lines[nlines], "\t", 160); scat(lines[nlines], labb[0] ? labb : key, 160);
       nlines++; p = *nl ? nl + 1 : nl;
     }
@@ -452,11 +632,11 @@ static void list_step(void)
   int r = vibe_media_list(cur, 0, buf, sizeof buf - 1);
   if (r == VIBE_MEDIA_PENDING) return;
   list_want = 0; nlines = 0;
-  if (r < 0) { cur[0] = 0; list_want = 1; return; }
+  if (r < 0) { cur[0] = 0; list_want = 1; sel = top = 0; return; }   /* the folder is gone (a stick pulled): back to the sources */
   buf[r] = 0;
   for (char *p = buf; *p && nlines < 64; ) {
     char *nl = p; while (*nl && *nl != '\n') nl++;
-    int len = (int)(nl - p); char ln[160]; if (len > 159) len = 159; for (int i = 0; i < len; i++) ln[i] = p[i]; ln[len] = 0;
+    int len = (int)(nl - p); char ln[160]; if (len > 159) len = 159; for (int i = 0; i < len; i++) ln[i] = p[i]; ln[len] = 0; utf8_end(ln);
     if (ln[0] == 'd' || ends_wav(field(ln, 2))) scpy(lines[nlines++], ln, 160);
     p = *nl ? nl + 1 : nl;
   }
@@ -476,8 +656,24 @@ static void browse_open(void)
   if (l[0] == 's') { const char *k = field(l, 1); int i = 0; while (k[i] && k[i] != '\t' && i < 200) { cur[i] = k[i]; i++; } cur[i] = 0; list_want = 1; sel = top = 0; return; }
   char p[VIBE_MEDIA_PATH]; scpy(p, cur, sizeof p); scat(p, "/", sizeof p); scat(p, field(l, 2), sizeof p);
   if (l[0] == 'd') { scpy(cur, p, sizeof cur); list_want = 1; sel = top = 0; }
-  else { queue_load(p, load_slot, 0); user_path[load_slot - PV_BUILTIN][0] = 0; }
+  else { int s = load_target(); if (s < 0) say("ONE MOMENT …"); else queue_load(p, s, 0); }
 }
+
+static const char *link_name(const char *s)            /* a name for the FM-1's knob list, which shows eleven characters: of a longer one its beginning, .. and its end */
+{
+  static char d[12]; int n = 0;
+  while (s[n]) n++;
+  if (n > 11 && ends_wav(s)) n -= 4;                   /* (a file: first without its .wav) */
+  if (n <= 11) { for (int i = 0; i < n; i++) d[i] = s[i]; d[n] = 0; return d; }
+  for (int i = 0; i < 4; i++) d[i] = s[i];
+  d[4] = d[5] = '.';
+  for (int i = 0; i < 5; i++) d[6 + i] = s[n - 5 + i];
+  d[11] = 0;
+  return d;
+}
+
+static int load_reading(void) { return job.state != J_IDLE; }                 /* a file is being read: the LOAD page's last line says how far */
+static int load_rows(void) { return load_reading() || src_wait ? 8 : 9; }     /* the rows of its list (the last row's place is the status line's while there is one) */
 
 /* ---- the tape's keys -------------------------------------------------------------------------------------------- */
 static int tape_hold; static uint32_t tape_hold_b; static uint64_t erase_until;
@@ -521,7 +717,7 @@ static void take_save(int slot)
   h.magic = 0x31545650u; h.len = s->len; h.beats = s->beats; h.bpm_x100 = s->bpm_x100; scpy(h.name, s->name, 40);
   memcpy(filebuf, &h, sizeof h); memcpy(filebuf + sizeof h, pv_pool[slot], (size_t)s->len * 2);
   take_file(f, slot);
-  char *p = user_path[slot - PV_BUILTIN]; p[0] = 0;
+  char *p = user_path[slot - PV_BUILTIN]; p[0] = 0; src_wait &= ~(1u << (slot - PV_BUILTIN));
   if (vibe_store_write(f, filebuf, (int)sizeof h + s->len * 2) == 0) { scpy(p, "store:", 256); scat(p, f, 256); }
 }
 static int take_load(int slot, const char *file)       /* at the start only: the audio does not run yet */
@@ -531,27 +727,26 @@ static int take_load(int slot, const char *file)       /* at the start only: the
   memcpy(&h, filebuf, sizeof h);
   if (h.magic != 0x31545650u || h.len < 64 || h.len > PV_SLOT_FRAMES || h.beats < 1 || h.beats > 128 || n < (int)sizeof h + h.len * 2) return -1;
   memcpy(pv_pool[slot], filebuf + sizeof h, (size_t)h.len * 2);
-  pv_slot *s = &pv_slots[slot]; s->len = h.len; s->beats = h.beats; s->bpm_x100 = h.bpm_x100; h.name[39] = 0; scpy(s->name, h.name, 40);
-  pv_overview(slot); pv_autocut(slot); s->valid = 1;
+  pv_slot *s = &pv_slots[slot]; s->len = h.len; s->beats = h.beats; s->bpm_x100 = h.bpm_x100; h.name[39] = 0; scpy(s->name, h.name, 40); utf8_end(s->name);
+  pv_overview(slot); pv_autocut(slot); slot_set(slot, 1);
   return 0;
 }
-static struct { int state, slot; uint32_t b0; } bnc; static int take_no;
 static void bounce_start(void)
 {
   if (!pv_st.tape_has) { say("THE TAPE IS BLANK"); return; }
   if (pv_st.tape_rec) { say("STOP THE RECORDING FIRST"); return; }
   if (job.state != J_IDLE || jq_n || bnc.state || grb.state) { say("ONE MOMENT …"); return; }
-  bnc.slot = load_slot; pv_slots[bnc.slot].valid = 0; VIBE_RELEASE();
-  bnc.b0 = pv_st.blocks; bnc.state = 1;
+  bnc.slot = load_slot; bnc.was = pv_slots[bnc.slot].valid; bnc.state = 1;
+  slot_set(bnc.slot, 0); VIBE_RELEASE();
+  bnc.b0 = pv_st.blocks;
 }
 static void bounce_step(void)
 {
   if (bnc.state != 1) return;
   VIBE_ACQUIRE();
   if (pv_st.blocks - bnc.b0 < 2) return;               /* the audio has let go of the slot */
-  bnc.state = 0;
   int slot = bnc.slot, L = pv_st.tape_len, e8 = pv_st.tape_e8, off = pv_st.tape_off; float bpm = pv_st.tape_bpm;
-  if (!pv_st.tape_has || L < 256 || L > PV_TAPE_MAX || e8 < 1 || e8 > 128) { say("THE TAPE IS BLANK"); return; }
+  if (!pv_st.tape_has || L < 256 || L > PV_TAPE_MAX || e8 < 1 || e8 > 128) { say("THE TAPE IS BLANK"); VIBE_RELEASE(); slot_set(slot, bnc.was); bnc.state = 0; return; }   /* (nothing was written: SAMPLE, if it was on that slot, still is) */
   const int16_t *t = pv_tape_data(pv_st.tape_buf);
   int k = (L + PV_SLOT_FRAMES - 1) / PV_SLOT_FRAMES, out = L / k, peak = 1;   /* longer than a slot: every 2nd or 3rd frame, the tempo says so */
   if (off < 0 || off >= L) off = 0;
@@ -566,13 +761,13 @@ static void bounce_step(void)
   s->len = out; s->beats = e8; s->bpm_x100 = (int)(bpm * 100.0f * (float)k + 0.5f);
   scpy(s->name, "TAPE ", 40); scat(s->name, vg_itoa(++take_no, n), 40);
   pv_overview(slot); pv_autocut(slot);
-  VIBE_RELEASE(); s->valid = 1;
+  VIBE_RELEASE(); slot_set(slot, 1); bnc.state = 0;
   take_save(slot);
-  pset(P_SAMPLE, (float)valid_index_of(slot));
+  sample_to(slot);
   pset(P_MUTE_BREAK, 0); pv_tape_mute = 1;             /* the hand-over: the loop plays on as the break, the tape turns unheard */
   pv_send(C_ALIGN, 0, 0);                              /* ... from the slice the tape is at */
   { char m[48]; scpy(m, "THE TAPE IS NOW SAMPLE ", sizeof m); scat(m, vg_itoa(valid_index_of(slot) + 1, n), sizeof m); say(m); }
-  load_slot = next_free_slot();
+  load_next();
 }
 
 /* ---- GRAB: the bars just played, kept after they were played (the tape always listens: pv_tape.c) --------------------- */
@@ -621,6 +816,7 @@ static void input_apply(void)
 static uint32_t req_seen;
 static void poll(void)                                 /* the jobs that wait for the audio or the host: from every event and every draw */
 {
+  sample_on();                                         /* (SAMPLE turned since the last look: it is on what its number means now) */
   job_step(); list_step(); bounce_step(); grab_step();
   uint32_t g = pv_st.req_gen;
   if (g != req_seen) {                                 /* a loop made by hand set the tempo: TEMPO goes there */
@@ -666,10 +862,14 @@ void vibe_on_init(float sr)
   for (int i = 0; i < PV_BUILTIN; i++) pv_autocut(i);
   { char p[8]; int x, y, pad; vibe_media_dropped(p, 0, &pad, &x, &y); }   /* ask for drops: a WAV onto the window loads it */
   load_state(1);
+  boot = 0; on_idx = (int)pget(P_SAMPLE); on_slot = saved_slot;   /* SAMPLE is on the slot it was saved on – also when that one's WAV is still to come */
+  if (on_slot >= 0 && pv_slots[on_slot].valid) sample_to(on_slot);
+  sample_on();
   load_slot = next_free_slot();
   list_want = 1;
   fx_update(); held_update();
   say("PIKOVIBE");
+  poll();                                              /* what was saved starts to come in now, not with the first picture: a host that does not draw sends events only */
 }
 
 /* ---- events ------------------------------------------------------------------------------------------------ */
@@ -745,8 +945,8 @@ static void soft_key(int k, int down)
     switch (k) {
     case 0: browse_up(); break;
     case 1: browse_open(); break;
-    case 2: load_slot = load_slot > PV_BUILTIN ? load_slot - 1 : PV_SLOTS - 1; break;
-    case 3: load_slot = load_slot < PV_SLOTS - 1 ? load_slot + 1 : PV_BUILTIN; break;
+    case 2: load_slot = load_slot > PV_BUILTIN ? load_slot - 1 : PV_SLOTS - 1; load_hand = 1; break;
+    case 3: load_slot = load_slot < PV_SLOTS - 1 ? load_slot + 1 : PV_BUILTIN; load_hand = 1; break;
     case 4: if (vibe_media_add(1) < 0) say("NO FOLDER DIALOG HERE"); break;
     case 5: if (shift) load_state(0); else save_state(0); break;
     }
@@ -852,8 +1052,11 @@ static void touch(int id, int x, int y)
   if (help) { help = 0; return; }
   int t = touch_tab(x, y);
   if (t >= 0) { open_k(t); return; }
-  if (y >= VAL_Y - 2 && y < 282) { if (v != V_LOAD) { t_kind = 1; t_col = (x - 10) / 115; if (t_col < 0) t_col = 0; if (t_col > 3) t_col = 3; t_y = y; } return; }
-  if (v == V_LOAD) { if (y >= 96 && y < 280) { int i = top + (y - 96) / 20; if (i < nlines) { if (i == sel) browse_open(); else sel = i; } } return; }
+  if (v == V_LOAD) {                                   /* a row of its list, down to the last one drawn (the page has no value cards) */
+    if (y >= 96 && y < 96 + load_rows() * 20) { int i = top + (y - 96) / 20; if (i < nlines) { if (i == sel) browse_open(); else sel = i; } }
+    return;
+  }
+  if (y >= VAL_Y - 2 && y < 282) { t_kind = 1; t_col = (x - 10) / 115; if (t_col < 0) t_col = 0; if (t_col > 3) t_col = 3; t_y = y; return; }
   if (v == V_SEQ) { if (y >= 74 && y < 178 && x >= 16 && x < 464) { int i = ((y - 74) / 26) * 32 + (x - 16) / 14; if (i < 128) seq_cur = i; } return; }
   if (v == V_FX) {
     int c = fx_cell_at(x, y);
@@ -904,15 +1107,18 @@ void vibe_on_event(const vibe_event *e)
 {
   latency_take();
   if (e->type == VIBE_EV_MEDIA) {
-    if (e->id == VIBE_MEDIA_EV_SOURCES) { if (!cur[0]) list_want = 1; }
-    if (e->id == VIBE_MEDIA_EV_DROPPED) { char p[VIBE_MEDIA_PATH]; int pad, x, y; while (vibe_media_dropped(p, sizeof p, &pad, &x, &y) == 1) if (ends_wav(p)) queue_load(p, load_slot, 0); }
+    if (e->id == VIBE_MEDIA_EV_SOURCES) { if (!cur[0] || !e->down) list_want = 1; if (e->down) { src_gen++; media_back(); } }   /* (one went: the folder shown may be gone with it) */
+    if (e->id == VIBE_MEDIA_EV_DROPPED) {              /* several at once: each a slot of its own */
+      char p[VIBE_MEDIA_PATH]; int pad, x, y;
+      while (vibe_media_dropped(p, sizeof p, &pad, &x, &y) == 1) if (ends_wav(p)) { int s = load_target(); if (s < 0) say("THE SLOTS ARE FULL"); else queue_load(p, s, 0); }
+    }
     poll();
     return;
   }
-  if (e->type == VIBE_EV_SAVE) { save_state(1); return; }
+  if (e->type == VIBE_EV_SAVE) { save_state(1); poll(); return; }   /* (a host that does not draw – the plugin, its window closed – sends events only: they carry the loading on) */
   if (e->type == VIBE_EV_CLOCK) { pv_send(C_CLOCK, 0, 0); return; }
-  if (e->type == VIBE_EV_PEDAL) { if (e->id == VIBE_PEDAL_SWITCH) pedal(e->down); return; }
-  if (e->type == VIBE_EV_PARAM) { param_changed(e->id); return; }
+  if (e->type == VIBE_EV_PEDAL) { if (e->id == VIBE_PEDAL_SWITCH) pedal(e->down); poll(); return; }
+  if (e->type == VIBE_EV_PARAM) { param_changed(e->id); poll(); return; }
   poll();
   if (e->type == VIBE_EV_STAGE) { stage_event(e); return; }
 
@@ -1185,28 +1391,51 @@ static void draw_fx(void)
   }
 }
 
+static void tail_text(char *out, int max, const char *s, int font, int w)   /* s – or, too wide for its place, … and as much of its end as fits (a path: its end says where one is) */
+{
+  int n = 0;
+  while (s[n]) n++;
+  if (n < max && vg_text_width(s, font) <= w) { scpy(out, s, max); return; }
+  for (int i = n > max - 8 ? n - (max - 8) : 1; i < n; i++) {
+    if (((unsigned char)s[i] & 0xC0) == 0x80) continue;   /* (whole characters) */
+    scpy(out, "…", max); scat(out, s + i, max);
+    if (vg_text_width(out, font) <= w) return;
+  }
+  out[0] = 0;
+}
 static void draw_load(void)
 {
-  char t[64], b[96];
+  char t[64], b[160], w[96]; int room, pw;               /* (b: a whole line of the list – its end is shown too) */
   scpy(b, "LOAD INTO SLOT ", sizeof b); scat(b, vg_itoa(load_slot + 1, t), sizeof b); scat(b, ": ", sizeof b);
-  scat(b, pv_slots[load_slot].valid ? pv_slots[load_slot].name : "(empty)", sizeof b);
+  scat(b, pv_slots[load_slot].valid ? pv_slots[load_slot].name : slot_waits(load_slot) ? "(waits for its media)" : user_path[load_slot - PV_BUILTIN][0] ? "(loading)" : "(empty)", sizeof b);
+  room = 436 - vg_text_width(b, VG_MED); if (room < 110) room = 110;   /* the line is the title's and the path's: neither runs into the other */
+  tail_text(w, sizeof w, cur[0] ? cur : "SOURCES", VG_SMALL, room);   /* where the page is */
+  pw = vg_text(w, 464, 76, VG_SMALL, DIM, VG_RIGHT);
+  fit_dots(b, sizeof b, VG_MED, 436 - pw);
   vg_text(b, 16, 74, VG_MED, YELLOW, VG_LEFT);
-  vg_text(cur[0] ? cur : "SOURCES", 464, 76, VG_SMALL, DIM, VG_RIGHT);
   if (!nlines) {
     vg_text(cur[0] ? "no WAV files here" : "no media: add a folder (F5), or drop a WAV onto the window", 240, 150, VG_SMALL, DIM, VG_CENTER);
     vg_text("the four built-in breaks always play", 240, 172, VG_SMALL, DIM, VG_CENTER);
   }
+  int reading = load_reading(), rows = load_rows();
   if (sel < top) top = sel;
-  if (sel >= top + 9) top = sel - 8;
-  for (int i = top; i < nlines && i < top + 9; i++) {
-    int y = 96 + (i - top) * 20; const char *l = lines[i];
+  if (sel >= top + rows) top = sel - rows + 1;
+  for (int i = top; i < nlines && i < top + rows; i++) {
+    int y = 96 + (i - top) * 20, tw = 0; const char *l = lines[i];
     if (i == sel) vg_round(12, y - 1, 456, 19, 4, 0x2B2A1A);
-    const char *nm = field(l, 2);
-    if (l[0] == 'f') { vg_rect(21, y + 5, 3, 8, YELLOW); vg_rect(24, y + 4, 5, 2, YELLOW); } else vg_text("▸", 20, y, VG_SMALL, TEAL, VG_LEFT);
-    vg_text(nm, 36, y, VG_SMALL, TEXT, VG_LEFT);
-    if (l[0] == 'f') { int kb = 0; const char *z = field(l, 1); while (*z >= '0' && *z <= '9') { kb = kb * 10 + (*z - '0'); z++; } kb /= 1024; scpy(t, vg_itoa(kb, b), 32); scat(t, " KB", 32); vg_text(t, 462, y, VG_SMALL, DIM, VG_RIGHT); }
+    if (l[0] == 'f') { vg_rect(21, y + 5, 3, 8, YELLOW); vg_rect(24, y + 4, 5, 2, YELLOW); } else vg_text("▶", 20, y, VG_SMALL, TEAL, VG_LEFT);
+    t[0] = 0;                                          /* at the right: a file's size */
+    if (l[0] == 'f') { int kb = 0; const char *z = field(l, 1); while (*z >= '0' && *z <= '9') { kb = kb * 10 + (*z - '0'); z++; } kb /= 1024; scpy(t, vg_itoa(kb, b), 32); scat(t, " KB", 32); }
+    if (t[0]) tw = vg_text(t, 462, y, VG_SMALL, DIM, VG_RIGHT) + 10;
+    scpy(b, field(l, 2), sizeof b); fit_mid(b, sizeof b, VG_SMALL, 426 - tw);   /* the name: what is left of the row (of a long one the beginning, … and the end) */
+    vg_text(b, 36, y, VG_SMALL, TEXT, VG_LEFT);
   }
-  if (job.state != J_IDLE) { scpy(b, "loading ", sizeof b); scat(b, vg_itoa((int)(job.off / 1024), t), sizeof b); scat(b, " KB", sizeof b); vg_text(b, 16, 278 - 16, VG_SMALL, YELLOW, VG_LEFT); }
+  if (reading) { scpy(b, "loading ", sizeof b); scat(b, vg_itoa((int)(job.off / 1024), t), sizeof b); scat(b, " KB", sizeof b); vg_text(b, 16, 278 - 16, VG_SMALL, YELLOW, VG_LEFT); }
+  else if (src_wait) {                                 /* samples that were saved and whose stick or folder is not here: they come when it does */
+    int n = 0; for (int j = 0; j < USER_SLOTS; j++) n += (src_wait >> j) & 1u;
+    scpy(b, vg_itoa(n, t), sizeof b); scat(b, n == 1 ? " sample waits: its stick or folder is not here" : " samples wait: their stick or folder is not here", sizeof b);
+    vg_text(b, 16, 278 - 16, VG_SMALL, YELLOW, VG_LEFT);
+  }
 }
 
 static void draw_seq(void)
@@ -1232,17 +1461,18 @@ static void draw_seq(void)
 static uint16_t link_px[240 * 240]; static int link_on, link_tick;
 static void draw_link(uint16_t *fb, int v)
 {
-  char t[24], b[64];
+  char t[24], b[160];
   vg_begin_size(link_px, 240, 240);
   vg_clear(BG);
   vg_text("PIKO", 8, 5, VG_BOLD, ACCENT, VG_LEFT); vg_text("VIBE", 8 + vg_text_width("PIKO", VG_BOLD), 5, VG_BOLD, TEXT, VG_LEFT);
   vg_text(VIEW_NAME[v], 232, 5, VG_BOLD, KCOL[kpage], VG_RIGHT);
   vg_rect(0, 25, 240, 1, LINE);
   /* the tempo, big; beside it what plays */
-  vg_text(vg_itoa((int)(pv_st.bpm + 0.5f), t), 8, 28, VG_HUGE, pv_st.muted ? DIM : TEXT, VG_LEFT);
+  int tw = vg_text(vg_itoa((int)(pv_st.bpm + 0.5f), t), 8, 28, VG_HUGE, pv_st.muted ? DIM : TEXT, VG_LEFT);
   pv_slot *s = &pv_slots[pv_st.slot];
   vg_text(pv_st.clock_src == CLK_DAW ? "DAW" : pv_st.clock_src == CLK_EXT ? "CLK" : "BPM", 232, 34, VG_SMALL, pv_st.clock_src ? TEAL : DIM, VG_RIGHT);
-  vg_text(pv_st.muted ? "STOPPED" : (pget(P_MUTE_BREAK) > 0.5f ? "BREAK MUTED" : (s->valid ? s->name : "")), 232, 54, VG_SMALL, pv_st.muted ? PINK : TEXT, VG_RIGHT);
+  scpy(b, pv_st.muted ? "STOPPED" : (pget(P_MUTE_BREAK) > 0.5f ? "BREAK MUTED" : (s->valid ? s->name : "")), sizeof b); fit_dots(b, sizeof b, VG_SMALL, 216 - tw);   /* (beside the tempo) */
+  vg_text(b, 232, 54, VG_SMALL, pv_st.muted ? PINK : TEXT, VG_RIGHT);
   { uint32_t bits = pv_fx_bits; const char *fx = 0; int lead = pv_fx_src;
     if (lead >= 0) fx = FX_NAME[lead]; else for (int i = 0; i < FX_COUNT; i++) if ((bits >> i) & 1) { fx = FX_NAME[i]; break; }
     if (fx) { int w = vg_text_width(fx, VG_BOLD) + 12; vg_round(232 - w, 72, w, 19, 4, VIOLET); vg_text(fx, 232 - w / 2, 74, VG_BOLD, 0x000000, VG_CENTER); } }
@@ -1269,17 +1499,17 @@ static void draw_link(uint16_t *fb, int v)
     else if (p == -2) { nm = "Length"; scpy(b, vg_itoa(pv_st.seq_len, t), sizeof b); }
     else if (p == -3) { nm = "Step slice"; int bb = pv_st.beats > 0 ? pv_st.beats : 16; scpy(b, seq_cur < pv_st.seq_len ? vg_itoa(pv_st.seq[seq_cur] % bb + 1, t) : "-", sizeof b); }
     else if (c == 0 && v == V_LOAD) { nm = "File"; scpy(b, nlines ? field(lines[sel < nlines ? sel : 0], 2) : "-", sizeof b); }
-    b[18] = 0;
     if (!nm[0]) continue;
     vg_text(vg_itoa(c + 1, t), 4, y, VG_SMALL, KCOL[kpage], VG_LEFT);
-    vg_text(nm, 16, y, VG_SMALL, DIM, VG_LEFT);
+    int nw = vg_text(nm, 16, y, VG_SMALL, DIM, VG_LEFT);
+    if (p < 0 && v == V_LOAD) fit_mid(b, sizeof b, VG_BOLD, 212 - nw); else fit_dots(b, sizeof b, VG_BOLD, 212 - nw);   /* (a long name: what there is room for beside the knob's own) */
     vg_text(plain(b), 236, y, VG_BOLD, TEXT, VG_RIGHT);
   }
   vg_rect(0, 215, 240, 1, LINE);
-  value_text(P_SAMPLE, b, sizeof b); b[14] = 0;
-  vg_text(b, 4, 220, VG_SMALL, ACCENT, VG_LEFT);
   scpy(b, "BRK ", sizeof b); scat(b, vg_itoa((int)(pget(P_BREAK) * 100.0f + 0.5f), t), sizeof b);
-  vg_text(b, 236, 220, VG_SMALL, DIM, VG_RIGHT);
+  int bw = vg_text(b, 236, 220, VG_SMALL, DIM, VG_RIGHT);
+  value_text(P_SAMPLE, b, sizeof b); fit_dots(b, sizeof b, VG_SMALL, 224 - bw);
+  vg_text(b, 4, 220, VG_SMALL, ACCENT, VG_LEFT);
   vg_begin(fb);
 }
 
@@ -1341,13 +1571,19 @@ void vibe_on_draw(uint16_t *fb)
   char t[32], b[64];
   vg_clear(BG);
   /* header */
-  vg_text("PIKO", 12, 7, VG_BIG, ACCENT, VG_LEFT);
-  vg_text("VIBE", 12 + vg_text_width("PIKO", VG_BIG), 7, VG_BIG, TEXT, VG_LEFT);
-  pv_slot *s = &pv_slots[pv_st.slot];
-  vg_text(toast_t > 0 ? toast : (s->valid ? s->name : ""), 232, 11, VG_MED, toast_t > 0 ? YELLOW : TEXT, VG_CENTER);
+  int lx = 12 + vg_text("PIKO", 12, 7, VG_BIG, ACCENT, VG_LEFT), rx;
+  lx += vg_text("VIBE", lx, 7, VG_BIG, TEXT, VG_LEFT) + 8;   /* where the logo ends … */
   { float bp = pv_st.bpm; int x10 = (int)(bp * 10.0f + 0.5f);
     scpy(b, x10 % 10 && bp < 400 ? vg_ftoa(bp, 1, t) : vg_itoa((int)(bp + 0.5f), t), sizeof b); }
-  vg_text(b, 432, 7, VG_BIG, pv_st.muted ? DIM : TEXT, VG_RIGHT);
+  rx = 424 - vg_text(b, 432, 7, VG_BIG, pv_st.muted ? DIM : TEXT, VG_RIGHT);   /* … and where the tempo begins */
+  pv_slot *s = &pv_slots[pv_st.slot];
+  if (toast_t > 0) {                                    /* a word from the firmware: in the middle, and between those two – a long one (a sample's name) ends in … */
+    scpy(b, toast, sizeof b); fit_dots(b, sizeof b, VG_MED, rx - lx);
+    int w = vg_text_width(b, VG_MED), x0 = 232 - w / 2;
+    if (x0 + w > rx) x0 = rx - w;
+    if (x0 < lx) x0 = lx;
+    vg_text(b, x0, 11, VG_MED, YELLOW, VG_LEFT);
+  } else if (s->valid) { scpy(b, s->name, sizeof b); fit_dots(b, sizeof b, VG_MED, 188); vg_text(b, 232, 11, VG_MED, TEXT, VG_CENTER); }   /* (188: STOPPED and REC stand right of it) */
   vg_text(pv_st.clock_src == CLK_DAW ? "DAW" : pv_st.clock_src == CLK_EXT ? "CLK" : "BPM", 468, 13, VG_SMALL, pv_st.clock_src ? TEAL : DIM, VG_RIGHT);
   if (shift) vg_text("SHIFT", 468, 25, VG_SMALL, YELLOW, VG_RIGHT);   /* (held – or one whose release got lost: tap it) */
   if (toast_t <= 0) {
@@ -1397,17 +1633,17 @@ void vibe_on_draw(uint16_t *fb)
       else { nm = "Step slice"; int bb = pv_st.beats > 0 ? pv_st.beats : 16; scpy(b, seq_cur < pv_st.seq_len ? vg_itoa(pv_st.seq[seq_cur] % bb + 1, t) : "–", sizeof b); v01 = seq_cur < pv_st.seq_len ? (float)(pv_st.seq[seq_cur] % bb) / (float)bb : 0; }
       vg_round(x + 2, VAL_Y, 109, 76, 6, t_kind == 1 && t_col == c ? 0x202028 : PANEL);
       vg_text(nm, x + 10, VAL_Y + 5, VG_SMALL, DIM, VG_LEFT);
-      vg_text(b, x + 10, VAL_Y + 24, vg_text_width(b, VG_BIG) > 96 ? VG_MED : VG_BIG, TEXT, VG_LEFT);
+      value_card(b, x + 10, VAL_Y + 24, 96);
       vg_rect(x + 10, VAL_Y + 60, 93, 5, LINE); vg_rect(x + 10, VAL_Y + 60, (int)(93 * vd_clamp(v01, 0, 1)), 5, col);
       vibe_led_ring(VE_1 + c, vd_clamp(v01, 0, 1), 0);
-      vibe_link_encoder(VE_1 + c, nm, plain(b));
+      vibe_link_encoder(VE_1 + c, nm, link_name(plain(b)));
       vf_encoder(VE_1 + c, x + 2, VAL_Y, 109, 76);
     }
   } else {
-    vibe_link_encoder(VE_1, "FILE", nlines ? field(lines[sel < nlines ? sel : 0], 2) : "-");
+    vibe_link_encoder(VE_1, "FILE", nlines ? link_name(field(lines[sel < nlines ? sel : 0], 2)) : "-");
   }
   vibe_link_page(VIEW_NAME[v]);
-  { char sb[48]; value_text(P_SAMPLE, sb, sizeof sb); vibe_link_encoder(VE_A, "SAMPLE", plain(sb)); value_text(P_BREAK, sb, sizeof sb); vibe_link_encoder(VE_B, "BREAK", sb);
+  { char sb[48]; value_text(P_SAMPLE, sb, sizeof sb); vibe_link_encoder(VE_A, "SAMPLE", link_name(plain(sb))); value_text(P_BREAK, sb, sizeof sb); vibe_link_encoder(VE_B, "BREAK", sb);
     value_text(P_TEMPO, sb, sizeof sb); vibe_link_encoder(VE_DATA, "TEMPO", sb); }
   vibe_led_ring(VE_A, pget(P_SAMPLE) / 15.0f, 0); vibe_led_ring(VE_B, pget(P_BREAK), 0); vibe_led_ring(VE_DATA, (pget(P_TEMPO) - 50) / 255.0f, 0);
   /* soft keys */
