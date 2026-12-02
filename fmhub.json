@@ -1,0 +1,12 @@
+{
+  "what": "A lo-fi breakbeat mangler after the Pikocore with a tape loop that always listens: play a riff, GRAB the bars you just played, layer on them, then turn the loop into slices cut on its hits. Sixteen punch-in effects, a stage for mouse and touch, and an FM-1 under VIBE FM Link plays it and shows it.",
+  "author": "Evan",
+  "kinds": [
+    "drums",
+    "groove"
+  ],
+  "cheat": "https://github.com/ewlusky/pikovibe/blob/main/docs/cheatsheet.md",
+  "image": "docs/card.png",
+  "color": "#FF5A1F",
+  "sounds": "none"
+}
