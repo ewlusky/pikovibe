@@ -1,8 +1,10 @@
 # PIKOVIBE
 
-**A lo-fi breakbeat mangler with a tape loop and sixteen punch-in effects, for VIBE FM.**
+**A lo-fi breakbeat mangler with a tape loop that always listens and sixteen punch-in effects, for VIBE FM.**
 
-PIKOVIBE is three things in one instrument:
+![PIKOVIBE's stage: the waveform and its slices, the sixteen effects, the tape loop as a ring, the BREAK dial](docs/stage.png)
+
+PIKOVIBE is four things in one instrument:
 
 - **A break mangler** after the [Pikocore](https://github.com/schollz/pikocore) by Zack Scholl / Infinite Digits, the
   instrument inside the Erica Synths Pikocore XL. A drum break in eighth-note slices, two play heads, the jump,
@@ -11,6 +13,8 @@ PIKOVIBE is three things in one instrument:
 - **A tape loop for the audio input, played like a loop pedal.** REC, play your riff, REC again: the loop turns, and
   its length is the tempo. Layer on top of it, take the last layer back, age the tape, run it at half speed or
   backwards. One key turns the loop into a sample **cut on its hits**, and the pads play your own riff.
+- **A tape that always listens.** Nothing has to be armed. Play, and when it was good, **GRAB** keeps the bars you
+  just played: as the loop on a blank tape, as one more layer on a loop that turns.
 - **Sixteen punch-in effects**, each on for as long as you hold it: beat loops down to 1/32, triplet, stutter,
   reverse, scratch, tape stop, half and double speed, gate, two filter sweeps, crush and echo. They work on the break,
   on what you play in and on the tape, and the tape records them.
@@ -23,18 +27,22 @@ Erica Synths. One page with every control: [docs/cheatsheet.md](docs/cheatsheet.
 ## The first two minutes
 
 1. Drop `pikovibe.wasm` onto the device in the [Playground](https://play.thefirmwarehub.com/), or `pikovibe.zip` onto
-   the VIBE FM plugin's window. A break plays at once.
+   the VIBE FM plugin's window. A break plays at once. In the Playground PIKOVIBE opens with its **stage**: all of
+   the steps below can be done there with the mouse, and the line at the bottom names the control of the device that
+   each click stands for. Esc shows the device.
 2. **Hold a pad** (or a key from C3, or a finger on the waveform): that slice plays on every beat. **Hold two**: a
    retrigger, and the second one sets its speed.
 3. **Turn B (BREAK)** to the right: jumps, retriggers, reverses, other samples and the wave folder come in, each on its
    own curve. K3 CHAOS shows where they went, and lets you set each one by itself.
 4. **K5 FX**: the sixteen pads (and the sixteen fields on the display) are the effects. Hold LOOP 1/16, add ECHO, let go.
-5. **K4 TAPE, then REC**: with LENGTH on FREE, REC starts a loop and REC again closes it on the bar. The tape now plays
-   what you just did to the break, and the break is free for something else.
-6. **Your own riff**: F4 twice for a blank tape. K4 again opens INPUT: set Input to THRU. F5 makes the break quiet.
-   REC, play, REC: the loop is the tempo now. F5 brings the break back, in time with your loop. REC again adds a layer,
-   F3 takes it back.
-7. **F6 >SLOT**: the loop becomes sample 5, cut on its hits. K1, and the pads play your riff slice by slice.
+5. **K4 TAPE.** The blue line in the GRAB light grows: the tape hears what you do. Mangle the break for a few bars,
+   then press **ENTER** (or push DATA): the last two bars are a loop. The tape plays what you just did to the break,
+   and the break is free for something else.
+6. **Your own riff**: F4 twice for a blank tape. K4 again opens INPUT: set Input to THRU. Play along with the break.
+   **GRAB** when a pass was good, play something over it, GRAB again: a layer. F3 takes the last one back.
+7. **The loop-pedal way**: a blank tape, and F5 makes the break quiet. REC, play, REC: the loop is the tempo now. F5
+   brings the break back, in time with your loop. REC again adds a layer.
+8. **F6 >SLOT**: the loop becomes sample 5, cut on its hits. K1, and the pads play your riff slice by slice.
 
 HOME shows what every control does on the page that is open.
 
@@ -42,12 +50,13 @@ HOME shows what every control does on the page that is open.
 
 | On the VIBE | What PIKOVIBE does with it |
 |---|---|
-| Audio inputs IN 1 / IN 2 (line, mic, guitar) | The tape loop records what you play. The input runs through the punch-in effects, and the round-trip latency the host reports is taken out, so a layer lands where you played it. |
+| Audio inputs IN 1 / IN 2 (line, mic, guitar) | The tape loop records what you play, and GRAB keeps what you just played. The input runs through the punch-in effects, and the round-trip latency the host reports is taken out, so a layer lands where you played it. |
 | The 480 × 320 touch display | The waveform with its slices and the hits found in it, the tape with its bar lines, sixteen effect fields. A finger plays slices, holds effects and drags the four values. |
 | Sixteen pads | Sixteen slices, retriggers with two pads, and all sixteen effects on K5. |
-| Memory and media | Twelve of your own WAVs of up to 15.9 s each from the card, a USB stick or a folder, and two tapes of up to 38 s (the second one is UNDO). |
+| The stage | The whole instrument on one 960 × 540 picture in the Playground, played with a mouse or several fingers: [the stage](#the-stage). |
+| Memory and media | Twelve of your own WAVs of up to 15.9 s each from the card, a USB stick or a folder, and three tapes of up to 38 s: the loop, the one before it for UNDO, and the one that listens for GRAB. |
 | The DAW's tempo and song position | The break and the tape follow the song. CLOCK LOCK keeps every slice on the song's eighth. Every value is a parameter the DAW can automate. |
-| PEDAL, CLK IN, GATE OUT, MIDI OUT | REC by foot, as on a loop pedal (or one effect). Sync in at 2 PPQN, a trigger out on every eighth, a note out for every slice. |
+| PEDAL, CLK IN, GATE OUT, MIDI OUT | REC by foot, as on a loop pedal (or GRAB, or one effect). Sync in at 2 PPQN, a trigger out on every eighth, a note out for every slice. |
 | VIBE FM Link | An FM-1 plays PIKOVIBE with its keys and knobs, and shows it on its own screen (below). |
 
 ## With an FM-1
@@ -65,7 +74,7 @@ Playground, in the VIBE FM plugin or on a VIBE Box, and the FM-1 is connected to
 | GLO held + those six | F1 to F6 |
 | PLAY, REC, SAVE + PLAY | play from the top, the tape records, stop |
 | SAVE held | SHIFT |
-| SEL | tap tempo |
+| SEL | tap tempo. On the TAPE and INPUT pages: GRAB |
 
 ![PIKOVIBE on the FM-1's own screen](docs/fm1-screen.png)
 
@@ -80,7 +89,7 @@ The VIBE Box has neither, and nothing in PIKOVIBE needs them:
 - **Slices**: hold a finger on the waveform or on a slice light. Slide it and the slice follows.
 - **Effects**: on K5 hold a field, slide from one to the next. F3 LATCH makes them stay on until touched again.
   F4 STUT is the stutter on the BREAK, TONE, CHAOS and FX pages.
-- **The tape**: REC, the pedal, F1 to F6 on K4.
+- **The tape**: REC, the pedal, F1 to F6 on K4. DATA pushed, or a finger on the GRAB light, keeps the bars just played.
 - **The sequencer** (K6): A chooses a step, B (or encoder 4) its slice, encoder 3 the length. DATA pressed adds the slice
   that is playing, F5 deletes the last step, F2 plays.
 - **Values**: the four encoders, or drag a value up and down.
@@ -109,13 +118,13 @@ Six keys, ten pages. K1, K2, K4 and K6 pressed again open the page behind them (
 | Two of them | retrigger. The second one chooses the speed, slow to fast along each row of eight |
 | SHIFT + pad, keys E4 to G5 | a punch-in effect while held. On K5 the pads are the effects and SHIFT + pad is a slice |
 | Pads 1+4+5+8 · 2+3+6+7 · 1+2+7+8 | stop or play · clock lock · reset the BREAK knob (the Pikocore's button combos) |
-| A / B / DATA | sample / BREAK / tempo (SHIFT: tenths of a BPM). DATA pressed, or ENTER: tap tempo |
+| A / B / DATA | sample / BREAK / tempo (SHIFT: tenths of a BPM). DATA pressed, or ENTER: tap tempo. On the TAPE and INPUT pages: GRAB |
 | PLAY / STOP / REC | from the top / stop / the tape records one pass. SHIFT + REC: until REC again |
 | F1 HALF · F2 LOCK · F3 RESET | half time · clock lock · BREAK and VOLUME back to rest |
 | F4 STUT · F5 REV · F6 SAVE | stutter while held · play backwards · save (SHIFT + F6 loads) |
 | ◀ ▶ · MENU · RETURN · HOME | the page before or after · the page behind · back to BREAK · the controls of this page |
-| Touch | tabs, the waveform and the slice lights (hold), the effect fields (hold), the four values (drag), a step, a file |
-| PEDAL | REC by foot: a press starts, a press stops. Or one effect while it is down (SETUP → Pedal) |
+| Touch | tabs, the waveform and the slice lights (hold), the effect fields (hold), the four values (drag), the GRAB light, a step, a file |
+| PEDAL | REC by foot: a press starts, a press stops. Or GRAB, or one effect while it is down (SETUP → Pedal) |
 | CLK IN | a pulse is an eighth (2 PPQN, as the Pikocore's sync in). The break waits when the pulses stop |
 | GATE OUT | a 10 ms trigger on every eighth |
 | MIDI OUT | with SETUP → MIDI out: a note for every slice |
@@ -134,8 +143,15 @@ stays there, and it follows the tempo the way a tape does: faster is higher.
 - **LENGTH = 1, 2, 4 or 8 bars**: REC records a tape of that length at the tempo that plays, and stops by itself.
 - **Layers**: REC records one pass over what is there. SHIFT + REC, or the pedal, records until pressed again.
   FEEDBACK is how much of the old stays under a new layer: 100 % piles them up, less lets the old ones fade.
-- **F3 UNDO** swaps in the tape as it was before the last take, and swaps back. **F4 ERASE**, pressed twice, gives a
-  blank tape. UNDO brings the old one back.
+- **GRAB** (ENTER or DATA pushed on the TAPE and INPUT pages, the GRAB light under a finger, the pedal if SETUP says
+  so): the tape listens all the time, to whatever REC would record. On a loop, GRAB makes the turn just played a
+  layer, the same layer REC would have recorded had it been on: same feedback, same wear, in the same place. On a
+  blank tape the bars just played become the loop, at the tempo that plays: LENGTH says how many (FREE takes two),
+  and it can still be turned after playing, up to eight bars. The blue line in the GRAB light shows how much is
+  there. The tape begins to listen anew when PLAY starts from the top, when the tempo or the tape's speed changes,
+  and after a take, a GRAB or UNDO. STOP keeps what was heard: stop, think, GRAB.
+- **F3 UNDO** swaps in the tape as it was before the last take or the last GRAB, and swaps back. **F4 ERASE**,
+  pressed twice, gives a blank tape. UNDO brings the old one back.
 - **WEAR** ages the tape: duller, wow and flutter, hiss, and what is recorded over loses its top.
 - **SPEED** (INPUT page): half, double, and all three backwards, also while it records.
 - **RECORDS** (INPUT page): the input, the break, or both. AUTO takes the input when it is on, else the break.
@@ -147,6 +163,26 @@ stays there, and it follows the tempo the way a tape does: faster is higher.
 
 The tape is kept the way the Pikocore keeps its samples (33 kHz, mono), but in 16 bits so that layers can pile up.
 It can be up to 38 s long. It is not saved: what you want to keep, send to a slot with F6.
+
+## The stage
+
+In the Playground PIKOVIBE draws a second, bigger picture (960 × 540) and opens with it: the whole instrument at
+once, for a mouse or for several fingers. Esc shows the device. (The SDK names the plugin's window as the next place
+for stages, and the VIBE's HDMI output after that.)
+
+| On the stage | Is |
+|---|---|
+| The waveform and the row of sixteen under it | hold = that slice, as the pads. Two held: a retrigger. Slide along and the slice follows. |
+| The sixteen tiles | hold = that effect, as the pads on K5. Right-click or SHIFT-click: it stays on. |
+| The ring | the tape loop: once round is once through, the white hand is where it plays. A click = REC (SHIFT-click: until clicked again). The blue rim is what the tape has heard, and **GRAB** beside it keeps that. **IN** switches the input. Under the ring F1 to F6 of K4. |
+| The dial and the five bars | BREAK (encoder B) and the five chances it moves: jump, retrigger, tunnel, reverse (K3 CHAOS) and gate (K2 TONE). Drag any of them. |
+| The six tabs and the four rows | K1 to K6 and encoders 1 to 4, as on the display. |
+| The header | sample (A), PLAY, STOP, HALF, REV, LATCH and the tempo (DATA). |
+| The mouse wheel | turns what was touched last. |
+
+The stage is a view and a shortcut, never the only way. Every element is one control of the device and does exactly
+what that control does, and the line at the bottom says which when you press it, so the stage teaches the device.
+The firmware sounds the same with and without it, and a host that shows no stage misses nothing.
 
 ## The punch-in effects
 
@@ -200,7 +236,7 @@ SEQ, PLAY and SETUP. When the DAW plays, PIKOVIBE follows its tempo and position
 then keeps the slices on the song's eighths.
 
 F6 SAVE (and the host's own save) keeps every value, the sequence, the WAVs that are loaded and the loops sent to
-slots. They come back at the next start. A state saved by PIKOVIBE 0.9 loads as it was.
+slots. They come back at the next start. A state saved by PIKOVIBE 0.9 or 1.0 loads as it was.
 
 ## Build
 
@@ -213,6 +249,7 @@ node tools/vibe-check.mjs build/pikovibe.wasm
 | File | What is in it |
 |---|---|
 | `main.c` | pages, controls, loading, saving, the display, the FM-1's picture |
+| `pv_stage.h` | the stage (a part of `main.c`) |
 | `pv_engine.c` | the Pikocore's engine and the clock |
 | `pv_tape.c` | the tape and the mixer |
 | `pv_fx.c` | the sixteen punch-in effects |
@@ -234,7 +271,8 @@ the retrigger lengths (19 divisions), the random retrigger effects (pitch steps,
   the second button's position within its row of 8.
 - **The selector's positions are spread over pages**, SAVE and LOAD are F6 and SHIFT + F6, the sequencer is switched on
   K6, and REC belongs to the tape.
-- **The tape, the punch-in effects and the hit finder are this port's own.** The Pikocore has none of them.
+- **The tape with GRAB, the punch-in effects, the hit finder and the stage are this port's own.** The Pikocore has
+  none of them.
 - **The filter** is rebuilt from the original's coefficients (corner 510 Hz to 6.9 kHz at Q ≈ 1.77, measured from
   `filter.h`), not copied table by table. In PIKO mode its output wraps around like the Pico's 8-bit cast.
 - **The output stage** (PWM and its RC filter) is modelled as a held value and a 9 kHz one-pole. A guess, not measured.
@@ -252,7 +290,13 @@ the output is measured. Among them: the hit finder against 13 loops whose hits a
 hit), a riff played by hand into a free loop, sent to a slot and played back from the pads (every hit within 1.5 ms of
 its beat), CUT = GRID against version 0.9 (the same but for the new soft knee at the output), DAW sync, CLK IN, tempo
 changes with a tape running, saving and loading, 44.1, 48 and 96 kHz, and block sizes from 1 to 256 frames (the same
-output to −86 dB). With everything switched on at once it takes about 1 % of one core in Node.
+output to −86 dB). With everything switched on at once it takes between 1 and 1.5 % of one core in Node.
+
+GRAB was checked against a real recording of the same bars (the same tape to −80 dB) at every tape speed, with wear
+and feedback, at three sample rates and with a latency to take out, with a held tone across its seam (no step bigger
+than the tone's own), after STOP, under CLK IN and a DAW's clock, and on the longest tape. The stage was played by
+scripted pointers and in the SDK's emulator in a headless browser. All 91 scripted runs made for version 1.0 give the
+same output in 1.1, sample for sample.
 
 Not tested: real VIBE hardware (only prototypes exist), a real FM-1 under Link, and human ears on a real loop pedal
 session. Reports are welcome.

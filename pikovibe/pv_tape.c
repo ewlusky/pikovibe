@@ -10,6 +10,11 @@
  * is heard, or a DAW or CLK IN leads, the end waits for the nearest bar and the clock stays as it is. With the break
  * muted or stopped the loop IS the clock: its length gives the tempo and the break comes in on its first beat.
  *
+ * GRAB: a third tape always listens. It is never heard: whatever the record head would take is written on it, over what
+ * was there, at the place it would have on the tape. So the bars just played can be kept after they were played: GRAB
+ * closes a seam on that tape (the audio flow), the control flow lays it on the other tape as a layer – or, on a blank
+ * tape, as a new loop of LENGTH bars – and the two swap, as after a recording. UNDO brings the tape before it back.
+ *
  * The tape is kept as the Pikocore keeps its samples: 33 kHz, mono (16 bit, so that layers can pile up). */
 #include "pv_shared.h"
 #include "vibe_dsp.h"
@@ -38,6 +43,16 @@ static uint32_t gen_cnt;
 #define PR (1 << 13)                    /* … taken from the last of what the record head saw (output frames) */
 static float prb[PR], pre_snap[PRE]; static uint32_t prw = PR * 4u;
 static int turn_prev;
+
+/* GRAB (see above). The shadow turns as the tape does; on a blank tape as one of eight bars at this tempo (G), of which
+ * GRAB takes the last LENGTH bars. Its values are half as big as the tape's: what comes in may be louder than the tape takes. */
+#define GSEAM 660                       /* 20 ms of tape: the seam (what is played now fades into what was played a loop ago) */
+#define GEDGE 330                       /* 10 ms: the ends of what was grabbed, where no seam could be closed */
+static int16_t shadow[TMAX];
+static meta G, g_meta;                  /* the blank tape's stand-in · the tape GRAB makes (kept when it was pressed) */
+static struct { int32_t cur, has, e8, fpe, spd; double off; } sg;   /* what the shadow lies on: when that changes, it begins again */
+static int sh_fill, sh_next, sh_dir, sh_len, sh_Ln, sh_e;   /* frames written since it began · where the head is, which way, on how long a tape · what GRAB would take: frames, eighths */
+static int grab, g_t, g_full, g_hard, g_Ln, g_head, g_dir, g_slen, g_fill;
 
 int16_t *pv_tape_data(int which) { return tape[which & 1]; }
 int pv_tape_take_restart(float *bpm) { if (!restart_req) return 0; restart_req = 0; *bpm = restart_bpm; return 1; }
@@ -133,6 +148,84 @@ static void close_first(float bpm, float bpm_wish, int flags)
   else rec = TR_CLOSING;
 }
 
+/* ---- GRAB ----------------------------------------------------------------------------------------------------------- */
+static void would_be(float bpm, int flags)               /* a blank tape: the eight bars the shadow keeps, and how many of them GRAB would take (LENGTH; FREE: two) */
+{
+  int fpe = (int)(990000.0f / bpm + 0.5f), E = 64, e = len_idx ? 4 << len_idx : 16;
+  if (fpe < FPE_MIN) fpe = FPE_MIN; if (fpe > TMAX) fpe = TMAX;
+  if (G.has && !(flags & RUN_INTERNAL)) {                /* a clock from outside is never quite still: near enough is the same tape */
+    int d = fpe - G.fpe; if (d < 0) d = -d;
+    if (d * 64 < G.fpe) fpe = G.fpe;
+  }
+  while (E > 1 && (double)E * fpe > TMAX) E >>= 1;
+  if (e > E) e = E;
+  G.has = 1; G.e8 = E; G.fpe = fpe; G.off = 0; sh_e = e;
+}
+static void sh_freeze(int hard)                          /* the shadow stands still: the control flow takes it from here */
+{
+  g_hard = hard; g_head = sh_next; g_dir = sh_dir; g_slen = sh_len;
+  g_fill = g_full ? g_Ln : (sh_fill < g_Ln - 1 ? sh_fill : g_Ln - 1);
+  grab = 2;
+}
+/* the shadow's head: it writes over what is there. While a seam closes (GRAB was pressed) what comes in fades into what
+ * was played a loop before it, frame by frame – the loop then goes round as the playing did. */
+static void sh_span(int L, double w0, double w1, float v0, float v1)
+{
+  int64_t i0, i1; int step; double s;
+  if (w1 > w0) { i0 = (int64_t)w0 + 1; i1 = (int64_t)w1; step = 1; s = 1.0 / (w1 - w0); }
+  else if (w1 < w0) { i1 = (int64_t)w1; if ((double)i1 < w1) i1++; i0 = (int64_t)w0; if ((double)i0 >= w0) i0--; step = -1; s = 1.0 / (w0 - w1); }
+  else return;
+  for (int64_t i = i0; step > 0 ? i <= i1 : i >= i1; i += step) {
+    int k = (int)(i % L);
+    double x = (double)i - w0; if (x < 0) x = -x;
+    float v = (v0 + (v1 - v0) * (float)(x * s)) * 16384.0f;
+    if (grab == 1) {
+      float t = (float)g_t * (1.0f / GSEAM), o = 0.0f;
+      if (g_full) { int j = k - step * g_Ln; if (j < 0) j += L; else if (j >= L) j -= L; o = (float)shadow[j]; }
+      v = o * t + v * (1.0f - t);
+    }
+    shadow[k] = (int16_t)(v > 32767.0f ? 32767.0f : v < -32767.0f ? -32767.0f : v);
+    if (sh_fill < L) sh_fill++;
+    sh_dir = step; sh_len = L; sh_next = k + step; if (sh_next >= L) sh_next = 0; else if (sh_next < 0) sh_next = L - 1;
+    if (grab == 1 && ++g_t >= GSEAM) { sh_freeze(0); return; }
+  }
+}
+/* Control flow, while pv_st.grab == 2 (nothing else touches the shadow or the other tape then): the grabbed bars onto
+ * the other tape, as the record head would have laid them there – on top of the loop, or alone. */
+float pv_tape_grab_mix(void)
+{
+  if (grab != 2) return 0.0f;
+  const int L = g_meta.e8 * g_meta.fpe, Ls = g_slen, dir = g_dir, av = g_fill;
+  if (L < 16 || L > TMAX || Ls < L || Ls > TMAX || av < 1 || av > L) return 0.0f;
+  int sn = g_head - dir; if (sn < 0) sn += Ls; else if (sn >= Ls) sn -= Ls;   /* the last frame written */
+  int pk = 0;
+  for (int a = 0, q = sn; a < av; a++) { int v = shadow[q]; if (v < 0) v = -v; if (v > pk) pk = v; q -= dir; if (q < 0) q += Ls; else if (q >= Ls) q -= Ls; }
+  float peak = (float)pk * (1.0f / 16384.0f);
+  if (peak < 0.004f) return 0.0f;                        /* nothing was played */
+  const int16_t *old = M[cur].has ? tape[cur] : 0; int16_t *dst = tape[1 - cur];
+  float fb = vibe_param_get(P_TAPE_FB), wear = vibe_param_get(P_TAPE_WEAR), wa = 1.0f - 0.55f * wear * wear;
+  int edge_old = g_hard || !g_full, edge_new = g_hard;
+  int q = sn - dir * (L - 1); if (q < 0) q += Ls; else if (q >= Ls) q -= Ls;
+  int i = q % L;
+  float lp = old ? (float)old[i] * (1.0f / 32768.0f) : 0.0f;
+  for (int a = L - 1; a >= 0; a--) {                     /* in the order the head went over it: the oldest first */
+    float o = old ? (float)old[i] * (1.0f / 32768.0f) : 0.0f;
+    lp += (o - lp) * wa;
+    if (a >= av) dst[i] = old ? old[i] : 0;              /* (not played yet when it began to listen: as it was) */
+    else {
+      float gg = 1.0f;
+      if (edge_old && av - a < GEDGE) gg = (float)(av - a) * (1.0f / GEDGE);
+      if (edge_new && a < GEDGE) gg *= (float)(a + 1) * (1.0f / GEDGE);
+      float v = (float)shadow[q] * (1.0f / 16384.0f);
+      dst[i] = (int16_t)(knee(o + gg * (lp * fb + v - o), 0.75f) * 32767.0f);
+    }
+    q += dir; if (q >= Ls) q = 0; else if (q < 0) q = Ls - 1;
+    i += dir; if (i >= L) i = 0; else if (i < 0) i = L - 1;
+  }
+  if (old) memcpy(dst + L, old + L, (size_t)(TMAX - L) * sizeof(int16_t)); else memset(dst + L, 0, (size_t)(TMAX - L) * sizeof(int16_t));   /* (beyond the loop: as it was – LENGTH may open the tape further) */
+  return peak;
+}
+
 void pv_tape_cmd(int cmd, int a, float bpm, float bpm_wish, int flags)
 {
   meta *m = &M[cur];
@@ -145,6 +238,7 @@ void pv_tape_cmd(int cmd, int a, float bpm, float bpm_wish, int flags)
       else if (rec != TR_CLOSING) rec = TR_OFF;
       break;
     }
+    if (grab) break;                                     /* (the other tape is being written: the control waits for it too) */
     M[1 - cur] = *m; undo_ok = 1;                        /* (the control copied the tape itself before it sent this) */
     if (!m->has && len_idx == 0) {                       /* FREE: the first loop by hand */
       rec = TR_FIRST; free_t = 0; c0 = c_last; rec_g = 1; pre_take();   /* (no fade: the seam takes care of the join) */
@@ -160,17 +254,17 @@ void pv_tape_cmd(int cmd, int a, float bpm, float bpm_wish, int flags)
     rec = a == 2 ? TR_HOLD : TR_PASS; rec_run = 0;
     break;
   case C_TAPE_UNDO:
-    if (erasing || !undo_ok) break;
+    if (erasing || !undo_ok || grab) break;
     rec = TR_OFF; rec_g = 0; cur ^= 1; locked = 0;
     pv_st.tape_gen = pv_st.tape_gen + 1;
     break;
   case C_TAPE_ERASE:                                     /* onto the other tape, which is wiped: UNDO brings this one back */
-    if (erasing || (!m->has && rec == TR_OFF)) break;
+    if (erasing || grab || (!m->has && rec == TR_OFF)) break;
     if (rec == TR_FIRST || rec == TR_CLOSING) { rec = TR_OFF; rec_g = 0; erasing = TMAX; break; }   /* (a first loop given up: wipe what was played) */
     rec = TR_OFF; rec_g = 0; cur ^= 1; M[cur].has = 0; erasing = TMAX; undo_ok = 1; locked = 0;
     break;
   case C_TAPE_REBAR: {                                   /* the same loop counted as more or fewer eighths: the tempo follows */
-    if (!m->has || rec || erasing || !(flags & RUN_INTERNAL)) break;
+    if (!m->has || rec || erasing || grab || !(flags & RUN_INTERNAL)) break;
     double T = (double)m->e8 * m->fpe; int at = 0;
     for (int i = 0; i < 9; i++) if (CAND[i] <= m->e8) at = i;
     for (int i = at + (a ? 1 : -1); i >= 0 && i < 9; i += a ? 1 : -1) {
@@ -181,6 +275,20 @@ void pv_tape_cmd(int cmd, int a, float bpm, float bpm_wish, int flags)
       break;
     }
     break; }
+  case C_TAPE_GRAB:
+    if (a == 0) {                                        /* keep what was just played */
+      if (grab || erasing || rec != TR_OFF || sh_fill < PV_GRAB_MIN) break;
+      if (m->has) g_meta = *m; else { g_meta.has = 1; g_meta.e8 = sh_e; g_meta.fpe = G.fpe; g_meta.off = 0; }
+      g_Ln = g_meta.e8 * g_meta.fpe;
+      if (g_Ln != sh_Ln || sh_len < g_Ln || sh_len % g_Ln) break;   /* (something changed in this very block) */
+      g_full = sh_fill >= g_Ln; g_t = 0;
+      if ((flags & RUN_PLAY) && locked) grab = 1;        /* the head closes the seam … */
+      else sh_freeze(1);                                 /* … or it stands still already (STOP): its two ends are faded instead */
+    } else if (grab == 2) {
+      if (a == 1) { M[1 - cur] = g_meta; cur ^= 1; undo_ok = 1; locked = 0; pv_st.tape_gen = pv_st.tape_gen + 1; }   /* it is on the other tape: that is the tape now */
+      grab = 0; sh_fill = 0;
+    }
+    break;
   default: break;
   }
 }
@@ -229,7 +337,7 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
     erasing -= n; if (!erasing) pv_st.tape_gen = pv_st.tape_gen + 1;
   }
   meta *m = &M[cur];
-  if (len_idx != len_prev) {                             /* LENGTH turned to a number of bars: the loop is that long from now on */
+  if (len_idx != len_prev && !grab) {                    /* LENGTH turned to a number of bars: the loop is that long from now on */
     if (len_prev >= 0 && len_idx > 0 && m->has && (double)(4 << len_idx) * m->fpe <= TMAX) { m->e8 = 4 << len_idx; pv_st.tape_gen = pv_st.tape_gen + 1; }
     len_prev = len_idx;
   }
@@ -249,18 +357,32 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
     pv_fx_block(1, inp, frames, e8, fr, spe, src, bits);
   }
 
-  /* 2. the tape plays */
+  /* 2. the tape turns and plays – a blank one turns too, unheard: the shadow lies on it (GRAB) */
   float sp = SPD[spd], asp = sp < 0 ? -sp : sp; int dir = sp < 0 ? -1 : 1;
-  int Li = m->has ? m->e8 * m->fpe : 0; double L = (double)Li, inc = 0;
-  int turning = m->has && running && !erasing && Li > 8;
+  const meta *g = m;
+  if (!m->has) { would_be(bpm, flags); g = &G; }
+  int Li = g->e8 * g->fpe; double L = (double)Li, inc = 0;
+  int going = running && !erasing && Li > 8 && rec != TR_FIRST && rec != TR_CLOSING;
+  int turning = going && m->has;
+  sh_Ln = m->has ? Li : sh_e * G.fpe;
+  if (sg.cur != cur || sg.has != m->has || sg.e8 != g->e8 || sg.fpe != g->fpe || sg.off != g->off || sg.spd != spd) {
+    if (grab == 1) sh_freeze(1);                         /* (another tape, tempo or speed: what was played does not lie on it) */
+    sg.cur = cur; sg.has = m->has; sg.e8 = g->e8; sg.fpe = g->fpe; sg.off = g->off; sg.spd = spd; sh_fill = 0;
+  }
+  if (rec != TR_OFF) sh_fill = 0;                        /* (what is recorded is on the tape already) */
   float tpk = 0;
-  if (turning) {
-    double tg = target(m, (double)e8[0] + (double)fr[0], sp), err = tg - pos;
+  if (going) {
+    double tg = target(g, (double)e8[0] + (double)fr[0], sp), err = tg - pos;
     if (err > L * 0.5) err -= L; else if (err < -L * 0.5) err += L;
-    inc = (double)dir * asp * ((double)bpm / 30.0 / SR) * m->fpe;
-    if (!locked || err > 660.0 || err < -660.0) { pos = tg; err = 0; locked = 1; tjump = 1; }   /* a restart, a jump in the song: go there */
+    inc = (double)dir * asp * ((double)bpm / 30.0 / SR) * g->fpe;
+    if (!locked || err > 660.0 || err < -660.0) {        /* a restart, a jump in the song: go there */
+      if (grab == 1) sh_freeze(1);
+      pos = tg; err = 0; locked = 1; tjump = 1; sh_fill = 0;
+    }
+    inc += err * (1.0 / 1500.0);                         /* stay on the clock gently */
+  } else locked = 0;
+  if (turning) {
     if (!turn_prev) { turn_prev = 1; play_g = pv_tape_mute ? 0.0f : 1.0f; }             /* (it starts as the break does: at once – the step is taken out below) */
-    else inc += err * (1.0 / 1500.0);                    /* else stay on the clock gently */
     const int16_t *b = tape[cur];
     float w2 = wear * wear, wa1 = 30.0f * w2, wa2 = 1.25f * w2, th = 1.0f - 0.7f * wear, hs = 0.0025f * w2;
     float lpk = 1.0f - vd_coef(1.0f / (VD_TAU * 15000.0f * vd_exp2(-2.1f * wear)), SR), dck = vd_coef(0.003f, SR);
@@ -292,7 +414,11 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
     float dck = vd_coef(0.003f, SR);
     if (tprev != 0) { tdc += tprev; tprev = 0; }         /* the tape stood still: its last value dies away */
     for (int n = 0; n < frames; n++) { tp[n] = tdc; tdc *= dck; if (tdc < 1e-5f && tdc > -1e-5f) tdc = 0; }
-    locked = 0; turn_prev = 0; tz1 = tz2 = 0;
+    turn_prev = 0; tz1 = tz2 = 0;
+    if (going) {                                         /* (the blank tape: where it is, nothing more) */
+      for (int n = 0; n < frames; n++) { wp[n] = pos; pos += inc; if (pos >= L) pos -= L; else if (pos < 0) pos += L; }
+      wp[frames] = pos;
+    }
   }
   pv_fx_block(2, tp, frames, e8, fr, spe, src, bits);
 
@@ -310,6 +436,8 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
   double fstep = (double)PV_RATE / SR;
   int16_t *wb = tape[cur];
   int thru = have_in && in_mode == 1;
+  int sh_run = going && rec == TR_OFF && grab != 2;      /* the shadow's head is down */
+  if (grab == 1 && !sh_run) sh_freeze(1);
   for (int n = 0; n < frames; n++) {
     bd[bw & (BD - 1)] = brk[n];
     float bus = 0;
@@ -333,6 +461,12 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
       rec_run += d < 0 ? -d : d;
       if (rec == TR_PASS && rec_run >= L) rec = TR_OFF;   /* once round: done */
     }
+    if (sh_run && grab != 2) {                           /* the tape that always listens */
+      double d = wp[n + 1] - wp[n];
+      if (d > L * 0.5) d -= L; else if (d < -L * 0.5) d += L;
+      double w0 = wp[n] - lagf + 2.0 * L;
+      sh_span(Li, w0, w0 + d, busprev, bus);
+    }
     busprev = bus;
     float o = knee(brk[n] + (thru ? inp[n] : 0.0f) + tp[n], 0.7f);
     l[n] = r[n] = o;
@@ -348,4 +482,9 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
   pv_st.tape_pos = m->has ? (float)(pos / ((double)m->e8 * m->fpe)) : 0.0f;
   { double o = -m->off, len = (double)(m->e8 > 0 ? m->e8 : 1); o -= len * dfloor(o / len); pv_st.tape_off = (int32_t)(o * m->fpe); }
   pv_st.tape_peak = tpk; pv_st.in_peak = ipk;
+  { int ok = !erasing && rec == TR_OFF, f = sh_fill < sh_Ln ? sh_fill : sh_Ln;
+    double q = sh_Ln > 0 ? pos / (double)sh_Ln : 0.0;
+    pv_st.grab_fill = ok ? f : 0; pv_st.grab_len = sh_Ln; pv_st.grab_e8 = m->has ? m->e8 : sh_e; pv_st.grab_pos = (float)(q - dfloor(q)); }
+  VIBE_RELEASE();
+  pv_st.grab = grab;
 }

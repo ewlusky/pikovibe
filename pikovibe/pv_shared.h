@@ -62,7 +62,8 @@ enum { C_RESTART = 1, C_START, C_STOP, C_TOGGLE, C_SEQ_CLEAR, C_SEQ_SET, C_SEQ_L
        C_TAPE_REC,        /* a: 0 = stop (or close the first loop), 1 = one pass, 2 = until stopped */
        C_TAPE_ERASE, C_TAPE_UNDO,
        C_TAPE_REBAR,      /* a: 1 = the loop counts as more bars, 0 = as fewer: the tempo follows */
-       C_ALIGN };         /* the next slice is the one the clock is at (once): a tape that became a sample plays on where it was */
+       C_ALIGN,           /* the next slice is the one the clock is at (once): a tape that became a sample plays on where it was */
+       C_TAPE_GRAB };     /* a: 0 = keep what was just played (the audio closes the seam) · 1 = the control has laid it on the other tape: swap · 2 = let it be */
 typedef struct { uint8_t cmd, a, b, pad_; } pv_cmd;
 void pv_send(int cmd, int a, int b);                  /* control flow only */
 
@@ -87,6 +88,10 @@ typedef struct {
   volatile uint32_t tape_gen;                         /* +1 whenever the tape's content changed (the overview follows) */
   volatile float req_bpm;                             /* a first loop closed by hand: the tempo it asks for … */
   volatile uint32_t req_gen;                          /* … +1 each time (the control sets the TEMPO parameter) */
+  /* GRAB: the tape always listens (1.1) */
+  volatile int32_t grab;                              /* 0 = it listens · 1 = GRAB pressed: the seam is being closed · 2 = it stands still: the control lays it on the tape */
+  volatile int32_t grab_fill, grab_len, grab_e8;      /* frames of what was just played that are there · of how many GRAB would take · the eighths that would be */
+  volatile float grab_pos;                            /* where the head is on the tape GRAB would make (0..1) */
 } pv_state_t;
 extern pv_state_t pv_st;
 enum { CLK_INT, CLK_DAW, CLK_EXT };
@@ -105,5 +110,7 @@ void pv_tape_cmd(int cmd, int a, float bpm, float bpm_wish, int flags);   /* aud
 int  pv_tape_take_restart(float *bpm);                /* audio flow: 1 = a first loop was closed: start the clock at its top, at this tempo */
 void pv_mix(const float *in, float *eng, const int32_t *e8, const float *fr, int flags, float bpm, float *l, float *r, int frames);
 int16_t *pv_tape_data(int which);                     /* control: the overview, the bounce, the copy for UNDO (see pv_tape.c) */
+#define PV_GRAB_MIN 8250                              /* a quarter of a second: less than that is nothing to grab */
+float pv_tape_grab_mix(void);                         /* control, while pv_st.grab == 2: what was grabbed onto the other tape; returns its peak (0: nothing was played, nothing written) */
 
 #endif

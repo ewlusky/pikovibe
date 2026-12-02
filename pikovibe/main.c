@@ -35,8 +35,8 @@ static const char *const LINK_CH[2] = { "KNOBS", "PICTURE" };
 static const char *const INTYPE_CH[3] = { "LINE", "MIC", "GUITAR" };
 static const char *const FX_NAME[FX_COUNT] = { "LOOP 1/4", "LOOP 1/8", "LOOP 1/16", "LOOP 1/32", "TRIPLET", "STUTTER", "REVERSE", "SCRATCH",
   "TAPE STOP", "HALF", "DOUBLE", "GATE", "LOW-PASS", "HI-PASS", "CRUSH", "ECHO" };
-static const char *const PEDAL_CH[FX_COUNT + 1] = { "TAPE REC", "LOOP 1/4", "LOOP 1/8", "LOOP 1/16", "LOOP 1/32", "TRIPLET", "STUTTER", "REVERSE",
-  "SCRATCH", "TAPE STOP", "HALF", "DOUBLE", "GATE", "LOW-PASS", "HI-PASS", "CRUSH", "ECHO" };
+static const char *const PEDAL_CH[FX_COUNT + 2] = { "TAPE REC", "LOOP 1/4", "LOOP 1/8", "LOOP 1/16", "LOOP 1/32", "TRIPLET", "STUTTER", "REVERSE",
+  "SCRATCH", "TAPE STOP", "HALF", "DOUBLE", "GATE", "LOW-PASS", "HI-PASS", "CRUSH", "ECHO", "GRAB" };   /* (GRAB: 1.1, at the end – what was saved stays) */
 static const vibe_param PARAMS[P_COUNT] = {
   { "sample",    "Sample",     0, 15, 0,    "",    16, 0 },
   { "break",     "Break",      0, 1, 0,     "",    0, 0 },
@@ -74,7 +74,7 @@ static const vibe_param PARAMS[P_COUNT] = {
   { "fx_sweep",  "Sweep",      0, 3, 1,     "",    4, SWEEP_CH },
   { "link_pic",  "FM-1 screen", 0, 1, 0,    "",    2, LINK_CH },
   { "in_type",   "Input type", 0, 2, 0,     "",    3, INTYPE_CH },
-  { "pedal",     "Pedal",      0, 16, 0,    "",    17, PEDAL_CH },
+  { "pedal",     "Pedal",      0, 17, 0,    "",    18, PEDAL_CH },
   { "mute_break", "Break mute", 0, 1, 0,    "",    2, OFFON },
 };
 static const char *const GROUPS[P_COUNT] = {
@@ -97,6 +97,7 @@ static const vibe_card CARDS[] = { { "BREAK", 6, "selector 1 + 8" }, { "TONE", 6
 #define PINK    0xFF3D7F
 #define VIOLET  0x8C7CFF
 #define GREEN   0x4FD06B
+#define SKY     0x5CC8FF                /* GRAB: what the tape has heard */
 
 /* six keys, ten views: K1 K2 K4 K6 pressed again open the view behind them (the dots in their tabs) */
 enum { V_BREAK, V_TONE, V_CHAOS, V_TAPE, V_FX, V_SEQ, V_LOAD, V_LOFI, V_INPUT, V_SETUP, V_COUNT };
@@ -128,6 +129,13 @@ static uint32_t pad_down, pad_fx; static uint8_t note_cnt[16];
 static int touch_slice = -1, seq_cur;
 static float enc_acc[P_COUNT], g_sr = 48000.0f;
 
+/* the stage (SDK 23, pv_stage.h further down): a bigger picture for a big screen – its buffer, the slices held on it */
+#define SW 960
+#define SH 540
+static uint16_t stage_px[SW * SH];
+static uint32_t st_slices; static int st_live;
+static void stage_event(const vibe_event *e);
+
 /* ---- small text helpers (no libc) ---------------------------------------------------------------------------- */
 static int scpy(char *d, const char *s, int max) { int n = 0; while (s && s[n] && n < max - 1) { d[n] = s[n]; n++; } d[n] = 0; return n; }
 static int scat(char *d, const char *s, int max) { int n = 0; while (d[n]) n++; return n + scpy(d + n, s, max - n); }
@@ -141,7 +149,7 @@ static void held_update(void)
   uint32_t m = pad_down & ~pad_fx;
   for (int i = 0; i < 16; i++) if (note_cnt[i]) m |= 1u << i;
   if (touch_slice >= 0 && touch_slice < 16) m |= 1u << touch_slice;
-  pv_held = m;
+  pv_held = m | st_slices;
 }
 
 static float pget(int p) { return vibe_param_get(p); }
@@ -461,10 +469,11 @@ static void browse_open(void)
 
 /* ---- the tape's keys -------------------------------------------------------------------------------------------- */
 static int tape_hold; static uint32_t tape_hold_b; static uint64_t erase_until;
-static int tape_ready(void)                            /* after UNDO / ERASE: nothing new until the audio has done it */
+static struct { int state; uint32_t b0; } grb;         /* a GRAB under way: 1 = asked for (the audio closes the seam) · 2 = laid on the tape (the audio swaps the two) */
+static int tape_ready(void)                            /* after UNDO / ERASE / GRAB: nothing new until the audio has done it */
 {
   if (tape_hold && pv_st.blocks - tape_hold_b >= 2) tape_hold = 0;
-  return !tape_hold && !pv_st.tape_erasing;
+  return !tape_hold && !pv_st.tape_erasing && !grb.state;
 }
 static void tape_rec(int hold)
 {
@@ -519,7 +528,7 @@ static void bounce_start(void)
 {
   if (!pv_st.tape_has) { say("THE TAPE IS BLANK"); return; }
   if (pv_st.tape_rec) { say("STOP THE RECORDING FIRST"); return; }
-  if (job.state != J_IDLE || jq_n || bnc.state) { say("ONE MOMENT …"); return; }
+  if (job.state != J_IDLE || jq_n || bnc.state || grb.state) { say("ONE MOMENT …"); return; }
   bnc.slot = load_slot; pv_slots[bnc.slot].valid = 0; VIBE_RELEASE();
   bnc.b0 = pv_st.blocks; bnc.state = 1;
 }
@@ -554,6 +563,39 @@ static void bounce_step(void)
   load_slot = next_free_slot();
 }
 
+/* ---- GRAB: the bars just played, kept after they were played (the tape always listens: pv_tape.c) --------------------- */
+static void bars_text(char *b, int max, int e8)        /* "2 BARS" */
+{
+  char t[16];
+  if (e8 >= 8 && e8 % 8 == 0) { scpy(b, vg_itoa(e8 / 8, t), max); scat(b, e8 == 8 ? " BAR" : " BARS", max); }
+  else { scpy(b, vg_itoa(e8, t), max); scat(b, "/8", max); }
+}
+static void tape_grab(void)
+{
+  if (pv_st.tape_rec) { say("THE TAPE RECORDS ALREADY"); return; }
+  if (bnc.state || !tape_ready()) { say("ONE MOMENT …"); return; }
+  if (pv_st.grab_fill < PV_GRAB_MIN) { say(pv_st.muted || pv_st.paused ? "NOTHING TO GRAB · PLAY FIRST" : "NOTHING TO GRAB YET"); return; }
+  pv_send(C_TAPE_GRAB, 0, 0); grb.state = 1; grb.b0 = pv_st.blocks;
+}
+static void grab_step(void)
+{
+  if (!grb.state) return;
+  uint32_t waited = pv_st.blocks - grb.b0;             /* (read first: what is read after it is no older) */
+  if (grb.state == 2) { if (waited >= 2) grb.state = 0; return; }
+  int g = pv_st.grab;
+  VIBE_ACQUIRE();
+  if (g == 2) {                                        /* the seam is closed, the shadow stands still: onto the other tape with it */
+    int had = pv_st.tape_has, e8 = pv_st.grab_e8; char m[48], t[16];
+    float pk = pv_tape_grab_mix();
+    VIBE_RELEASE();
+    pv_send(C_TAPE_GRAB, pk > 0.0f ? 1 : 2, 0); grb.state = 2; grb.b0 = pv_st.blocks;
+    if (pk <= 0.0f) { say("NOTHING PLAYED · NOTHING GRABBED"); return; }
+    scpy(m, "GRABBED · ", sizeof m);
+    if (had) scat(m, "A LAYER", sizeof m); else { bars_text(t, sizeof t, e8); scat(m, t, sizeof m); }
+    scat(m, pv_tape_mute ? " · THE TAPE IS MUTED" : " · UNDO: BACK", sizeof m); say(m);
+  } else if (g == 0 && waited >= 3) { grb.state = 0; say("NOTHING TO GRAB YET"); }   /* (the audio would not: something changed in between) */
+}
+
 /* ---- the audio input ---------------------------------------------------------------------------------------------- */
 static int in_asked;
 static void input_apply(void)
@@ -567,7 +609,7 @@ static void input_apply(void)
 static uint32_t req_seen;
 static void poll(void)                                 /* the jobs that wait for the audio or the host: from every event and every draw */
 {
-  job_step(); list_step(); bounce_step();
+  job_step(); list_step(); bounce_step(); grab_step();
   uint32_t g = pv_st.req_gen;
   if (g != req_seen) {                                 /* a loop made by hand set the tempo: TEMPO goes there */
     VIBE_ACQUIRE(); req_seen = g;
@@ -605,6 +647,7 @@ void vibe_on_init(float sr)
   vibe_param_help(P_TAPE_SPEED, "The tape at half or double speed, or backwards – also while it records.");
   vibe_param_help(P_LINK_PIC, "An FM-1 under VIBE FM Link: its own screen shows a picture of PIKOVIBE instead of the knob list.");
   vf_mode(VF_ON_HOLD);
+  vibe_stage(stage_px, SW, SH, BG, VIBE_STAGE_REPLACES);   /* a host with a big screen opens with the stage; the device is a key away */
   vibe_outputs(0);
   pv_engine_init(sr);
   pv_breaks_init();
@@ -669,6 +712,18 @@ static void open_k(int k)                              /* a page key, or its tab
   if (view() == V_LOAD) list_want = 1;
 }
 
+static void tape_key(int k)                            /* F1-F6 on the TAPE and INPUT pages – and the six keys under the stage's ring */
+{
+  switch (k) {
+  case 0: tape_rec(shift); break;
+  case 1: pv_tape_mute = !pv_tape_mute; say(pv_tape_mute ? "TAPE MUTED" : "TAPE ON"); break;
+  case 2: tape_undo(); break;
+  case 3: tape_erase(); break;
+  case 4: toggle(P_MUTE_BREAK); say(pget(P_MUTE_BREAK) > 0.5f ? "BREAK MUTED · THE CLOCK RUNS ON" : "BREAK ON"); break;
+  case 5: bounce_start(); break;
+  }
+}
+
 static void soft_key(int k, int down)
 {
   int v = view();
@@ -696,18 +751,7 @@ static void soft_key(int k, int down)
     }
     return;
   }
-  if (is_tape_view(v)) {
-    if (!down) return;
-    switch (k) {
-    case 0: tape_rec(shift); break;
-    case 1: pv_tape_mute = !pv_tape_mute; say(pv_tape_mute ? "TAPE MUTED" : "TAPE ON"); break;
-    case 2: tape_undo(); break;
-    case 3: tape_erase(); break;
-    case 4: toggle(P_MUTE_BREAK); say(pget(P_MUTE_BREAK) > 0.5f ? "BREAK MUTED · THE CLOCK RUNS ON" : "BREAK ON"); break;
-    case 5: bounce_start(); break;
-    }
-    return;
-  }
+  if (is_tape_view(v)) { if (down) tape_key(k); return; }
   switch (k) {
   case 0: if (down) toggle(P_HALF); break;
   case 1: if (down) toggle(P_LOCK); break;
@@ -726,6 +770,7 @@ static void pedal(int down)
 {
   int m = (int)pget(P_PEDAL);
   if (!down) { if (pedal_fx >= 0) { fx_press(pedal_fx, 0); pedal_fx = -1; } return; }
+  if (m == FX_COUNT + 1) { tape_grab(); return; }      /* by foot: "keep that" */
   if (m <= 0 || m > FX_COUNT) { tape_rec(1); return; }  /* by foot: a press starts, a press stops – no surprises */
   if (pedal_fx >= 0) fx_press(pedal_fx, 0);
   pedal_fx = m - 1; fx_press(pedal_fx, 1);
@@ -754,6 +799,7 @@ static void encoder_turn(int id, float v)
 
 /* ---- touch: every finger is ours ("touch": "drag"), only the soft keys stay the host's ------------------------------- */
 static int t_kind, t_col, t_y, t_fx = -1;              /* what the finger holds: 1 a value, 2 a slice, 3 an effect */
+static int grab_x = -100, grab_w;                      /* where the TAPE page's GRAB light was drawn */
 static int touch_tab(int x, int y) { if (y >= 40 && y < 68 && x >= 10 && x < 470) { int i = (x - 10) / (460 / 6); return i < 6 ? i : -1; } return -1; }
 static int fx_cell_at(int x, int y)
 {
@@ -801,7 +847,7 @@ static void touch(int id, int x, int y)
     if (c >= 0) { fx_press(c, 1); if (!fx_latch_mode) { t_kind = 3; t_fx = c; } }
     return;
   }
-  if (is_tape_view(v)) return;
+  if (is_tape_view(v)) { if (y >= 168 && y < 200 && x >= grab_x - 12 && x < grab_x + grab_w + 12) tape_grab(); return; }   /* (the GRAB light is a key too) */
   int s = slice_at(x, y, 1);
   if (s >= 0) { t_kind = 2; touch_slice = s; held_update(); }
 }
@@ -819,6 +865,7 @@ void vibe_on_event(const vibe_event *e)
   if (e->type == VIBE_EV_PEDAL) { if (e->id == VIBE_PEDAL_SWITCH) pedal(e->down); return; }
   if (e->type == VIBE_EV_PARAM) { param_changed(e->id); return; }
   poll();
+  if (e->type == VIBE_EV_STAGE) { stage_event(e); return; }
 
   int id, r = vf_event(e, &id);
   if (r == VF_PRESS && id >= 100 && id < 100 + FX_COUNT) { fx_toggle(id - 100); return; }   /* FOCUS on an effect field: on / off */
@@ -865,6 +912,7 @@ void vibe_on_event(const vibe_event *e)
     if (b == VB_ENTER || b == VB_DATA_PUSH) {
       if (v == V_LOAD) browse_open();
       else if (v == V_SEQ) pv_send(C_SEQ_ADD, pv_st.beat, 0);
+      else if (is_tape_view(v)) tape_grab();             /* on the tape's pages: keep what was just played */
       else tap_tempo();
       break;
     }
@@ -937,8 +985,9 @@ static const char *const HELP_SEQ[] = {
   "K6 AGAIN", "SETUP: MIDI out, FM-1 screen, input, pedal" };
 static const char *const HELP_TAPE[] = {
   "REC / F1", "record one pass · again: stop", "SHIFT + REC / PEDAL", "record until pressed again",
+  "ENTER / DATA PUSH", "GRAB: keep the bars just played",
   "LENGTH = FREE", "blank tape: REC starts, REC ends the loop", "… BREAK MUTED (F5)", "your loop sets the tempo",
-  "F2 TAPE", "hear the tape or not", "F3 UNDO", "the tape before the last take",
+  "F2 TAPE · F3 UNDO", "heard or not · the tape before the last take",
   "F4 ERASE", "twice: a blank tape (UNDO: back)", "F6 >SLOT", "the tape becomes a sample to slice",
   "ENC 1-4", "length · feedback · wear · level", "SHIFT + ENC 1", "the loop counts as more / fewer bars",
   "K4 AGAIN", "INPUT: on, gain, what records, speed" };
@@ -950,7 +999,7 @@ static const char *const HELP_FX[] = {
   "F4 / F6", "stutter / save", "PEDAL", "one effect by foot (SETUP)" };
 static const char *const HELP_SETUP[] = {
   "ENC 1", "MIDI out: a note per slice", "ENC 2", "FM-1 screen: knob list or picture",
-  "ENC 3", "IN 1 / 2: line, mic or guitar", "ENC 4", "the pedal: tape REC or an effect",
+  "ENC 3", "IN 1 / 2: line, mic or guitar", "ENC 4", "the pedal: tape REC, GRAB or an effect",
   "FM-1 (VIBE FM LINK)", "keys = slices + effects, KNOB 1-4,", "", "ALGORITHM sample, PRESETS break, SELECT tempo",
   "VIBE BOX", "touch plays slices and effects", "CLK IN", "a pulse = an eighth (2 PPQN)",
   "K6 AGAIN", "back to SEQ" };
@@ -990,9 +1039,8 @@ static void meter(int x, float peak, uint32_t c)
 
 static void loop_text(char *b, int max)                /* "4 BARS · 118.3 BPM" */
 {
-  char t[16]; int e8 = pv_st.tape_e8;
-  if (e8 >= 8 && e8 % 8 == 0) { scpy(b, vg_itoa(e8 / 8, t), max); scat(b, e8 == 8 ? " BAR" : " BARS", max); }
-  else { scpy(b, vg_itoa(e8, t), max); scat(b, "/8", max); }
+  char t[16];
+  bars_text(b, max, pv_st.tape_e8);
   scat(b, " · ", max); scat(b, vg_ftoa(pv_st.tape_bpm, 1, t), max); scat(b, " BPM", max);
 }
 static void draw_tape(void)
@@ -1015,11 +1063,13 @@ static void draw_tape(void)
     vg_tri((float)(x0 + one - 4), (float)y0, (float)(x0 + one + 5), (float)y0, (float)(x0 + one) + 0.5f, (float)(y0 + 6), TEXT);   /* the clock's one */
     vg_rect(x0 + (int)(pv_st.tape_pos * (float)(w - 2)), y0, 2, h, rec ? PINK : YELLOW);
   } else if (!first) {
-    vg_text(pv_st.tape_erasing ? "ERASING …" : "BLANK TAPE", x0 + w / 2, y0 + 14, VG_BIG, DIM, VG_CENTER);
+    vg_text(pv_st.tape_erasing ? "ERASING …" : "BLANK TAPE", x0 + w / 2, y0 + 5, VG_BIG, DIM, VG_CENTER);
     int li = (int)pget(P_TAPE_LEN);
     if (li == 0) vg_text(pget(P_MUTE_BREAK) > 0.5f || pv_st.muted ? "REC: play · REC again: that is the loop, and the tempo" : "REC: play · REC again closes the loop on the bar",
-                         x0 + w / 2, y0 + 46, VG_SMALL, DIM, VG_CENTER);
-    else { scpy(b, "REC records ", sizeof b); scat(b, LEN_CH[li], sizeof b); scat(b, " and stops by itself", sizeof b); vg_text(b, x0 + w / 2, y0 + 46, VG_SMALL, DIM, VG_CENTER); }
+                         x0 + w / 2, y0 + 36, VG_SMALL, DIM, VG_CENTER);
+    else { scpy(b, "REC records ", sizeof b); scat(b, LEN_CH[li], sizeof b); scat(b, " and stops by itself", sizeof b); vg_text(b, x0 + w / 2, y0 + 36, VG_SMALL, DIM, VG_CENTER); }
+    scpy(b, "ENTER / DATA: GRAB keeps the last ", sizeof b); bars_text(t, sizeof t, pv_st.grab_e8); scat(b, t, sizeof b); scat(b, " played", sizeof b);
+    vg_text(b, x0 + w / 2, y0 + 55, VG_SMALL, pv_st.grab_fill >= PV_GRAB_MIN ? SKY : DIM, VG_CENTER);
   }
   if (rec) vg_frame(x0 - 2, y0 - 2, w + 4, h + 4, 2, PINK);
   /* what the tape is doing */
@@ -1041,6 +1091,11 @@ static void draw_tape(void)
   chip(&x, "REC", PINK, rec != TR_OFF); chip(&x, "TAPE", YELLOW, has && !pv_tape_mute); chip(&x, "BREAK", ACCENT, pget(P_MUTE_BREAK) < 0.5f && !pv_st.muted);
   chip(&x, "UNDO", TEAL, pv_st.tape_other); chip(&x, in == 2 ? "IN > TAPE" : "INPUT", GREEN, in > 0);
   chip(&x, "FX", VIOLET, pv_fx_bits != 0);
+  { int gl = pv_st.grab_len, gf = pv_st.grab_fill, ok = gf >= PV_GRAB_MIN, full = ok && gf >= gl, cw = vg_text_width("GRAB", VG_SMALL) + 12;   /* GRAB: how much of what it would take is there */
+    vg_round(x, 180, cw, 17, 4, grb.state ? TEXT : full ? SKY : PANEL);
+    if (ok && !full && !grb.state) vg_rect(x + 3, 194, (int)((int64_t)gf * (cw - 6) / (gl > 0 ? gl : 1)), 2, SKY);
+    vg_text("GRAB", x + cw / 2, 181, VG_SMALL, full || grb.state ? 0x000000 : ok ? TEXT : 0x4A4A55, VG_CENTER);
+    grab_x = x; grab_w = cw; }
   vg_text("IN", 420, 181, VG_SMALL, DIM, VG_RIGHT); meter(424, pv_st.in_peak, GREEN);
   meter(438, pv_st.tape_peak, YELLOW); meter(452, pv_st.peak, GREEN);
 }
@@ -1158,6 +1213,8 @@ static void draw_link(uint16_t *fb, int v)
   vg_begin(fb);
 }
 
+#include "pv_stage.h"                                   /* the stage: its input and its picture */
+
 void vibe_on_draw(uint16_t *fb)
 {
   poll();
@@ -1165,7 +1222,8 @@ void vibe_on_draw(uint16_t *fb)
   { int li = vibe_latency_in(); pv_in_latency = li; pv_rt_latency = li + vibe_latency_out(); }   /* the way in and the way round, for the tape (0: the host does not know) */
   int v = view();
   uint32_t col = KCOL[kpage], bits = pv_fx_bits;
-  if (is_tape_view(v) || (link_on && pv_st.tape_rec)) {      /* the tape's picture follows what is on it */
+  if (st_live > 0) st_live--;
+  if (is_tape_view(v) || st_live > 0 || (link_on && pv_st.tape_rec)) {   /* the tape's picture follows what is on it */
     if (tov_wait > 0) tov_wait--;
     if (pv_st.tape_gen != tov_gen && !tov_wait) { tov_gen = pv_st.tape_gen; tov_wait = 3; tape_overview(); }
   }

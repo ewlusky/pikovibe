@@ -235,6 +235,7 @@ static void beat_logic(int transport_beat)
     if (!btn_retrig) {
       if (button_on < NB) {
         for (int i = 0; i < NB; i++) if (i != button_on && held(i)) { btn_retrig = 1; button_on2 = i; }
+        if (btn_retrig) select_beat = (button_on + select_beat_freeze) % sample_beats;   /* (two pressed at once: the held slice repeats, not the one that happened to play) */
       } else if (pv_stutter || randint(0, 254) < prob_retrig) btn_retrig = 1;
     } else if (button_on == NB || button_on2 == NB) {
       if (!pv_stutter) retrig_count = retrig_max;
@@ -476,7 +477,7 @@ static void commands(void)
       break; }
     case C_TAP: tap_slice = c.a; break;
     case C_ALIGN: align_once = 1; break;
-    case C_TAPE_REC: case C_TAPE_ERASE: case C_TAPE_UNDO: case C_TAPE_REBAR:
+    case C_TAPE_REC: case C_TAPE_ERASE: case C_TAPE_UNDO: case C_TAPE_REBAR: case C_TAPE_GRAB:
       pv_tape_cmd(c.cmd, c.a, bpm_now, vibe_param_get(P_TEMPO),
                   (!do_mute && !clk_paused ? RUN_PLAY : 0) | (!daw_prev && !clk_active ? RUN_INTERNAL : 0) | (!do_mute && !mute_break ? RUN_BREAK : 0));
       break;
