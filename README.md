@@ -44,7 +44,8 @@ Erica Synths. One page with every control: [docs/cheatsheet.md](docs/cheatsheet.
    brings the break back, in time with your loop. REC again adds a layer.
 8. **F6 >SLOT**: the loop becomes sample 5, cut on its hits. K1, and the pads play your riff slice by slice.
 
-HOME shows what every control does on the page that is open.
+HOME shows what every control does on the page that is open, and K1 to K6 leaf through those pages. Nothing stops
+while you read: pads, keys, knobs, PLAY, STOP and REC work as always.
 
 ## What the VIBE does here that an FM-1 cannot
 
@@ -72,7 +73,7 @@ Playground, in the VIBE FM plugin or on a VIBE Box, and the FM-1 is connected to
 | ALGORITHM / PRESETS / SELECT | sample / BREAK / tempo |
 | EDIT, ENV, LFO, ARP, FX, SEQ | the six pages K1 to K6. Pressed again (or GLO tapped): the page behind |
 | GLO held + those six | F1 to F6 |
-| PLAY, REC, SAVE + PLAY | play from the top, the tape records, stop |
+| PLAY, REC, SAVE + PLAY | play from the top, the tape records, stop (and stop again: see STOP below) |
 | SAVE held | SHIFT |
 | SEL | tap tempo. On the TAPE and INPUT pages: GRAB |
 
@@ -115,19 +116,22 @@ Six keys, ten pages. K1, K2, K4 and K6 pressed again open the page behind them (
 | Control | Does |
 |---|---|
 | Pads 1 to 16, keys C3 to D#4, MIDI notes | hold = play that slice (and record it while SEQ record is on) |
+| MIDI notes | as the keys, counted channel by channel: two notes on one slice or effect hold it until both are let go. All Notes Off and All Sound Off (CC 123, CC 120) let go of what that channel holds |
 | Two of them | retrigger. The second one chooses the speed, slow to fast along each row of eight |
 | SHIFT + pad, keys E4 to G5 | a punch-in effect while held. On K5 the pads are the effects and SHIFT + pad is a slice |
 | Pads 1+4+5+8 · 2+3+6+7 · 1+2+7+8 | stop or play · clock lock · reset the BREAK knob (the Pikocore's button combos) |
 | A / B / DATA | sample / BREAK / tempo (SHIFT: tenths of a BPM). DATA pressed, or ENTER: tap tempo. On the TAPE and INPUT pages: GRAB |
+| ENTER or DATA held for 0.6 s | FOCUS, as in every VIBE firmware: DATA walks a frame over the page (the GRAB light, the effect fields, the four values, F1 to F6), ENTER presses or edits. Held again, or RETURN: off |
 | PLAY / STOP / REC | from the top / stop / the tape records one pass. SHIFT + REC: until REC again |
+| STOP while it stands still | if a slice or an effect is still on (latched, or a key whose release got lost): it asks, and STOP once more lets everything go. With nothing on it is a plain STOP |
 | F1 HALF · F2 LOCK · F3 RESET | half time · clock lock · BREAK and VOLUME back to rest |
-| F4 STUT · F5 REV · F6 SAVE | stutter while held · play backwards · save (SHIFT + F6 loads) |
-| ◀ ▶ · MENU · RETURN · HOME | the page before or after · the page behind · back to BREAK · the controls of this page |
+| F4 STUT · F5 REV · F6 SAVE | stutter while held · play backwards · save (SHIFT + F6 loads: while SHIFT is down the header says SHIFT and F6 reads LOAD) |
+| ◀ ▶ · MENU · RETURN · HOME | the page before or after · the page behind · back to BREAK · the controls of this page. With those open, K1 to K6 and ◀ ▶ leaf through them, and F1 to F6, ENTER, RETURN or a touch bring the page back |
 | Touch | tabs, the waveform and the slice lights (hold), the effect fields (hold), the four values (drag), the GRAB light, a step, a file |
 | PEDAL | REC by foot: a press starts, a press stops. Or GRAB, or one effect while it is down (SETUP → Pedal) |
 | CLK IN | a pulse is an eighth (2 PPQN, as the Pikocore's sync in). The break waits when the pulses stop |
 | GATE OUT | a 10 ms trigger on every eighth |
-| MIDI OUT | with SETUP → MIDI out: a note for every slice |
+| MIDI OUT | with SETUP → MIDI out: a note for every slice, ended when the break stops |
 
 ## The tape
 
@@ -182,6 +186,7 @@ for stages, and the VIBE's HDMI output after that.)
 
 The stage is a view and a shortcut, never the only way. Every element is one control of the device and does exactly
 what that control does, and the line at the bottom says which when you press it, so the stage teaches the device.
+While HOME's list of controls covers the display, that line says so, and the stage plays on.
 The firmware sounds the same with and without it, and a host that shows no stage misses nothing.
 
 ## The punch-in effects
@@ -297,6 +302,26 @@ and feedback, at three sample rates and with a latency to take out, with a held 
 than the tone's own), after STOP, under CLK IN and a DAW's clock, and on the longest tape. The stage was played by
 scripted pointers and in the SDK's emulator in a headless browser. All 91 scripted runs made for version 1.0 give the
 same output in 1.1, sample for sample.
+
+Version 1.1.1 came out of a stress test and a review of what it led to. The stress test: storms of random pad, key,
+knob, pedal, touch and stage events, up to forty a second, some with a third of all releases missing and some with a
+latency that the host keeps correcting, and afterwards a check that nothing hangs, nothing is louder than full scale
+and the tape still records (43 storms). It found three faults. A press that arrived twice with no release between (a
+key held while the browser window loses the keyboard) left its effect or slice on for good. The overview under HOME
+swallowed PLAY, STOP and the page keys. GRAB refused on a loop shorter than a quarter second. The review found ten
+smaller things, among them FOCUS pressing a control hidden under the overview, MIDI notes on two channels sharing one
+hold, and a MIDI OUT note left on at STOP.
+
+It also found one that was not small. With a latency to take out (a browser always reports one), the tape's record
+head could leave out or double a single frame of tape where two audio blocks met: a crackle on what was recorded, at
+some tempos and latencies a few frames in a loop, at others hundreds. The head now goes on from where the last frame
+left it and slides to its place when that moves. 152 runs with a held tone count the frames that are off, at four
+sample rates, block sizes from 1 to 256, every tape speed, and with the tempo, WEAR and the latency moving while it
+records: 1.1 has 28,751 of them, 1.1.1 has 6, all where the host's latency jumps by 5 ms at once. And in the SDK's
+emulator page in a headless browser (it reports 1,764 frames of latency), with a held tone as the microphone: two
+bars grabbed by 1.1 carry three clicks, heard again on every lap, and the same two bars grabbed by 1.1.1 carry none.
+Each fault has its own test now, and all 125 scripted runs made before give the same output and pass through the
+same states in 1.1.1 as in 1.1.
 
 Not tested: real VIBE hardware (only prototypes exist), a real FM-1 under Link, and human ears on a real loop pedal
 session. Reports are welcome.

@@ -104,6 +104,7 @@ static void st_release(int p)
   if (was == SK_FX) fx_press(sp[p].id, 0);
   if (was == SK_SLICE) st_slices_update();
 }
+static void stage_let_go(void) { for (int i = 0; i < 10; i++) st_release(i); }   /* every finger off the stage */
 static void st_sample(int d)                           /* encoder A, a step – round the samples that are there */
 {
   int n = 0; for (int i = 0; i < PV_SLOTS; i++) if (pv_slots[i].valid) n++;
@@ -125,8 +126,8 @@ static void st_down(int p, int x, int y, int mods)
   if (y < 64) {                                        /* the header */
     if (st_in(x, y, 212, 6, 46, 52)) { st_sample(-1); st_say("SAMPLE", "ENCODER A", 0); }
     else if (st_in(x, y, 428, 6, 46, 52)) { st_sample(1); st_say("SAMPLE", "ENCODER A", 0); }
-    else if (st_in(x, y, 488, 10, 44, 44)) { pv_send(pv_st.muted ? C_START : C_RESTART, 0, 0); st_say("PLAY, FROM THE TOP", "THE PLAY KEY", 0); }
-    else if (st_in(x, y, 532, 10, 44, 44)) { pv_send(C_STOP, 0, 0); st_say("STOP", "THE STOP KEY", 0); }
+    else if (st_in(x, y, 488, 10, 44, 44)) { play_press(); st_say("PLAY, FROM THE TOP", "THE PLAY KEY", 0); }
+    else if (st_in(x, y, 532, 10, 44, 44)) { if (stop_press()) st_say("ALL LET GO", "STOP, AND STOP AGAIN WHILE IT STANDS STILL", 0); else st_say("STOP", "THE STOP KEY", 0); }
     else if (st_in(x, y, 588, 16, 52, 32)) { toggle(P_HALF); st_say("HALF TIME", "F1", 0); }
     else if (st_in(x, y, 640, 16, 52, 32)) { toggle(P_DIR); st_say("THE BREAK BACKWARDS", "F5", 0); }
     else if (st_in(x, y, 692, 16, 56, 32)) {
@@ -205,7 +206,7 @@ static void st_move(int p, int x, int y)
     s = st_slice_at(x, y, &row);
     if (s >= 0 && s < 16 && s != sp[p].id) { sp[p].id = (uint8_t)s; st_slices_update(); }
     break;
-  case SK_FX: { int c = st_fx_at(x, y); if (c >= 0 && c != sp[p].id) { fx_press(sp[p].id, 0); sp[p].id = (uint8_t)c; fx_press(c, 1); } break; }
+  case SK_FX: if (!fx_latch_mode) { int c = st_fx_at(x, y); if (c >= 0 && c != sp[p].id) { fx_press(sp[p].id, 0); sp[p].id = (uint8_t)c; fx_press(c, 1); } } break;   /* (LATCH switched on meanwhile: it keeps the one it holds) */
   case SK_DIAL: if (y != sp[p].y) { turn(P_BREAK, (float)(sp[p].y - y) / 2.5f); sp[p].y = (int16_t)y; } break;
   case SK_TEMPO: { sp[p].acc += (float)(sp[p].y - y) / 4.0f; sp[p].y = (int16_t)y; int d = (int)sp[p].acc; if (d) { sp[p].acc -= (float)d; turn(P_TEMPO, (float)d); } break; }
   case SK_CHAOS: st_chaos_set(sp[p].id, y); break;
@@ -226,7 +227,7 @@ static void stage_event(const vibe_event *e)
     else if (st_wk == SK_KNOB) encoder_turn(VE_1 + st_wi, e->value);
     else turn(P_BREAK, e->value * 2.0f);
     break;
-  case VIBE_STAGE_HIDDEN: for (int i = 0; i < 10; i++) st_release(i); break;
+  case VIBE_STAGE_HIDDEN: stage_let_go(); break;
   default: break;
   }
 }
@@ -268,7 +269,7 @@ static void st_ring(uint16_t *fb)
   }
   uint16_t band = VIBE_HEX(rec ? 0x2C121D : PANEL), rim = VIBE_HEX(PINK), heard = VIBE_HEX(0x2F7FB0);
   int garc = 0, ghead = 0, grev = (int)pget(P_TAPE_SPEED) < 3;   /* GRAB: how much of the loop it would make is there – a line behind the head */
-  if (!rec && pv_st.grab_len > 0 && pv_st.grab_fill >= PV_GRAB_MIN) {
+  if (!rec && pv_st.grab_len > 0 && pv_st.grab_fill >= pv_grab_min(pv_st.grab_len)) {
     garc = (int)((int64_t)pv_st.grab_fill * PV_OVERVIEW / pv_st.grab_len); if (garc > PV_OVERVIEW) garc = PV_OVERVIEW;
     ghead = (int)(pv_st.grab_pos * (float)PV_OVERVIEW); if (ghead >= PV_OVERVIEW) ghead = PV_OVERVIEW - 1; if (ghead < 0) ghead = 0;
   }
@@ -420,7 +421,7 @@ void vibe_on_stage(uint16_t *fb, int w, int h)
     vg_round(508, 274, 58, 22, 6, in ? GREEN : PANEL);
     vg_text(in == 0 ? "IN: OFF" : in == 1 ? "IN: THRU" : "IN: TAPE", 537, 277, VG_SMALL, in ? 0x000000 : DIM, VG_CENTER);
     st_meter(510, 306, 126, pv_st.in_peak, GREEN); st_meter(524, 306, 126, pv_st.tape_peak, YELLOW);
-    { int gl = pv_st.grab_len, gf = pv_st.grab_fill, ok = gf >= PV_GRAB_MIN, full = ok && gf >= gl;   /* GRAB: lit when all it would take is there */
+    { int gl = pv_st.grab_len, gf = pv_st.grab_fill, ok = gf >= pv_grab_min(gl), full = ok && gf >= gl;   /* GRAB: lit when all it would take is there */
       vg_round(SGB_X, 274, SGB_W, 22, 6, grb.state ? TEXT : full ? SKY : PANEL);
       if (ok && !full && !grb.state) vg_rect(SGB_X + 5, 291, (int)((int64_t)gf * (SGB_W - 10) / (gl > 0 ? gl : 1)), 2, SKY);
       vg_text("GRAB", SGB_X + SGB_W / 2, 277, VG_SMALL, full || grb.state ? 0x000000 : ok ? TEXT : DIM, VG_CENTER); }
@@ -473,7 +474,9 @@ void vibe_on_stage(uint16_t *fb, int w, int h)
   /* the line at the bottom: what was said, what was pressed and which control of the device it is */
   vg_rect(SWV_X - 8, 506, SWV_W + 16, 1, LINE);
   if (toast_t > 0) vg_text(toast, SWV_X - 8, 513, VG_MED, YELLOW, VG_LEFT);
+  else if (help) vg_text("HOME: THE CONTROLS ARE LISTED ON THE DISPLAY  ·  HOME AGAIN CLOSES THE LIST", SWV_X - 8, 513, VG_MED, SKY, VG_LEFT);   /* (the stage may stand alone: what HOME did is said here too) */
   else if (vibe_frames() < st_hint_until) vg_text(st_hint, SWV_X - 8, 513, VG_MED, TEXT, VG_LEFT);
   else vg_text("hold a slice or an effect  ·  click the ring: the tape records  ·  the wheel turns what was touched last", SWV_X - 8, 513, VG_SMALL, DIM, VG_LEFT);
   vg_text("Esc: the device", 936, 513, VG_SMALL, DIM, VG_RIGHT);
+  if (shift) vg_text("SHIFT", 936 - vg_text_width("Esc: the device", VG_SMALL) - 14, 513, VG_SMALL, YELLOW, VG_RIGHT);
 }

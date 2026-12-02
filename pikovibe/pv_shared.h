@@ -110,7 +110,8 @@ void pv_tape_cmd(int cmd, int a, float bpm, float bpm_wish, int flags);   /* aud
 int  pv_tape_take_restart(float *bpm);                /* audio flow: 1 = a first loop was closed: start the clock at its top, at this tempo */
 void pv_mix(const float *in, float *eng, const int32_t *e8, const float *fr, int flags, float bpm, float *l, float *r, int frames);
 int16_t *pv_tape_data(int which);                     /* control: the overview, the bounce, the copy for UNDO (see pv_tape.c) */
-#define PV_GRAB_MIN 8250                              /* a quarter of a second: less than that is nothing to grab */
+#define PV_GRAB_MIN 8250                              /* a quarter of a second: less than that is nothing to grab … */
+static inline int pv_grab_min(int len) { return len > 0 && len < PV_GRAB_MIN ? len : PV_GRAB_MIN; }   /* … unless the loop is shorter still: then once round it */
 float pv_tape_grab_mix(void);                         /* control, while pv_st.grab == 2: what was grabbed onto the other tape; returns its peak (0: nothing was played, nothing written) */
 
 #endif

@@ -1,6 +1,7 @@
 # PIKOVIBE on one page
 
-**HOME** shows this for the page that is open. **RETURN** goes back to BREAK.
+**HOME** shows this for the page that is open, and **K1** to **K6** leaf through it while everything plays on.
+**RETURN** closes it, and goes back to BREAK.
 
 ## Play
 
@@ -10,7 +11,8 @@
 | Two of them | retrigger, the second sets the speed |
 | **B** | BREAK: more of everything |
 | **A** / **DATA** | sample / tempo (DATA pressed, or ENTER: tap) |
-| PLAY / STOP | from the top / stop |
+| PLAY / STOP | from the top / stop. STOP again while stopped, with a slice or an effect still on: it asks, once more lets all go |
+| ENTER held | FOCUS: DATA walks the controls of the page, ENTER presses them. RETURN: off |
 | F1 HALF · F2 LOCK · F3 RESET · F4 STUT · F5 REV | half time · clock lock · BREAK back to zero · stutter (hold) · backwards |
 | F6 SAVE (SHIFT + F6) | save (load) |
 

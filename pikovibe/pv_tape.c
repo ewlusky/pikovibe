@@ -31,6 +31,8 @@ static float SR;
 
 static double pos, c_last;              /* where the tape is (frames) · the clock at the end of the last block (eighths) */
 static int locked, tjump;
+static double head; static int head_ok, head_back;   /* where the record head (and the shadow's) left off on the tape · it is set down · the tape went backwards */
+#define HEAD_GLIDE 16.0                 /* frames of tape the head may be away from its place and still slide there (further: it is set down anew) */
 static int rec, len_idx, len_prev = -1;
 static float rec_g, play_g, old_lp, rl1, rl2, busprev;
 static double rec_run, free_t, close_at, c0;
@@ -70,6 +72,7 @@ static inline float knee(float x, float th)              /* straight up to th, t
   return x < 0 ? -y : y;
 }
 static inline double dfloor(double x) { int64_t i = (int64_t)x; return (double)((double)i > x ? i - 1 : i); }
+static inline double dceil(double x) { int64_t i = (int64_t)x; return (double)((double)i < x ? i + 1 : i); }
 static inline float t16(const int16_t *b, int i, int L) { if (i < 0) i += L; else if (i >= L) i -= L; return (float)b[i]; }
 static const float SPD[6] = { -2.0f, -1.0f, -0.5f, 0.5f, 1.0f, 2.0f };
 static const int CAND[9] = { 1, 2, 4, 8, 16, 24, 32, 48, 64 };   /* how long a loop made by hand may be, in eighths */
@@ -277,7 +280,7 @@ void pv_tape_cmd(int cmd, int a, float bpm, float bpm_wish, int flags)
     break; }
   case C_TAPE_GRAB:
     if (a == 0) {                                        /* keep what was just played */
-      if (grab || erasing || rec != TR_OFF || sh_fill < PV_GRAB_MIN) break;
+      if (grab || erasing || rec != TR_OFF || sh_fill < pv_grab_min(sh_Ln)) break;   /* (a loop shorter than that: once round it is enough) */
       if (m->has) g_meta = *m; else { g_meta.has = 1; g_meta.e8 = sh_e; g_meta.fpe = G.fpe; g_meta.off = 0; }
       g_Ln = g_meta.e8 * g_meta.fpe;
       if (g_Ln != sh_Ln || sh_len < g_Ln || sh_len % g_Ln) break;   /* (something changed in this very block) */
@@ -361,7 +364,7 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
   float sp = SPD[spd], asp = sp < 0 ? -sp : sp; int dir = sp < 0 ? -1 : 1;
   const meta *g = m;
   if (!m->has) { would_be(bpm, flags); g = &G; }
-  int Li = g->e8 * g->fpe; double L = (double)Li, inc = 0;
+  int Li = g->e8 * g->fpe; double L = (double)Li, inc = 0, inc0 = 0;
   int going = running && !erasing && Li > 8 && rec != TR_FIRST && rec != TR_CLOSING;
   int turning = going && m->has;
   sh_Ln = m->has ? Li : sh_e * G.fpe;
@@ -374,13 +377,13 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
   if (going) {
     double tg = target(g, (double)e8[0] + (double)fr[0], sp), err = tg - pos;
     if (err > L * 0.5) err -= L; else if (err < -L * 0.5) err += L;
-    inc = (double)dir * asp * ((double)bpm / 30.0 / SR) * g->fpe;
+    inc = inc0 = (double)dir * asp * ((double)bpm / 30.0 / SR) * g->fpe;
     if (!locked || err > 660.0 || err < -660.0) {        /* a restart, a jump in the song: go there */
       if (grab == 1) sh_freeze(1);
       pos = tg; err = 0; locked = 1; tjump = 1; sh_fill = 0;
     }
     inc += err * (1.0 / 1500.0);                         /* stay on the clock gently */
-  } else locked = 0;
+  } else locked = head_ok = 0;
   if (turning) {
     if (!turn_prev) { turn_prev = 1; play_g = pv_tape_mute ? 0.0f : 1.0f; }             /* (it starts as the break does: at once – the step is taken out below) */
     const int16_t *b = tape[cur];
@@ -424,12 +427,15 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
 
   /* 3. the record head, and the three together */
   int lag = pv_rt_latency; if (lag < 0) lag = 0; if (lag > BD - 64) lag = BD - 64;
-  double lagf = (double)lag * (inc < 0 ? -inc : inc);                           /* the head writes where the tape was that long ago */
+  double lagl = (double)lag * (inc0 < 0 ? -inc0 : inc0), lagf = lagl;           /* the head writes where the tape was that long ago (at the tape's own speed:
+                                                                                   what the lock on the clock adds changes from block to block) */
   /* ... and always a little behind the play head (which looks two frames to each side, and as far as the wow takes it):
      what is recorded is heard when the tape comes round, never in the same pass – whatever the size of the blocks */
-  lagf += 3.0 + (double)(int)(31.25f * wear * wear + 0.999f);
+  float wow = 31.25f * wear * wear; int wowi = (int)(wow + 0.999f);
+  lagf += 3.0 + (double)wowi;
   if (L > 0) lagf -= L * dfloor(lagf / L);
   lagf *= (double)dir;
+  double spare = (lagl > HEAD_GLIDE ? HEAD_GLIDE : lagl) + (double)((float)wowi - wow) + 0.99;   /* how far ahead of its place the head is still behind the play head */
   float rk = 1.0f - vd_coef(1.0f / (VD_TAU * 13000.0f * (asp < 1 ? asp : 1.0f)), SR);
   float rgk = 1.0f - vd_coef(0.004f, SR), rak = 1.0f - vd_coef(0.0012f, SR);   /* the head lifts gently and comes down fast: a note struck with REC keeps its attack */
   float wa = 1.0f - 0.55f * wear * wear;
@@ -448,25 +454,38 @@ void pv_mix(const float *in, float *brk, const int32_t *e8, const float *fr, int
     prb[prw & (PR - 1)] = bus; prw++;
     int first = rec == TR_FIRST || rec == TR_CLOSING;
     if (rec != TR_OFF) rec_g += (1.0f - rec_g) * rak; else rec_g -= rec_g * rgk;
+    double h0 = 0, hd = 0;                               /* the head's way over the tape in this frame: from h0, hd far */
+    if (going) {
+      hd = wp[n + 1] - wp[n];
+      if (hd > L * 0.5) hd -= L; else if (hd < -L * 0.5) hd += L;
+      h0 = wp[n] - lagf + 2.0 * L;                       /* its place (2 L: never below zero, whatever the direction) */
+      /* ... and it goes on from where the last frame left it, so that every frame of the tape is passed once and only once – also when
+         its place moves by a hair between two blocks (the tempo, WEAR, a latency the host corrects): a frame left out or laid down
+         twice is a click on the tape. Far from its place, or the tape turned round: it is set down anew. */
+      if (head_ok && (hd < 0) == head_back) {
+        double hh = head, e = h0 - hh;
+        if (e > L * 0.5 || e < -L * 0.5) { hh += L * dfloor(e / L + 0.5); e = h0 - hh; }
+        if (hd < 0 ? dceil(hh) != dceil(h0) : dfloor(hh) != dfloor(h0)) {       /* a frame of the tape lies between the two */
+          double ahead = hd < 0 ? e : -e;                /* (ahead of its place: only as far as it stays behind the play head) */
+          if (ahead <= spare && ahead >= -HEAD_GLIDE) {
+            double a = e * (1.0 / 32.0), lim = (hd < 0 ? -hd : hd) * 0.125;
+            h0 = hh; hd += a > lim ? lim : a < -lim ? -lim : a;
+          }
+        }
+      }
+      head = h0 + hd; head_ok = 1; head_back = hd < 0;
+    }
     if (first) {
       double w1 = free_t + fstep;
       if (w1 >= TMAX - 2) { if (rec == TR_FIRST) close_first(bpm, bpm, flags); if (rec == TR_CLOSING) close_at = free_t; }   /* the tape is full: that is the loop */
       else { write_span(wb, 0, free_t, w1, busprev, bus, rec_g, 0.0f, 1.0f); free_t = w1; }
       if (rec == TR_CLOSING && free_t >= close_at) { seam((int)close_at, (int)free_t); first_done(m, close_e8, close_fpe, c0 - close_lag, 0.0); }
     } else if (rec_g > 1e-4f && turning) {
-      double d = wp[n + 1] - wp[n];
-      if (d > L * 0.5) d -= L; else if (d < -L * 0.5) d += L;
-      double w0 = wp[n] - lagf + 2.0 * L;                   /* (2 L: never below zero, whatever the direction) */
-      write_span(wb, Li, w0, w0 + d, busprev, bus, rec_g, fb, wa);
-      rec_run += d < 0 ? -d : d;
+      write_span(wb, Li, h0, h0 + hd, busprev, bus, rec_g, fb, wa);
+      rec_run += hd < 0 ? -hd : hd;
       if (rec == TR_PASS && rec_run >= L) rec = TR_OFF;   /* once round: done */
     }
-    if (sh_run && grab != 2) {                           /* the tape that always listens */
-      double d = wp[n + 1] - wp[n];
-      if (d > L * 0.5) d -= L; else if (d < -L * 0.5) d += L;
-      double w0 = wp[n] - lagf + 2.0 * L;
-      sh_span(Li, w0, w0 + d, busprev, bus);
-    }
+    if (sh_run && grab != 2) sh_span(Li, h0, h0 + hd, busprev, bus);   /* the tape that always listens */
     busprev = bus;
     float o = knee(brk[n] + (thru ? inp[n] : 0.0f) + tp[n], 0.7f);
     l[n] = r[n] = o;

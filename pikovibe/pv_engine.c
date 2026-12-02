@@ -517,6 +517,7 @@ void pv_engine_audio(const float *in, float *l, float *r, int frames)
     if (since > 2.5f * clk_interval) clk_paused = 1;   /* two pulses missing: hold and mute, as the Pikocore does */
     if (since > 3.0f * SR) { clk_active = 0; clk_paused = 0; clk_interval = 0; }   /* (this port: back to its own clock) */
   }
+  if (last_midi_note >= 0 && (do_mute || clk_paused || !midi_out || !valid_n)) { vibe_midi_send(0x80, (uint8_t)last_midi_note, 0); last_midi_note = -1; }   /* MIDI OUT: it stopped – no note is left on */
   bpm_now = daw ? tp->bpm : (clk_active && clk_interval > 0 ? 60.0f * SR / (2.0f * clk_interval) : bpm_param);
   if (bpm_now < 20) bpm_now = 20; if (bpm_now > 400) bpm_now = 400;
   double per_frame = daw ? tp->bpm / 60.0 / SR : 0;
