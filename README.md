@@ -229,10 +229,24 @@ with the firmware.
 
 Your own: **K1 again (LOAD)** browses the host's media (the VIBE's card or a USB stick, the Playground's media folder,
 the plugin's) and loads WAV files (8, 16, 24 or 32 bit, float, mono or stereo, any rate) into slots 5 to 16. A WAV
-dropped onto the plugin's window is loaded too (the Playground takes a dropped folder as media, not single files).
+dropped onto the plugin's window is loaded too.
 Named the Pikocore way, `mybreak_bpm150_beats8.wav` (beats are quarter notes), a file brings its tempo and length along. Without that PIKOVIBE takes a little silence off the front and works the
 length out: the number of beats that puts the tempo between 70 and 190 BPM (as near to 130 as it gets), and three, six
 or twelve beats where the hits say so clearly.
+
+**In the Playground, drop a file onto the device.** The page puts a dropped file among the firmware's own files and
+says nothing about it, so PIKOVIBE looks there twice a second: a WAV that turns up goes into the slot the LOAD page
+names, plays, and stays as that slot's own copy, the way a loop sent to a slot does (SAVE keeps it; the dropped file
+itself is cleared away). The page turns other formats into WAV on the way in, so a FLAC or an OGG loads as well (and
+AIFF or M4A where the browser can read them). An MP3 does not, and PIKOVIBE says so. The page writes a dropped file's
+name in small letters and cuts it to 27 characters, so a `_bpm150_beats8` at the end of a long name can get lost on
+the way. A dropped folder becomes media to browse, as before.
+
+A file comes in a piece with every picture the host draws, each piece about a millisecond of work, so loading never
+holds up the sound (in a browser the sound and the display share one thread, and 1.1.2 stopped both for as long as a
+whole file took). A sixteen-second WAV is in after two thirds of a second. It is made ready beside the slots: the
+slot it is meant for plays on until the new sample is complete and gives way only then, for one step at most. Where
+no pictures come (the plugin with its window closed) a file is loaded in one go, as before.
 
 Several WAVs dropped at once each get a slot of their own, until the twelve are full. SAVE remembers which file is in
 which slot. When a file's stick is not in at the next start, or the browser has not let the page read its folder
@@ -358,6 +372,37 @@ the same states in 1.1.2 as in 1.1.1. Three differ, as meant: in two a saved sam
 played another break for the first 150 ms), and in one, with all twelve slots full at the start, the LOAD page names
 slot 5 (1.1.1 named slot 8 there). 43 runs of random events (keys, knobs, drops, sticks pulled) end with no slot lost
 and nothing hung.
+
+Version 1.1.3 came out of trying 1.1.2 in a browser. A single WAV dropped onto the Playground did nothing: the page
+puts such a file among the firmware's own files without a word, and PIKOVIBE looked for samples only in the media. And
+a WAV was made ready in one step, which in a browser stops the sound for as long as it takes, because one thread makes
+the sound and the picture there. Now PIKOVIBE finds a dropped file, loads it and keeps it as the slot's own copy, and
+every file comes in a piece a picture: read, brought to 33 kHz mono, levelled, trimmed, measured and cut, with the same
+arithmetic in the same order as before. The pieces are sized for a browser's slow first tier, in which a firmware
+runs five to eight times slower for its first moments.
+
+Fifteen kinds of WAV (8 to 32 bit and float, mono and stereo, 22 to 192 kHz, 2 to 30 seconds, with and without a tempo
+in the name) give the slot 1.1.2 gave, bit for bit. In Node, while a sixteen-second file comes in and pads are played
+fifty times a second, the longest step is 2.4 ms (1.1.2: 23 ms in one piece). In the SDK's emulator page in a headless
+browser, where the audio thread pauses for 11 to 18 ms with nothing going on, ten loads of files of sixteen seconds
+and more gave a longest pause of 29 ms in the middle and 55 at most with 1.1.2, and of 13 in the middle and 24 at most
+with 1.1.3. A WAV, a FLAC and an OGG dropped onto the device there play; an MP3 is refused.
+
+41 checks cover the rest: one, three and fourteen files dropped, an MP3, a file that is no WAV, the same name twice, a
+host that will not delete, 9 MB in a folder, SAVE and a new start, a host that never draws, pictures that stop half
+way (a hidden tab), >SLOT and a drop in the same moment, and a WAV into the slot that is playing (1.1.2 played another
+break for as long as the file took to read, 1.1.3 does so for one step at the end). Reading the changes once more
+turned up an older fault: a float WAV with one value that is no number lost the rest of its sound, because the
+build's fast maths had taken out the guard against it. The guard now reads the bits. 1.1.2 fails every check that
+tests something new, and the 83 checks made for 1.1.2 all pass. Of the 130 runs made before, 119 give the same
+output and pass through the same states in 1.1.3 as in 1.1.2. The eleven that differ all load a WAV while the break
+plays: it is in a few pictures later, the break changes to it a step or two later, and at the end the slots hold the
+same samples. 43 storms of random events end with nothing hung.
+
+One thing is the page's own and stays as it is. In the SDK's emulator page of 27 November 2026, a file dropped onto
+the device stops the page from writing to the browser's storage until it is loaded again (its status line stays at
+"Adding music"). The sample plays and can be saved for the session, but neither it nor anything saved after it is
+there after a reload. Samples from a media folder are not affected.
 
 Not tested: real VIBE hardware (only prototypes exist), a real FM-1 under Link, and human ears on a real loop pedal
 session. Reports are welcome.
