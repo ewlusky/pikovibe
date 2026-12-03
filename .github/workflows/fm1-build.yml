@@ -1,0 +1,73 @@
+# FM-1 build check: proves that an FM-1 package (.fwsc) can be built on GitHub for this repository.
+# For now it builds the unchanged Dinghy base (github.com/zvenson/dinghy, GPL-3.0-only) at a pinned commit and runs
+# Dinghy's own host tests. It releases nothing, signs nothing and writes nothing back to the repository.
+# The toolchain steps are the ones of Dinghy's own release workflow and of zvenson/fm1-build: JieLi's Linux toolchain
+# from JieLi's server, three files of the JieLi AC79 SDK from gitee.com at a fixed tag.
+name: fm1-build
+
+on:
+  push:
+    branches: ['claude/project-thread-dcxuub']
+    paths: ['.github/workflows/fm1-build.yml', 'fm1/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Dinghy, pinned
+        run: |
+          git init -q dinghy
+          cd dinghy
+          git fetch -q --depth 1 https://github.com/zvenson/dinghy 14cda7a85d867d9fce7fdc1359b811866cad360e
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %cd' --date=short
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages
+        run: python3 -m pip install Pillow
+
+      - name: JieLi toolchain (pkgman.jieliapp.com)
+        working-directory: dinghy
+        run: sh tools/get_toolchain.sh
+
+      - name: JieLi AC79 SDK (three files of it are placed in the package)
+        run: |
+          for i in 1 2 3; do
+            git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
+                https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK && break
+            rm -rf ~/fw-AC79_AIoT_SDK
+            sleep 20
+          done
+          test -d ~/fw-AC79_AIoT_SDK
+
+      - name: Build (the SMK-37 first, the FM-1 last, as the tests expect)
+        working-directory: dinghy
+        run: |
+          BOARD=smk37 sh build.sh
+          BOARD=smk37 MODEL=elite sh build.sh
+          BOARD=smk37 MODEL=mke sh build.sh
+          sh build.sh
+
+      - name: Host tests
+        working-directory: dinghy
+        run: sh tests/run_tests.sh
+
+      - name: The package and its SHA-256
+        working-directory: dinghy
+        run: |
+          ls -l build/dinghy.fwsc
+          sha256sum build/dinghy.fwsc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dinghy-base-fwsc
+          path: dinghy/build/dinghy.fwsc
+          if-no-files-found: error
