@@ -19,7 +19,7 @@
  *   PLAY           starts / stops (a MIDI clock coming in leads: SYNC AUTO)
  *   REC            the tape keeps what was just played (LENGTH bars of it) and plays it as a loop; the break steps
  *                  back (KEYS ONLY) and you play on top; REC again adds that to the loop. SAVE + REC wipes the tape
- *   SELECT         turned: the tempo. Pressed: tap tempo. SAVE + SELECT pressed: the break's own tempo
+ *   SELECT         (the knob) the tempo. SEL (the button): tap tempo. SAVE + SEL: the break's own tempo
  *   ALGORITHM      the break (4)          PRESETS   the scene (8)
  *   EDIT ENV LFO   the pages BREAK, TONE, CHAOS: four knobs each
  *   ARP            the TAPE page; again: the break on / keys only

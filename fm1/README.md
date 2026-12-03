@@ -25,7 +25,8 @@ sync, USB audio and the updater from Dinghy.
 | FX + white keys 1 to 5 | GATE, LOW-PASS, HI-PASS, CRUSH, ECHO. With FX held, a short press on any effect key latches it (press it again to let it go), a long press keeps it on while held. FX tapped again on its page: all latches off. |
 | PLAY | Start and stop. A MIDI clock coming in leads (SYNC AUTO). |
 | REC | The tape keeps what was just played (LENGTH bars) and plays it as a loop. The break steps back (KEYS ONLY) and you play on top. REC again adds that to the loop. SAVE + REC wipes the tape and brings the break back. |
-| SELECT | Turned: the tempo. Pressed: tap tempo. SAVE + SELECT pressed: the break's own tempo. |
+| SELECT (knob) | The tempo. |
+| SEL (button) | Tap tempo. SAVE + SEL: the break's own tempo. |
 | ALGORITHM | The break (4). |
 | PRESETS | The scene (8). |
 | EDIT, ENV, LFO | The pages BREAK, TONE and CHAOS. KNOB 1 to 4 are the four values on the screen. |
