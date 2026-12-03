@@ -5,8 +5,9 @@ VIBE FM are needed to play it. It is a separate build from the PIKOVIBE Vibe in 
 the same idea and the same engine, written again in whole numbers for the FM-1's chip.
 
 **Status: 0.9, not yet tried on a real FM-1.** It is tested on a computer (Dinghy's host harness runs the firmware
-unchanged, scripts press the keys) and its package is built on GitHub. Installing any firmware on an FM-1 is at your
-own risk; the way back is under "Getting back".
+unchanged, scripts press the keys), its package is built on GitHub, and the package boots and plays in the
+[FM-1 emulator](https://github.com/joakimeriksson/fm1-emu). Installing any firmware on an FM-1 is at your own risk;
+the way back is under "Getting back".
 
 What it is: four breaks made of sines and noise (no samples), cut into 16 slices on the white keys; the Pikocore's
 chaos knobs (jump, retrigger, reverse, gate, tunnel, the wave folder, the 46-step filter, the time stretch); eleven
@@ -58,10 +59,13 @@ rate and one byte a frame, so every layer is a little more worn than the last. A
 
 ## Install
 
-1. Connect the FM-1 to a computer by USB and switch it on.
-2. Open the installer page in Chrome or Edge (Web MIDI is needed) and choose `pikovibe-fm1-0.9.fwsc`, or use Dinghy's
-   `tools/fm1_install.py pikovibe-fm1-0.9.fwsc`.
-3. Wait until the FM-1 restarts by itself. Do not unplug it while it writes.
+1. Connect the FM-1 to a computer by USB (a data cable) and switch it on. Close other tabs and apps that use MIDI.
+2. Open <https://evanlusky.com/fm1/native/> in Chrome or Edge (Web MIDI is needed), press **Install** on PIKOVIBE,
+   then **Write it**, and allow MIDI when the browser asks. The same page has **Try it**, which runs the package in
+   the FM-1 emulator in the browser, and **Check**, which only reads what is on the FM-1.
+   Without the page: Dinghy's `tools/fm1_install.py pikovibe-fm1-0.9.fwsc`.
+3. Wait until it says Done and the FM-1 restarts by itself (about two minutes). Do not unplug it while it writes.
+   An install that was cut off goes on where it stopped: replug and press Install again.
 
 ## Getting back
 
