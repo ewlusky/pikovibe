@@ -89,6 +89,15 @@ jobs:
           ls -l fm1/out/
           sha256sum fm1/out/*.fwsc
 
+      # (the package as text in the log, between @@FILE and @@END: for a session that can read logs but not artifacts)
+      - name: The package in the log (base64)
+        run: |
+          for f in fm1/out/*.fwsc; do
+            echo "@@FILE $(basename "$f") $(stat -c %s "$f")"
+            base64 -w 100 "$f"
+            echo "@@END"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: pikovibe-fm1-fwsc
