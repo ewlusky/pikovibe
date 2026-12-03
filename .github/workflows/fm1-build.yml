@@ -9,7 +9,7 @@ name: fm1-build
 
 on:
   push:
-    branches: ['claude/project-thread-dcxuub']
+    branches: ['main', 'claude/**']
     paths: ['.github/workflows/fm1-build.yml', 'fm1/**', 'pikovibe/ease_tables.h']
   workflow_dispatch:
 
