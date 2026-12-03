@@ -92,6 +92,11 @@ def main():
         print("  RMS dBFS per 250 ms: " + " ".join(f"{v:.0f}" for v in rms))
         print("  peak     per 250 ms: " + " ".join(str(v // 328) for v in peak) + "  (percent of full scale)")
     print(f"  suspected clicks: {len(ck)}" + ("" if not ck else "  " + ", ".join(f"{t} ms (jump {j}, x{r})" for t, j, r in ck[:16])))
+    for t, j, r in ck[:6]:                          # the frames around the first few: a step, a spike, or a hit?
+        d2 = np.abs(np.diff(x, 2))
+        lo, hi = max(t * FS // 1000 - 300, 0), min(t * FS // 1000 + 300, len(d2))
+        c = lo + int(np.argmax(d2[lo:hi])) + 1
+        print(f"    at {t} ms: " + " ".join(str(int(v)) for v in x[max(c - 6, 0):c + 7]))
 
     def span(a, b):
         return x[int(a) * FS // 1000:int(b) * FS // 1000]

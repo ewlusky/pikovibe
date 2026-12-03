@@ -63,7 +63,7 @@ static void pk_clock_tick(uint32_t tick, uint32_t ofs)
 /* ---- the sound (the audio interrupt) */
 static volatile uint32_t pk_ready;               /* the main loop has set everything up */
 static uint32_t pk_run, pk_was_run, pk_e8, pk_s8, pk_inc = 65536u, pk_inc_fps, pk_inc_spe, pk_cr_ph, pk_quiet;
-static int32_t pk_inc_pitch, pk_bg, pk_bdc, pk_bprev, pk_crush, pk_smooth;
+static int32_t pk_inc_pitch, pk_bg, pk_bdc, pk_bprev, pk_crush, pk_smooth, pk_stopped;
 
 static inline int32_t pk_knee(int32_t x)         /* straight up to 3/4, then a round shoulder: nothing ever clips hard */
 {
@@ -85,7 +85,7 @@ static void pk_shot(int32_t key)                 /* the transport stands: this s
     e_switch(PK_XHIT);
     e_dir[e_head] = e_base_dir;
     e_sel_beat = key % e_beats;
-    e_pos[e_head] = e_slice_pos(e_sel_beat);
+    e_place(e_slice_pos(e_sel_beat));
     if (e_ts_active) { e_ts_phase = (uint32_t)e_pos[e_head] << 8; e_ts_init = 0; }
     e_shot_on = 1; e_shot_key = key; e_shot_left = e_fps; e_keyed = 1;
     pk_st_gen = pk_st_gen + 1u;
@@ -100,7 +100,7 @@ static void app_audio(int32_t *out, uint32_t n)
     if (!pk_ready) return;
     spe = clock_quarter() / 2u;                  /* frames an eighth note */
     if (!clk_run) pk_run = 0;
-    if (pk_was_run && !pk_run) pk_bdc += pk_bprev;   /* STOP: what the break was at dies away, no click */
+    if (pk_was_run && !pk_run) pk_stopped = 1;   /* STOP: what the break was at dies away, no click */
     pk_was_run = pk_run;
     e_knobs();
     fx_prepare(spe);
@@ -143,6 +143,7 @@ static void app_audio(int32_t *out, uint32_t n)
         else if (pk_bg > tg) { pk_bg -= (((pk_bg - tg) * 185) >> 15) + 1; if (pk_bg < tg) pk_bg = tg; }
         if (!pk_run && e_shot_on && !tg && !pk_bg) e_shot_on = 0;
         b = (b * (pk_bg >> 1)) / 16384;
+        if (pk_stopped) { pk_stopped = 0; pk_bdc = pk_bprev - b; }   /* (exactly the step the stop makes) */
         if (pk_bdc) { b += pk_bdc; pk_bdc = pk_bdc * 127 / 128; }
         pk_bprev = b;
         t = pk_run && tp_m.has ? tp_play() : tp_idle();

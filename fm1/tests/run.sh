@@ -29,6 +29,28 @@ for s in "$HERE"/scripts/*.txt; do
 done
 echo "== instructions per sample (Linux perf counter, if this machine allows it)"
 DINGHY_PERF=1 "$OUT/pikovibe" "$OUT/perf" "$HERE/scripts/03-tape.txt" 2>&1 | grep "^perf" || echo "(no perf counter here)"
+# The same question where there is no counter: valgrind counts every instruction of a build with the chip's own -Os.
+# Dinghy's note for scale: the engines of sloopDX take about 1000 to 1500 a sample and run well on the FM-1.
+if command -v valgrind >/dev/null 2>&1; then
+    echo "== instructions per sample (valgrind)"
+    $CC -Os -g -fno-inline-functions-called-once $CF -o "$OUT/pikovibe-os" firmware/src/dinghy.c 2>/dev/null
+    for n in 02-fx 03-tape; do
+        timeout 900 valgrind --tool=callgrind --callgrind-out-file="$OUT/cg-$n.out" "$OUT/pikovibe-os" "$OUT/cg-$n" \
+            "$HERE/scripts/$n.txt" > "$OUT/cg-$n.log" 2>&1 || true
+        frames=$(sed -n 's/.*(\([0-9]*\) frames).*/\1/p' "$OUT/cg-$n.log" | head -n 1)
+        callgrind_annotate --inclusive=yes "$OUT/cg-$n.out" 2>/dev/null | grep -E "app_audio|fx_frame|e_frame|e_tick|tp_play|tp_listen|tp_prepare|fx_prepare|clock_audio" \
+            | head -n 12 | python3 -c "
+import sys
+fr = int('${frames:-0}' or 0)
+for l in sys.stdin:
+    p = l.split()
+    try: ir = int(p[0].replace(',', ''))
+    except ValueError: continue
+    name = [w for w in p if ':' in w][-1].split(':')[-1] if any(':' in w for w in p) else p[-1]
+    print('  $n: %-14s %6.0f instructions a sample' % (name, ir / fr if fr else 0))
+"
+    done
+fi
 export ASAN_OPTIONS=detect_leaks=0
 for s in "$HERE"/scripts/*.txt; do
     n=$(basename "$s" .txt)

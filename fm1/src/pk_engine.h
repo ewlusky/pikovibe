@@ -77,6 +77,10 @@ static int32_t e_rand(int32_t lo, int32_t hi)
 static const uint8_t *e_data = PK_B0;
 static int32_t e_slot, e_set, e_beats = 16, e_fps = 4000, e_len = 64000, e_slices = -1;   /* (-1: the first e_knobs sets the timing) */
 static int32_t e_pos[2], e_head, e_xfade, e_xrec, e_dir[2] = {1, 1}, e_base_dir = 1;
+static const uint8_t *e_hd[2] = {PK_B0, PK_B0};  /* each head keeps the break it was set down on: another break comes in
+                                                  * with the next slice and the old one fades out under it, no click */
+static int32_t e_hl[2] = {64000, 64000};
+#define PK_Q8(x) (((x) + 128) & ~255)            /* eight bits, rounded: no DC comes of it */
 static int32_t e_keyed;                          /* the slice that plays was asked for by a key (KEYS ONLY: it is heard) */
 static int32_t e_sel_beat, e_beat_freeze, e_beat_onset, e_btn_reset;
 static uint32_t e_beat_total;
@@ -91,7 +95,7 @@ static int32_t e_ts_active, e_ts_init, e_ts_age[2];
 static uint32_t e_ts_phase, e_ts_start[2], e_ts_inc = 256;   /* frames x 256 */
 static int32_t e_x1, e_x2, e_y1, e_y2;           /* the filter (16 times the sample's scale) */
 static uint32_t e_acc;                           /* steps owed, Q16 */
-static int32_t e_now, e_prev, e_smooth, e_crush, e_audio;
+static int32_t e_now, e_prev, e_audio;
 static int32_t e_shot_on, e_shot_key, e_shot_left;
 
 static void e_timing(int32_t slot)               /* another break (or another number of slices) */
@@ -134,6 +138,7 @@ static void e_restart(void)                      /* PLAY: from the top */
     e_reset_retrig();
     e_beat_total = 0; e_sel_beat = 0; e_beat_freeze = 0;
     e_pos[0] = e_pos[1] = 0; e_head = 0; e_xfade = 0; e_rt_phase = 0;
+    e_hd[0] = e_hd[1] = e_data; e_hl[0] = e_hl[1] = e_len;
     e_ts_phase = 0; e_ts_init = 0; e_btn_reset = 1;
     e_shot_on = 0; e_keyed = 0; e_tap = -1;
 }
@@ -141,13 +146,25 @@ static void e_restart(void)                      /* PLAY: from the top */
 static inline int32_t e_is_held(int32_t i) { return (int32_t)((pk_held >> i) & 1u) || i == e_tap; }
 static inline int32_t e_slice_pos(int32_t beat) { return (int32_t)(((uint32_t)beat * (uint32_t)e_fps) % (uint32_t)e_len); }
 
-static inline int32_t e_raw(int32_t frame)       /* the break under a head */
+static inline int32_t e_raw(int32_t frame)       /* the break (the time-stretch reads it) */
 {
     int32_t s;
     if (frame < 0) frame = 0;
     if (frame >= e_len) frame = e_len - 1;
     s = pk_ulaw[e_data[frame]];
-    return e_lofi ? s & ~255 : s;                /* PIKO: eight bits, as the Pikocore keeps its samples */
+    return e_lofi ? PK_Q8(s) : s;                /* PIKO: eight bits, as the Pikocore keeps its samples */
+}
+static inline int32_t e_rawh(int32_t h)          /* the break under a head */
+{
+    int32_t s, frame = e_pos[h];
+    if (frame < 0) frame = 0;
+    if (frame >= e_hl[h]) frame = e_hl[h] - 1;
+    s = pk_ulaw[e_hd[h][frame]];
+    return e_lofi ? PK_Q8(s) : s;
+}
+static inline void e_place(int32_t pos)          /* the head that leads is set down on the break that is on now */
+{
+    e_pos[e_head] = pos; e_hd[e_head] = e_data; e_hl[e_head] = e_len;
 }
 static int32_t e_raw_interp(uint32_t pos)        /* frames x 256 */
 {
@@ -180,7 +197,7 @@ static int32_t e_stretched(void)
     e_ts_phase += e_ts_inc;
     if (e_ts_phase >= len) e_ts_phase -= len;
     o = pk_clamp(mixed / PK_GRAIN_HOP * 4, -32768, 32767);
-    return e_lofi ? o & ~255 : o;
+    return e_lofi ? PK_Q8(o) : o;
 }
 
 /* ---- a beat (an eighth note) begins: the keys, the retriggers */
@@ -265,7 +282,7 @@ static void e_new_slice(void)                    /* a beat no retrigger eats: wh
         if (e_dir[e_head] == e_base_dir) { if (r < e_prob_dir) e_dir[e_head] = 1 - e_base_dir; }
         else if (r > e_prob_dir) e_dir[e_head] = e_base_dir;
     } else e_dir[e_head] = e_base_dir;
-    e_pos[e_head] = e_slice_pos(e_sel_beat);
+    e_place(e_slice_pos(e_sel_beat));
     pk_st_gen = pk_st_gen + 1u;
 }
 
@@ -286,14 +303,20 @@ static void e_tick(int32_t step)
             e_audio = e_stretched();
             e_pos[0] = e_pos[1] = (int32_t)(e_ts_phase >> 8); e_xfade = 0;
         }
-        if (e_beat_onset) { e_beat_onset = 0; e_btn_reset = 0; }
+        if (e_beat_onset) {
+            e_beat_onset = 0; e_btn_reset = 0;
+            if (e_set != e_slot) {               /* another break: the grains start again on it */
+                e_timing(e_set);
+                e_ts_phase %= (uint32_t)e_len << 8; e_ts_init = 0;
+            }
+        }
     } else {
         if (e_beat_onset && !e_fx_retrig) e_new_slice();
         else if (step) {
             e_gate_count();
             for (i = 0; i < 2; i++) {
-                if (e_dir[i]) { if (++e_pos[i] >= e_len - 1) e_pos[i] = 0; }
-                else if (e_pos[i] < 1) e_pos[i] = e_len - 2;
+                if (e_dir[i]) { if (++e_pos[i] >= e_hl[i] - 1) e_pos[i] = 0; }
+                else if (e_pos[i] < 1) e_pos[i] = e_hl[i] - 2;
                 else e_pos[i]--;
             }
         }
@@ -313,18 +336,18 @@ static void e_tick(int32_t step)
                 if (e_rt_count >= e_rt_max && !(pk_stutter && e_btn_on == PK_NB)) e_reset_retrig();
                 else if (e_rt_count >= e_rt_max) e_rt_count = 0;   /* STUTTER held: it goes on */
                 e_switch(e_dir[e_head ^ 1] ? PK_XHIT : PK_XFADE);   /* (every repeat is the hit) */
-                e_pos[e_head] = e_slice_pos(e_sel_beat);
+                e_place(e_slice_pos(e_sel_beat));
             }
         }
     }
     /* the sample under the heads */
     if (e_ts_active) a = e_audio;
-    else if (!e_xfade) a = e_raw(e_pos[e_head]);
+    else if (!e_xfade) a = e_rawh(e_head);
     else {
-        int32_t u = e_raw(e_pos[e_head]), v = e_raw(e_pos[e_head ^ 1]);
+        int32_t u = e_rawh(e_head), v = e_rawh(e_head ^ 1);
         a = u + (((v - u) * ((e_xfade * e_xrec) >> 2)) >> 14);
         if (step) e_xfade--;
-        if (e_lofi) a &= ~255;
+        if (e_lofi) a = PK_Q8(a);
     }
     /* VOLUME: the wave folder, the dead zone, the shifts (a retrigger fading, the gate) */
     if (e_vred >= 30) a = 0;
@@ -333,7 +356,7 @@ static void e_tick(int32_t step)
             int32_t d = e_dist << 8, div = (e_dist >> 4) + 1;
             if (a > 0) { a = a < 32512 - d ? a + d : 32512 - d; a /= div; }
             else { a = a + 32768 > d ? a - d : d - a - 65536; a = -(-a / div); }
-            if (e_lofi) a &= ~255;
+            if (e_lofi) a = PK_Q8(a);
         }
         if (e_vred > 0) {
             int32_t r = e_vred << 8;
@@ -343,7 +366,7 @@ static void e_tick(int32_t step)
         if (i > 0) {
             if (i > 15) i = 15;
             a = a < 0 ? -(-a >> i) : a >> i;
-            if (e_lofi) a &= ~255;
+            if (e_lofi) a = PK_Q8(a);
         }
     }
     /* FILTER: one of the 46 resonant low-passes; it moves with the tempo, as on the Pico */
@@ -393,7 +416,10 @@ static void e_knobs(void)
     e_stretch = st;
     e_ts_inc = 65536u / (uint32_t)st;
     if (st < 282) {
-        if (e_ts_active) { e_pos[0] = e_pos[1] = (int32_t)(e_ts_phase >> 8); e_xfade = 0; e_ts_init = 0; }
+        if (e_ts_active) {
+            e_pos[0] = e_pos[1] = (int32_t)(e_ts_phase >> 8); e_xfade = 0; e_ts_init = 0;
+            e_hd[0] = e_hd[1] = e_data; e_hl[0] = e_hl[1] = e_len;
+        }
         e_ts_active = 0;
     } else if (!e_ts_active) {
         e_ts_phase = (uint32_t)e_pos[e_head] << 8; e_ts_init = 0; e_reset_retrig(); e_ts_active = 1;

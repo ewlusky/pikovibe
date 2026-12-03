@@ -30,6 +30,9 @@ jobs:
       - name: Python packages
         run: python3 -m pip install numpy Pillow
 
+      - name: valgrind (counts the instructions a sample takes)
+        run: sudo apt-get install -y --no-install-recommends valgrind || true
+
       - name: The firmware on this computer, its scripts, the sanitizers
         run: sh fm1/build.sh host
 
@@ -70,6 +73,7 @@ jobs:
         working-directory: fm1/work/dinghy
         run: |
           set -e
+          export AC79_SDK="$HOME/fw-AC79_AIoT_SDK"
           P=$(ls build/dinghy-*.fwsc)
           mkdir -p build/host
           cc -O1 -Wall -Wno-unused-function -o build/host/ota_test tests/ota_test.c
