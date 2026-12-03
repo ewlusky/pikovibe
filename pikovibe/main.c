@@ -15,8 +15,8 @@
 
 VIBE_PARALLEL_AUDIO
 
-int16_t pv_pool[PV_SLOTS][PV_SLOT_FRAMES];
-pv_slot pv_slots[PV_SLOTS];
+int16_t pv_pool[PV_SLOTS + 1][PV_SLOT_FRAMES];           /* (the last one: the bench) */
+pv_slot pv_slots[PV_SLOTS + 1];
 void pv_breaks_init(void);
 
 /* ---- parameters ---------------------------------------------------------------------------------------------- */
@@ -158,6 +158,7 @@ static int scat(char *d, const char *s, int max) { int n = 0; while (d[n]) n++; 
 static char lc(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 static void say(const char *s) { scpy(toast, s, sizeof toast); toast_t = 45; }
 static int starts(const char *s, const char *p) { while (*p) if (*s++ != *p++) return 0; return 1; }
+static int same(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 static const char *plain(const char *s) { return (unsigned char)s[0] >= 0x80 ? "-" : s; }   /* (an FM-1's screen has no dash) */
 static void fit_dots(char *s, int max, int font, int w)   /* a text too wide for its place ends in … (a sample has its file's name: up to 39 characters) */
 {
@@ -337,7 +338,9 @@ static void load_state(int at_start)
   pv_send(C_SEQ_CLEAR, 0, 0);
   for (int i = 0; i < seq_len && i < 128; i++) pv_send(C_SEQ_SET, i, seq[i]);
   pv_send(C_SEQ_LEN, seq_len, 0);
-  if (at_start) for (int i = 0; i < USER_SLOTS; i++) if (path[i][0]) {
+  if (at_start) for (int k = 0; k < USER_SLOTS; k++) {  /* (the slot SAMPLE is on first: a WAV comes in a piece a picture, and that one is the one waited for) */
+    int f = on >= PV_BUILTIN ? on - PV_BUILTIN : 0, i = k == 0 ? f : k <= f ? k - 1 : k;
+    if (!path[i][0]) continue;
     if (starts(path[i], "store:")) { if (take_load(PV_BUILTIN + i, path[i] + 6) == 0) scpy(user_path[i], path[i], 256); }
     else { scpy(user_path[i], path[i], 256); queue_load(path[i], PV_BUILTIN + i, 1); }   /* the slot is that WAV's from here on: a save before it is in keeps it, and nothing else is put there unasked */
   }
@@ -377,8 +380,8 @@ static void tape_overview(void)                        /* the tape, read while i
 static uint8_t filebuf[FILEBUF];
 static char cur[VIBE_MEDIA_PATH], lines[64][160]; static int nlines, sel, top, list_want = 1;
 static char srcs[2048];
-enum { J_IDLE, J_WAIT, J_READ };
-static struct { int state; char path[VIBE_MEDIA_PATH]; int slot, restore, was, fresh; uint64_t off; uint32_t b0, gen; } job;   /* was: the slot held a sample when the job took it · fresh: it never has, since the start */
+enum { J_IDLE, J_READ, J_DECODE, J_KEEP, J_WAIT };     /* a file is read · made ready on the bench · (a dropped one: kept as a take) · the audio lets go of the slot, and it is in */
+static struct { int state; char path[VIBE_MEDIA_PATH]; int slot, restore, was, fresh, early; uint64_t off; uint32_t b0, gen; } job;   /* was: the slot held a sample when the job took it · fresh: it never has, since the start · early: the slot was taken from the audio when the job began */
 static struct { char path[VIBE_MEDIA_PATH]; int slot, restore; } jq[16]; static int jq_n;   /* restore: a WAV that comes back (after a start, when its stick comes) – SAMPLE is not moved to it */
 static uint32_t src_wait;                              /* your slots (bit 0: slot 5) whose WAV waits for its source – a stick that is not in, a folder the browser may not read yet */
 static uint32_t src_gen;                               /* how often a source has come */
@@ -468,8 +471,20 @@ static int num_after(const char *s, const char *key)
   return 0;
 }
 static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
-static int decode_wav(int n, int slot, const char *name)   /* -1: not a WAV this can read – said before a single frame is written, the slot is as it was */
+/* A WAV into a slot, a piece at a time (1.1.3). In a browser a firmware has one flow: a picture or an event that takes long
+ * holds the sound up, and a WAV of sixteen seconds took 20 ms in one go. decode_open reads the header – and says no before a
+ * single frame is written –, decode_run does a piece: the frames, then the level, then the tempo, then the slices. The sums
+ * are the same ones in the same order, so a slot holds exactly what it held when this was done in one step. */
+static struct {
+  int phase;                                           /* 0: nothing open · 1 the frames · 2 the level · 3 the silence in front · 4 tempo and length · 5 the picture, the slices */
+  int slot, fmt, ch, bits, bps, frames, out, src, o;
+  const uint8_t *data; const char *name; double step;
+  float lpc, z1, z2, peak, m0, m1;
+} dec;
+#define DEC_PIECE 48000                                /* a piece: about that many frames written – a millisecond or so of a desktop's time, less once the browser has made fast code of this */
+static int decode_open(int n, int slot, const char *name)   /* -1: not a WAV this can read – said before a single frame is written, the slot is as it was */
 {
+  dec.phase = 0;
   if (n < 44 || rd32(filebuf) != 0x46464952u || rd32(filebuf + 8) != 0x45564157u) { scpy(load_err, "NOT A WAV FILE", 64); return -1; }
   int fmt = 0, ch = 0, bits = 0; uint32_t rate = 0; const uint8_t *data = 0; uint32_t dlen = 0;
   for (int p = 12; p + 8 <= n; ) {
@@ -489,60 +504,95 @@ static int decode_wav(int n, int slot, const char *name)   /* -1: not a WAV this
   int bps = bits / 8, frames = (int)(dlen / (uint32_t)(bps * ch));
   if (frames < 64) { scpy(load_err, "TOO SHORT", 64); return -1; }
   /* mono, then 33 kHz (a low-pass first when coming down, as sox does in the Pikocore's loader) */
-  double step = (double)rate / PV_RATE; int out = (int)(frames / step); if (out > PV_SLOT_FRAMES) out = PV_SLOT_FRAMES;
-  float lpc = rate > PV_RATE ? 1.0f - vd_coef(1.0f / (VD_TAU * 13000.0f), (float)rate) : 1.0f, z1 = 0, z2 = 0, peak = 0;
-  float m0 = 0, m1 = 0; int src = 0;
-  for (int o = 0; o < out; o++) {
-    double want = o * step;
-    while (src <= (int)want + 1 && src < frames) {     /* the next source frame, mono, low-passed */
-      const uint8_t *f = data + (size_t)src * (size_t)(bps * ch); float m = 0;
-      for (int c = 0; c < ch; c++, f += bps) {
-        float v;
-        if (fmt == 3 && bits == 32) { union { uint32_t u; float x; } cv; cv.u = rd32(f); v = cv.x; }
-        else if (bits == 8) v = ((float)f[0] - 128.0f) / 128.0f;
-        else if (bits == 16) v = (float)(int16_t)(f[0] | (f[1] << 8)) / 32768.0f;
-        else if (bits == 24) v = (float)((int32_t)((uint32_t)f[0] << 8 | (uint32_t)f[1] << 16 | (uint32_t)f[2] << 24) >> 8) / 8388608.0f;
-        else v = (float)(int32_t)rd32(f) / 2147483648.0f;
-        m += v;
+  dec.step = (double)rate / PV_RATE; dec.out = (int)(frames / dec.step); if (dec.out > PV_SLOT_FRAMES) dec.out = PV_SLOT_FRAMES;
+  dec.lpc = rate > PV_RATE ? 1.0f - vd_coef(1.0f / (VD_TAU * 13000.0f), (float)rate) : 1.0f;
+  dec.z1 = dec.z2 = dec.peak = dec.m0 = dec.m1 = 0; dec.src = dec.o = 0;
+  dec.slot = slot; dec.name = name; dec.fmt = fmt; dec.ch = ch; dec.bits = bits; dec.bps = bps; dec.frames = frames; dec.data = data;
+  dec.phase = 1;
+  return 0;
+}
+static int decode_run(int piece)                       /* the next piece (piece: about that many frames · 0: all that is left) · 1: more is to come */
+{
+  int slot = dec.slot, out = dec.out;
+  if (dec.phase == 1) {
+    const int fmt = dec.fmt, ch = dec.ch, bits = dec.bits, bps = dec.bps, frames = dec.frames; const uint8_t *const data = dec.data; const double step = dec.step;
+    const float lpc = dec.lpc; float z1 = dec.z1, z2 = dec.z2, peak = dec.peak, m0 = dec.m0, m1 = dec.m1; int src = dec.src, o = dec.o, end = out;
+    if (piece) { int k = (int)((double)piece / (1.0 + step * 0.25)); if (k < out - o) end = o + k; }   /* (a frame read costs a quarter of what a frame written does) */
+    for (; o < end; o++) {
+      double want = o * step;
+      while (src <= (int)want + 1 && src < frames) {     /* the next source frame, mono, low-passed */
+        const uint8_t *f = data + (size_t)src * (size_t)(bps * ch); float m = 0;
+        for (int c = 0; c < ch; c++, f += bps) {
+          float v;
+          if (fmt == 3 && bits == 32) {                  /* (1.1.3) a float that is no number, or an absurd one (8 and up), is a zero: one of them made the rest
+                                                            of the sample silent. Read from its bits – the build's fast maths takes "v != v" for never true */
+            union { uint32_t u; float x; } cv; cv.u = rd32(f); if ((cv.u & 0x7F800000u) >= 0x41000000u) cv.u = 0; v = cv.x; }
+          else if (bits == 8) v = ((float)f[0] - 128.0f) / 128.0f;
+          else if (bits == 16) v = (float)(int16_t)(f[0] | (f[1] << 8)) / 32768.0f;
+          else if (bits == 24) v = (float)((int32_t)((uint32_t)f[0] << 8 | (uint32_t)f[1] << 16 | (uint32_t)f[2] << 24) >> 8) / 8388608.0f;
+          else v = (float)(int32_t)rd32(f) / 2147483648.0f;
+          m += v;
+        }
+        m /= (float)ch;
+        z1 += (m - z1) * lpc; z2 += (z1 - z2) * lpc;
+        m0 = m1; m1 = z2; src++;
       }
-      m /= (float)ch;
-      z1 += (m - z1) * lpc; z2 += (z1 - z2) * lpc;
-      m0 = m1; m1 = z2; src++;
+      float fr = (float)(want - (double)(src - 2)); if (fr < 0) fr = 0; if (fr > 1) fr = 1;
+      float v = m0 + (m1 - m0) * fr;
+      if (v != v || v > 8 || v < -8) v = 0;
+      float av = v < 0 ? -v : v; if (av > peak) peak = av;
+      pv_pool[slot][o] = (int16_t)vd_clamp(v * 16383.0f, -32767.0f, 32767.0f);   /* half scale for now, normalised below */
     }
-    float fr = (float)(want - (double)(src - 2)); if (fr < 0) fr = 0; if (fr > 1) fr = 1;
-    float v = m0 + (m1 - m0) * fr;
-    if (v != v || v > 8 || v < -8) v = 0;
-    float av = v < 0 ? -v : v; if (av > peak) peak = av;
-    pv_pool[slot][o] = (int16_t)vd_clamp(v * 16383.0f, -32767.0f, 32767.0f);   /* half scale for now, normalised below */
+    dec.z1 = z1; dec.z2 = z2; dec.peak = peak; dec.m0 = m0; dec.m1 = m1; dec.src = src; dec.o = o;
+    if (o < out) return 1;
+    dec.phase = 2; dec.o = 0; if (piece) return 1;
   }
-  float g = peak > 1e-5f ? 0.70f / (peak * 0.5f) : 1.0f;   /* normalise to -3 dB */
-  for (int o = 0; o < out; o++) pv_pool[slot][o] = (int16_t)vd_clamp((float)pv_pool[slot][o] * g, -32767.0f, 32767.0f);
+  if (dec.phase == 2) {
+    float g = dec.peak > 1e-5f ? 0.70f / (dec.peak * 0.5f) : 1.0f;   /* normalise to -3 dB */
+    int o = dec.o, end = out;
+    if (piece && piece * 6 < out - o) end = o + piece * 6;
+    for (; o < end; o++) pv_pool[slot][o] = (int16_t)vd_clamp((float)pv_pool[slot][o] * g, -32767.0f, 32767.0f);
+    dec.o = o;
+    if (o < out) return 1;
+    dec.phase = 3; if (piece) return 1;
+  }
   /* tempo and slices: beatsY = quarters (slices = 2 Y, as the Pikocore's loader), bpmX = tempo – else worked out here */
-  int beats = num_after(name, "beats"), bpm = num_after(name, "bpm"), bpm_x100 = bpm * 100;
-  if (!beats && !bpm) out = pv_trim_start(slot, out);  /* a nameless file: a little silence in front goes */
-  float secs = (float)out / PV_RATE;
-  if (!beats && bpm) beats = (int)(secs * bpm / 60.0f + 0.5f);
-  if (!beats) {
-    int best = 4, tern = 0; float bd = 1e9f;
-    for (int q = 1; q <= 64; q *= 2) { float b = q * 60.0f / secs; if (b < 70 || b > 190) continue; float dd = b > 130 ? b - 130 : 130 - b; if (dd < bd) { bd = dd; best = q; } }
-    bd = 1e9f;                                         /* three, six, twelve beats? only where the hits say so clearly */
-    for (int q = 3; q <= 48; q *= 2) { float b = q * 60.0f / secs; if (b < 70 || b > 190) continue; float dd = b > 130 ? b - 130 : 130 - b; if (dd < bd) { bd = dd; tern = q; } }
-    if (tern && pv_grid_score(slot, out, tern) > pv_grid_score(slot, out, best) + 0.12f) best = tern;
-    beats = best;
+  if (dec.phase == 3) {
+    if (!num_after(dec.name, "beats") && !num_after(dec.name, "bpm")) {   /* a nameless file: a little silence in front goes */
+      dec.out = out = pv_trim_start(slot, out);
+      dec.phase = 4; if (piece) return 1;
+    } else dec.phase = 4;
   }
-  if (beats < 1) beats = 1; if (beats > 64) beats = 64;
-  if (!bpm_x100) bpm_x100 = (int)(beats * 6000.0f / secs + 0.5f);
-  pv_slot *s = &pv_slots[slot];
-  s->len = out; s->beats = beats * 2; s->bpm_x100 = bpm_x100;
-  const char *b = name; for (const char *p = name; *p; p++) if (*p == '/') b = p + 1;
-  int k = 0; while (b[k] && b[k] != '.' && k < 39) { s->name[k] = b[k]; k++; } s->name[k] = 0; utf8_end(s->name);
-  pv_overview(slot);
-  pv_autocut(slot);
+  if (dec.phase == 4) {
+    const char *name = dec.name;
+    int beats = num_after(name, "beats"), bpm = num_after(name, "bpm"), bpm_x100 = bpm * 100;
+    float secs = (float)out / PV_RATE;
+    if (!beats && bpm) beats = (int)(secs * bpm / 60.0f + 0.5f);
+    if (!beats) {
+      int best = 4, tern = 0; float bd = 1e9f;
+      for (int q = 1; q <= 64; q *= 2) { float b = q * 60.0f / secs; if (b < 70 || b > 190) continue; float dd = b > 130 ? b - 130 : 130 - b; if (dd < bd) { bd = dd; best = q; } }
+      bd = 1e9f;                                         /* three, six, twelve beats? only where the hits say so clearly */
+      for (int q = 3; q <= 48; q *= 2) { float b = q * 60.0f / secs; if (b < 70 || b > 190) continue; float dd = b > 130 ? b - 130 : 130 - b; if (dd < bd) { bd = dd; tern = q; } }
+      if (tern && pv_grid_score(slot, out, tern) > pv_grid_score(slot, out, best) + 0.12f) best = tern;
+      beats = best;
+    }
+    if (beats < 1) beats = 1; if (beats > 64) beats = 64;
+    if (!bpm_x100) bpm_x100 = (int)(beats * 6000.0f / secs + 0.5f);
+    pv_slot *s = &pv_slots[slot];
+    s->len = out; s->beats = beats * 2; s->bpm_x100 = bpm_x100;
+    const char *b = name; for (const char *p = name; *p; p++) if (*p == '/') b = p + 1;
+    int k = 0; while (b[k] && b[k] != '.' && k < 39) { s->name[k] = b[k]; k++; } s->name[k] = 0; utf8_end(s->name);
+    dec.phase = 5; if (piece) return 1;
+  }
+  if (dec.phase == 5) { pv_overview(slot); pv_autocut(slot); dec.phase = 0; }
   return 0;
 }
 
 static void media_back(void);
-static void job_end(const char *err)                   /* the job is over · err: it failed – nothing was written, so the slot is what it was before */
+static void take_save(int from, int slot);
+static void in_remove(const char *name);
+static int job_own(void) { return starts(job.path, "store:"); }   /* the job's file is one of the firmware's own: what the Playground dropped there (further down: the inbox) */
+static void job_end(const char *err)                   /* the job is over · err: it failed – before the slot was touched: it is what it was */
 {
   int j = job.slot - PV_BUILTIN;
   if (err) {
@@ -551,11 +601,19 @@ static void job_end(const char *err)                   /* the job is over · err
     if (err != load_err) scpy(load_err, err, 64);
     say(load_err);
   }
+  if (job_own()) in_remove(job.path + 6);              /* a dropped file is taken once: in the slot now (and kept as its take), or said no to */
   job.state = J_IDLE;
   if (src_wait) media_back();                          /* (one whose source came while its slot was busy) */
 }
-static void job_step(void)
+/* (1.1.3) A WAV on its way in no longer stops anything. It is read and made ready on the bench, a piece with every picture,
+ * while the slot it is meant for plays on; only then does the audio let go of that slot, for the moment the frames take to
+ * go over. Where no pictures come – the plugin with its window closed sends events only – the whole of it is done with the
+ * event, as it always was. */
+static int drawn; static uint64_t drawn_at;            /* a picture has been drawn · the frame count then */
+static int pictures(void) { return drawn && vibe_frames() - drawn_at < (uint64_t)(0.5f * g_sr); }
+static void job_step(int draw)                         /* draw: called for a picture */
 {
+  int piece = draw || pictures(), got = 0;             /* in pieces? then the long steps are a picture's, an event in between leaves them alone */
   for (int guard = 0; guard < 64; guard++) {
     if (job.state == J_IDLE) {
       if (!jq_n || bnc.state) return;                  /* (the tape on its way into a slot: that first) */
@@ -564,49 +622,124 @@ static void job_step(void)
       jq_n--;
       job.was = pv_slots[job.slot].valid; job.fresh = !((ever >> job.slot) & 1u);
       job.off = 0; job.gen = src_gen; job.state = J_READ; load_err[0] = 0;
-      slot_set(job.slot, 0); VIBE_RELEASE();           /* the audio lets go of it … */
-      job.b0 = pv_st.blocks;
+      job.early = !piece;                              /* no pictures come: nothing would end the job after the audio has let go of the slot. So it lets go now,
+                                                          as in 1.1.2, and the event that brings the file's last part ends the job */
+      if (job.early) { slot_set(job.slot, 0); VIBE_RELEASE(); job.b0 = pv_st.blocks; }
       say("LOADING …");
     }
     if (job.state == J_READ) {
-      if (job.off >= FILEBUF) { job.state = J_WAIT; continue; }
-      int want = FILEBUF - (int)job.off; if (want > (1 << 20)) want = 1 << 20;
-      int r = vibe_media_read(job.path, job.off, filebuf + job.off, want);
-      if (r == VIBE_MEDIA_PENDING) return;
-      if (r < 0) {
-        if (job.restore && job.gen != src_gen) { job.gen = src_gen; job.off = 0; continue; }   /* a source came while it was asked for: once more, from the top */
-        if (job.restore && !job.was && !src_here(job.path)) {   /* what was saved, and its source is not here: the slot waits for it (media_back) */
-          scpy(user_path[job.slot - PV_BUILTIN], job.path, 256); src_wait |= 1u << (job.slot - PV_BUILTIN);
-          say("SAMPLES WAIT FOR THEIR MEDIA"); job_end(0);
-        } else job_end("FILE GONE");
-        continue;
+      int want = FILEBUF - (int)job.off, r = 0; if (want > (1 << 20)) want = 1 << 20;
+      if (want <= 0) r = 0;                            /* (the buffer is full: what is there is the file) */
+      else if (job_own()) {                            /* one of the firmware's own files: it is there at once – two megabytes a picture */
+        if (piece && (!draw || got >= 2)) return;
+        r = vibe_store_read_at(job.path + 6, (int)job.off, filebuf + job.off, want); got++;
+        if (r < 0) { job_end("FILE GONE"); continue; }
+      } else {
+        r = vibe_media_read(job.path, job.off, filebuf + job.off, want);
+        if (r == VIBE_MEDIA_PENDING) return;
+        if (r < 0) {
+          if (job.restore && job.gen != src_gen) { job.gen = src_gen; job.off = 0; continue; }   /* a source came while it was asked for: once more, from the top */
+          if (job.restore && !job.was && !src_here(job.path)) {   /* what was saved, and its source is not here: the slot waits for it (media_back) */
+            scpy(user_path[job.slot - PV_BUILTIN], job.path, 256); src_wait |= 1u << (job.slot - PV_BUILTIN);
+            say("SAMPLES WAIT FOR THEIR MEDIA"); job_end(0);
+          } else job_end("FILE GONE");
+          continue;
+        }
       }
-      if (r == 0) { job.state = J_WAIT; continue; }
-      job.off += (uint64_t)r; continue;
+      if (r > 0) { job.off += (uint64_t)r; continue; }
+      if (decode_open((int)job.off, PV_BENCH, job_own() ? job.path + 6 : job.path) < 0) { job_end(load_err); continue; }   /* (no WAV: said before anything is touched) */
+      job.state = J_DECODE;
+    }
+    if (job.state == J_DECODE) {                       /* onto the bench: a piece a picture */
+      if (piece && !draw) return;
+      if (decode_run(piece ? DEC_PIECE : 0)) return;
+      job.state = J_KEEP;
+      if (piece && job_own()) return;                  /* (its take: the next picture's) */
+    }
+    if (job.state == J_KEEP) {
+      if (job_own()) {                                 /* what was dropped stays as the slot's take (as the tape does with >SLOT): SAVE keeps it, the file itself goes (job_end) */
+        if (piece && !draw) return;
+        take_save(PV_BENCH, job.slot);
+      }
+      if (!job.early) { slot_set(job.slot, 0); VIBE_RELEASE(); job.b0 = pv_st.blocks; }   /* only now does the audio let go of the slot: it played on until here … */
+      job.state = J_WAIT;
     }
     if (job.state == J_WAIT) {                         /* … two whole blocks later it surely has. (A WAV that comes back into a slot that has held nothing since
                                                           the start does not wait: the audio has never read that slot – and so a host that does not draw, the
                                                           plugin with its window closed, gets its samples too) */
+      int j = job.slot - PV_BUILTIN; pv_slot *s = &pv_slots[job.slot], *n = &pv_slots[PV_BENCH];
       VIBE_ACQUIRE();
       if (!(job.restore && job.fresh) && pv_st.blocks - job.b0 < 2) return;
-      if (decode_wav((int)job.off, job.slot, job.path) == 0) {
-        VIBE_RELEASE(); slot_set(job.slot, 1);
-        scpy(user_path[job.slot - PV_BUILTIN], job.path, 256); src_wait &= ~(1u << (job.slot - PV_BUILTIN));
-        if (!job.restore) sample_to(job.slot);
-        say(pv_slots[job.slot].name);
-        job_end(0);
-        load_next();
-      } else job_end(load_err);
+      memcpy(pv_pool[job.slot], pv_pool[PV_BENCH], (size_t)n->len * 2);   /* from the bench into the slot: short – an event's as well as a picture's */
+      memcpy(pv_cuts[job.slot], pv_cuts[PV_BENCH], sizeof pv_cuts[0]);
+      s->len = n->len; s->beats = n->beats; s->bpm_x100 = n->bpm_x100; s->cuts = n->cuts;
+      memcpy(s->name, n->name, sizeof s->name); memcpy(s->ov_hi, n->ov_hi, sizeof s->ov_hi); memcpy(s->ov_lo, n->ov_lo, sizeof s->ov_lo);
+      VIBE_RELEASE(); slot_set(job.slot, 1);
+      if (!job_own()) { scpy(user_path[j], job.path, 256); src_wait &= ~(1u << j); }   /* (a dropped file's slot is its take's already) */
+      if (!job.restore) sample_to(job.slot);
+      say(s->name);
+      job_end(0);
+      load_next();
+      if (piece) return;                               /* (the next file is the next picture's) */
     }
   }
 }
 static void media_back(void)                           /* a source has come: the WAVs that waited for it come in (SAMPLE stays on its slot: slot_set) */
 {
   if (!srcs_read()) return;
-  for (int j = 0; j < USER_SLOTS; j++) {
+  for (int k = 0; k < USER_SLOTS; k++) {               /* (the slot SAMPLE is on first) */
+    int f = on_slot >= PV_BUILTIN ? on_slot - PV_BUILTIN : 0, j = k == 0 ? f : k <= f ? k - 1 : k;
     if (!((src_wait >> j) & 1u) || jq_n >= 16 || slot_busy(PV_BUILTIN + j) || !src_listed(user_path[j])) continue;   /* (busy: something else is on its way into that slot – if it fails, job_end asks again) */
     src_wait &= ~(1u << j);
     queue_load(user_path[j], PV_BUILTIN + j, 1);
+  }
+}
+
+/* ---- (1.1.3) a file dropped onto the Playground --------------------------------------------------------------------
+ * The plugin hands a dropped file over (vibe_media_dropped, above). The browser's page does not: it puts music dropped onto
+ * the device into the running firmware's own files and says nothing. So those files are looked at twice a second, and a
+ * WAV that was not there at the start is a dropped one: it goes into a slot like any other, is kept as that slot's take and
+ * leaves the files again – they stay the firmware's own (state.bin, the takes), and the same file dropped once more is new
+ * once more. (The page turns FLAC, AIFF, OGG and M4A into WAV itself. An MP3 it leaves as it is, and this reads none.) */
+#define INBOX 16384                                    /* (names beyond that many bytes are not seen) */
+static char in_first[INBOX], in_now[INBOX]; static int in_off, in_tick;
+static void in_remove(const char *name) { vibe_store_delete(name); if (vibe_store_size(name) >= 0) in_off = 1; }   /* (a host that does not let go of it: no more looking – or the same file came in for ever) */
+static int ends_mp3(const char *s, int n) { return n > 4 && s[n - 4] == '.' && lc(s[n - 3]) == 'm' && lc(s[n - 2]) == 'p' && s[n - 1] == '3'; }
+static int in_listed(const char *list, const char *name, int n)   /* is that name a line of the list? */
+{
+  for (const char *p = list; *p; ) {
+    int i = 0; while (i < n && p[i] == name[i]) i++;
+    if (i == n && (p[i] == '\n' || !p[i])) return 1;
+    while (*p && *p != '\n') p++;
+    if (*p) p++;
+  }
+  return 0;
+}
+static int in_on_its_way(const char *path)             /* asked for already? */
+{
+  if (job.state != J_IDLE && same(job.path, path)) return 1;
+  for (int q = 0; q < jq_n; q++) if (same(jq[q].path, path)) return 1;
+  return 0;
+}
+static void inbox(int at_start)
+{
+  char *l = at_start ? in_first : in_now, path[VIBE_MEDIA_PATH]; int r;
+  if (in_off) return;
+  r = vibe_store_list(l, INBOX - 1);
+  if (r < 0) { in_off = 1; return; }                   /* (a host that cannot list its files drops none into them) */
+  l[r] = 0;
+  if (at_start) return;
+  for (const char *p = l; *p; ) {
+    int n = 0; while (p[n] && p[n] != '\n') n++;
+    if (n > 4 && n < VIBE_MEDIA_PATH - 8 && !in_listed(in_first, p, n)) {
+      scpy(path, "store:", sizeof path); for (int i = 0; i < n; i++) path[6 + i] = p[i]; path[6 + n] = 0;
+      if (ends_mp3(p, n)) { in_remove(path + 6); say("MP3 DOES NOT LOAD · DROP A WAV"); }
+      else if (ends_wav(path) && !in_on_its_way(path) && jq_n < 16) {   /* (the queue is full: with the next look) */
+        int s = load_target();
+        if (s < 0) { in_remove(path + 6); say("THE SLOTS ARE FULL"); } else queue_load(path, s, 0);
+      }
+    }
+    p += n; if (*p) p++;
   }
 }
 
@@ -711,11 +844,11 @@ static void tape_erase(void)
 /* ---- tape to sample: the loop becomes a sample of its own, cut on its hits, kept with the firmware's files ------------ */
 typedef struct { uint32_t magic; int32_t len, beats, bpm_x100; char name[40]; } take_hdr;   /* then len frames, 16 bit */
 static void take_file(char *d, int slot) { char t[8]; scpy(d, slot < 9 ? "take0" : "take", 16); scat(d, vg_itoa(slot + 1, t), 16); scat(d, ".pvs", 16); }
-static void take_save(int slot)
+static void take_save(int from, int slot)              /* the sample in `from` – the slot itself, or the bench with what is on its way into it – as that slot's take */
 {
-  pv_slot *s = &pv_slots[slot]; take_hdr h; char f[16];
+  pv_slot *s = &pv_slots[from]; take_hdr h; char f[16];
   h.magic = 0x31545650u; h.len = s->len; h.beats = s->beats; h.bpm_x100 = s->bpm_x100; scpy(h.name, s->name, 40);
-  memcpy(filebuf, &h, sizeof h); memcpy(filebuf + sizeof h, pv_pool[slot], (size_t)s->len * 2);
+  memcpy(filebuf, &h, sizeof h); memcpy(filebuf + sizeof h, pv_pool[from], (size_t)s->len * 2);
   take_file(f, slot);
   char *p = user_path[slot - PV_BUILTIN]; p[0] = 0; src_wait &= ~(1u << (slot - PV_BUILTIN));
   if (vibe_store_write(f, filebuf, (int)sizeof h + s->len * 2) == 0) { scpy(p, "store:", 256); scat(p, f, 256); }
@@ -762,7 +895,7 @@ static void bounce_step(void)
   scpy(s->name, "TAPE ", 40); scat(s->name, vg_itoa(++take_no, n), 40);
   pv_overview(slot); pv_autocut(slot);
   VIBE_RELEASE(); slot_set(slot, 1); bnc.state = 0;
-  take_save(slot);
+  take_save(slot, slot);
   sample_to(slot);
   pset(P_MUTE_BREAK, 0); pv_tape_mute = 1;             /* the hand-over: the loop plays on as the break, the tape turns unheard */
   pv_send(C_ALIGN, 0, 0);                              /* ... from the slice the tape is at */
@@ -814,10 +947,11 @@ static void input_apply(void)
 }
 
 static uint32_t req_seen;
-static void poll(void)                                 /* the jobs that wait for the audio or the host: from every event and every draw */
+static void poll(int draw)                             /* the jobs that wait for the audio or the host: from every event and every draw (draw: for a picture) */
 {
   sample_on();                                         /* (SAMPLE turned since the last look: it is on what its number means now) */
-  job_step(); list_step(); bounce_step(); grab_step();
+  if (draw) { drawn = 1; drawn_at = vibe_frames(); if (++in_tick >= 15) { in_tick = 0; inbox(0); } }
+  job_step(draw); list_step(); bounce_step(); grab_step();
   uint32_t g = pv_st.req_gen;
   if (g != req_seen) {                                 /* a loop made by hand set the tempo: TEMPO goes there */
     VIBE_ACQUIRE(); req_seen = g;
@@ -869,7 +1003,8 @@ void vibe_on_init(float sr)
   list_want = 1;
   fx_update(); held_update();
   say("PIKOVIBE");
-  poll();                                              /* what was saved starts to come in now, not with the first picture: a host that does not draw sends events only */
+  inbox(1);                                            /* the firmware's own files as they are now: what comes later was dropped */
+  poll(0);                                             /* what was saved starts to come in now, not with the first picture: a host that does not draw sends events only */
 }
 
 /* ---- events ------------------------------------------------------------------------------------------------ */
@@ -1112,14 +1247,14 @@ void vibe_on_event(const vibe_event *e)
       char p[VIBE_MEDIA_PATH]; int pad, x, y;
       while (vibe_media_dropped(p, sizeof p, &pad, &x, &y) == 1) if (ends_wav(p)) { int s = load_target(); if (s < 0) say("THE SLOTS ARE FULL"); else queue_load(p, s, 0); }
     }
-    poll();
+    poll(0);
     return;
   }
-  if (e->type == VIBE_EV_SAVE) { save_state(1); poll(); return; }   /* (a host that does not draw – the plugin, its window closed – sends events only: they carry the loading on) */
+  if (e->type == VIBE_EV_SAVE) { save_state(1); poll(0); return; }   /* (a host that does not draw – the plugin, its window closed – sends events only: they carry the loading on) */
   if (e->type == VIBE_EV_CLOCK) { pv_send(C_CLOCK, 0, 0); return; }
-  if (e->type == VIBE_EV_PEDAL) { if (e->id == VIBE_PEDAL_SWITCH) pedal(e->down); poll(); return; }
-  if (e->type == VIBE_EV_PARAM) { param_changed(e->id); poll(); return; }
-  poll();
+  if (e->type == VIBE_EV_PEDAL) { if (e->id == VIBE_PEDAL_SWITCH) pedal(e->down); poll(0); return; }
+  if (e->type == VIBE_EV_PARAM) { param_changed(e->id); poll(0); return; }
+  poll(0);
   if (e->type == VIBE_EV_STAGE) { stage_event(e); return; }
 
   int id = -1, r = help ? VF_NO : vf_event(e, &id);     /* (under the overview FOCUS rests: its frame is covered, DATA and ENTER do what the overview says) */
@@ -1525,7 +1660,7 @@ static void link_picture(uint16_t *fb, int v)          /* the FM-1's own screen 
 
 void vibe_on_draw(uint16_t *fb)
 {
-  poll();
+  poll(1);
   if (toast_t > 0) toast_t--;
   if (!pv_st.muted) stop_until = 0;                     /* (it plays again, whoever started it: STOP's question is off) */
   latency_take();

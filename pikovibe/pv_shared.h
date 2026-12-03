@@ -27,9 +27,10 @@ typedef struct {
   uint8_t ov_hi[PV_OVERVIEW], ov_lo[PV_OVERVIEW];   /* control only (draw) */
 } pv_slot;
 
-extern int16_t pv_pool[PV_SLOTS][PV_SLOT_FRAMES];
-extern pv_slot pv_slots[PV_SLOTS];
-extern int32_t pv_cuts[PV_SLOTS][PV_CUTS];            /* control writes them while the slot is not valid; the audio reads */
+#define PV_BENCH PV_SLOTS             /* (1.1.3) one more, never valid and never played: a WAV is made ready there, and the slot it is meant for plays on meanwhile */
+extern int16_t pv_pool[PV_SLOTS + 1][PV_SLOT_FRAMES];
+extern pv_slot pv_slots[PV_SLOTS + 1];
+extern int32_t pv_cuts[PV_SLOTS + 1][PV_CUTS];        /* control writes them while the slot is not valid; the audio reads */
 void pv_autocut(int slot);                            /* control flow: finds the hits and fills pv_cuts (pv_cut.c) */
 int  pv_trim_start(int slot, int len);                /* control flow: leading silence off; returns the new length */
 float pv_grid_score(int slot, int len, int quarters); /* control flow: how well the hits sit on a grid of that many beats */

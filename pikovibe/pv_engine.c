@@ -42,7 +42,7 @@ volatile uint32_t pv_held, pv_fx_bits;
 volatile int32_t pv_stutter, pv_dist_src, pv_fx_src = -1, pv_tape_mute, pv_rt_latency, pv_in_latency;
 volatile float pv_clk_bpm;
 pv_state_t pv_st;
-int32_t pv_cuts[PV_SLOTS][PV_CUTS];
+int32_t pv_cuts[PV_SLOTS + 1][PV_CUTS];
 
 /* ---- the engine's own state (audio only) -------------------------------------------------------------------- */
 static uint32_t rng = 0x1234567u;
