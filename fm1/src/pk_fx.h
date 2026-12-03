@@ -218,14 +218,20 @@ static inline int32_t fx_frame(int32_t x, int32_t line, uint32_t s8, uint32_t e8
         if (bits >> FX_LOWPASS & 1u) { fx_lp_pos += fx_up; if (fx_lp_pos > (1u << 28)) fx_lp_pos = 1u << 28; }
         else fx_lp_pos = fx_lp_pos > 76088u ? fx_lp_pos - 76088u : 0u;
         if (!(fx_ftick & 15u)) fx_svf_set(&fx_lp, PK_SWEEP_LP, fx_lp_pos);
-        y = pk_clamp(fx_svf_tick(&fx_lp, y * 64, 0) / 64, -49151, 49151);
+        {                                         /* (the first sixteenth of the way it fades in: a sweep that ends makes no step) */
+            int32_t f = pk_clamp(fx_svf_tick(&fx_lp, y * 64, 0) / 64, -49151, 49151);
+            y = fx_lp_pos >= (1u << 24) ? f : y + (((f - y) * (int32_t)(fx_lp_pos >> 12)) >> 12);
+        }
         if (!fx_lp_pos) fx_lp.ic1 = fx_lp.ic2 = 0;
     }
     if ((bits >> FX_HIPASS & 1u) || fx_hp_pos) {
         if (bits >> FX_HIPASS & 1u) { fx_hp_pos += fx_up; if (fx_hp_pos > (1u << 28)) fx_hp_pos = 1u << 28; }
         else fx_hp_pos = fx_hp_pos > 76088u ? fx_hp_pos - 76088u : 0u;
         if (!(fx_ftick & 15u)) fx_svf_set(&fx_hp, PK_SWEEP_HP, fx_hp_pos);
-        y = fx_svf_tick(&fx_hp, y * 64, 1) / 64;
+        {
+            int32_t f = pk_clamp(fx_svf_tick(&fx_hp, y * 64, 1) / 64, -49151, 49151);
+            y = fx_hp_pos >= (1u << 24) ? f : y + (((f - y) * (int32_t)(fx_hp_pos >> 12)) >> 12);
+        }
         if (!fx_hp_pos) fx_hp.ic1 = fx_hp.ic2 = 0;
     }
     y = pk_clamp(y, -49151, 49151);              /* (a resonance may ring far over the top: the knee would flatten it anyway) */

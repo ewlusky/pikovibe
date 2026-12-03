@@ -95,7 +95,7 @@ static int32_t e_ts_active, e_ts_init, e_ts_age[2];
 static uint32_t e_ts_phase, e_ts_start[2], e_ts_inc = 256;   /* frames x 256 */
 static int32_t e_x1, e_x2, e_y1, e_y2;           /* the filter (16 times the sample's scale) */
 static uint32_t e_acc;                           /* steps owed, Q16 */
-static int32_t e_now, e_prev, e_audio;
+static int32_t e_now, e_prev, e_audio, e_vg = 32768, e_fmix;
 static int32_t e_shot_on, e_shot_key, e_shot_left;
 
 static void e_timing(int32_t slot)               /* another break (or another number of slices) */
@@ -362,26 +362,37 @@ static void e_tick(int32_t step)
             int32_t r = e_vred << 8;
             if (a > 0) { a -= r; if (a < 0) a = 0; } else { a += r; if (a > 0) a = 0; }
         }
-        i = e_rt_vred + e_gate_fade;
-        if (i > 0) {
-            if (i > 15) i = 15;
-            a = a < 0 ? -(-a >> i) : a >> i;
-            if (e_lofi) a = PK_Q8(a);
-        }
     }
-    /* FILTER: one of the 46 resonant low-passes; it moves with the tempo, as on the Pico */
+    /* the shifts (a retrigger fading, the gate): the Pico shifts at once, here the gain gets there within a
+     * millisecond, so a retrigger that ends in the middle of a beat makes no step */
+    i = e_rt_vred + e_gate_fade;
+    if (i > 15) i = 15;
+    if (step) {
+        int32_t d = (32768 >> i) - e_vg;
+        e_vg += d / 8 + (d > 0) - (d < 0);
+    }
+    if (e_vg < 32768) {
+        a = a * e_vg / 32768;
+        if (e_lofi) a = PK_Q8(a);
+    }
+    /* FILTER: one of the 46 resonant low-passes; it moves with the tempo, as on the Pico. It always runs (open: the
+     * highest of them), and what is heard fades between it and the plain sound when it comes or goes */
     f = e_fc - e_rt_filter * e_rt_filter_chg;
-    if (f <= PK_LPF_MAX) {
-        const int32_t *c = &PK_LPF[(f < 0 ? 0 : f) * 4];
-        int32_t x = a * 16, y;
+    {
+        int32_t on = f <= PK_LPF_MAX, k = f < 0 ? 0 : f > PK_LPF_MAX ? PK_LPF_MAX : f, x = a * 16, y;
+        const int32_t *c = &PK_LPF[k * 4];
         if (step) {
             int64_t s = (int64_t)c[0] * (x + e_x2) + (int64_t)c[1] * e_x1 + (int64_t)c[2] * e_y1 + (int64_t)c[3] * e_y2;
             y = pk_clamp((int32_t)((s + 32768) >> 16), -8000000, 8000000);
             e_x2 = e_x1; e_x1 = x; e_y2 = e_y1; e_y1 = y;
+            if (on) { if (e_fmix < 256) e_fmix += 16; } else if (e_fmix > 0) e_fmix -= 16;
         }
-        y = e_y1;
-        if (e_lofi) a = (((y / 4096 + 128) & 255) - 128) * 256;   /* the Pico's uint8 wraps: its resonant crunch */
-        else a = pk_clamp(y / 16, -32768, 32767);
+        if (e_fmix) {
+            y = e_y1;
+            if (e_lofi) y = (((y / 4096 + 128) & 255) - 128) * 256;   /* the Pico's uint8 wraps: its resonant crunch */
+            else y = pk_clamp(y / 16, -32768, 32767);
+            a = e_fmix >= 256 ? y : a + (y - a) * e_fmix / 256;
+        }
     }
     e_now = a;
 }
