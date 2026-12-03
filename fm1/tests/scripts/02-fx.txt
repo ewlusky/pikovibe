@@ -1,0 +1,60 @@
+# The effects. The eleven black keys one after the other, two at once, the two sweeps (OCT-, OCT+), FX + white keys
+# (short press = latched, long = while held), a latched one pressed again, FX tapped again = all latches off, the
+# echo ringing out after STOP.
+#expect sound 800 12600
+#expect sound 12800 22900
+#expect silent 29000 29900
+500 btn 12
+2000 keys 0x2
+2700 keys 0
+2900 keys 0x8
+3600 keys 0
+3800 keys 0x20
+4500 keys 0
+4700 keys 0x100
+5200 shot
+5400 keys 0
+5600 keys 0x400
+6300 keys 0
+6500 keys 0x2000
+7200 keys 0
+7400 keys 0x8000
+8100 keys 0
+8300 keys 0x20000
+9000 keys 0
+9200 keys 0x100000
+10200 keys 0
+10400 keys 0x400000
+11400 keys 0
+11600 keys 0x2000000
+12600 keys 0
+12800 keys 0x8000
+13100 keys 0x8008
+13500 keys 0x8000
+13800 keys 0
+14000 btndown 0
+15400 shot
+15500 btnup 0
+15800 btndown 1
+17200 btnup 1
+17500 btndown 2
+17600 keys 0x1
+17700 keys 0
+17900 keys 0x80
+18000 keys 0
+18200 keys 0x40
+18300 shot
+19000 keys 0
+19200 btnup 2
+19600 shot
+20000 btndown 2
+20100 keys 0x2
+20200 keys 0
+20300 btnup 2
+21000 shot
+21200 keys 0x2
+21300 keys 0
+22000 btn 2
+22500 shot
+23000 btn 12
+30000 end

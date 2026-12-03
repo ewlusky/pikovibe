@@ -1,0 +1,31 @@
+# MIDI. A clock leads (128 BPM, START .. STOP); notes play slices (36..) and the panel's keys (54 = the first black
+# key); controllers turn knobs (22 FILTER, 20 BREAK); a program change calls a scene; two notes retrigger; all notes
+# off. MIDI OUT is on: the slices go out as notes.
+#expect sound 1500 9000
+#expect out MIDI out 90
+#expect silent 11000 11900
+300 btn 7
+400 btn 7
+500 enc 2 1
+700 shot
+1000 midi 0xFA 0 0
+1000 clock 128 432
+2000 shot
+2500 midi 0x90 40 100
+2900 midi 0x80 40 0
+3200 midi 0x90 54 100
+3900 midi 0x80 54 0
+4200 midi 0xB0 22 50
+4300 shot
+5000 midi 0xB0 22 127
+5200 midi 0xB0 20 90
+5400 shot
+6000 midi 0xC0 3 0
+6300 shot
+7000 midi 0x90 36 100
+7010 midi 0x90 38 100
+7800 midi 0xB0 123 0
+8000 shot
+9500 midi 0xFC 0 0
+10500 shot
+12000 end
