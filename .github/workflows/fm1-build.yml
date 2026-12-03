@@ -1,41 +1,56 @@
-# FM-1 build check: proves that an FM-1 package (.fwsc) can be built on GitHub for this repository.
-# For now it builds the unchanged Dinghy base (github.com/zvenson/dinghy, GPL-3.0-only) at a pinned commit and runs
-# Dinghy's own host tests. It releases nothing, signs nothing and writes nothing back to the repository.
-# The toolchain steps are the ones of Dinghy's own release workflow and of zvenson/fm1-build: JieLi's Linux toolchain
-# from JieLi's server, three files of the JieLi AC79 SDK from gitee.com at a fixed tag.
+# PIKOVIBE, FM-1 edition (fm1/): tests it and builds its package on GitHub.
+#   host     the firmware runs on the runner under Dinghy's host harness: scripts press the keys, the log says what
+#            was heard and seen (screens as base64 PNG), then the same and random scripts under the sanitizers
+#   package  the real thing: fm1/out/pikovibe-fm1-<version>.fwsc, identity FM-1_951, with Dinghy's own package tests
+# Built on Dinghy (github.com/zvenson/dinghy, GPL-3.0-only) at the commit fm1/build.sh pins. The toolchain steps are
+# the ones of Dinghy's own release workflow: JieLi's Linux toolchain from JieLi's server, three files of the JieLi
+# AC79 SDK from gitee.com at a fixed tag. It releases nothing and writes nothing back to the repository.
 name: fm1-build
 
 on:
   push:
     branches: ['claude/project-thread-dcxuub']
-    paths: ['.github/workflows/fm1-build.yml', 'fm1/**']
+    paths: ['.github/workflows/fm1-build.yml', 'fm1/**', 'pikovibe/ease_tables.h']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  base:
+  host:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - name: Dinghy, pinned
-        run: |
-          git init -q dinghy
-          cd dinghy
-          git fetch -q --depth 1 https://github.com/zvenson/dinghy 14cda7a85d867d9fce7fdc1359b811866cad360e
-          git checkout -q FETCH_HEAD
-          git log -1 --format='%H %cd' --date=short
+      - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Python packages
-        run: python3 -m pip install Pillow
+        run: python3 -m pip install numpy Pillow
+
+      - name: The firmware on this computer, its scripts, the sanitizers
+        run: sh fm1/build.sh host
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages
+        run: python3 -m pip install numpy Pillow
+
+      - name: Dinghy, pinned, with PIKOVIBE laid over it
+        run: sh fm1/build.sh prepare
 
       - name: JieLi toolchain (pkgman.jieliapp.com)
-        working-directory: dinghy
+        working-directory: fm1/work/dinghy
         run: sh tools/get_toolchain.sh
 
       - name: JieLi AC79 SDK (three files of it are placed in the package)
@@ -48,26 +63,30 @@ jobs:
           done
           test -d ~/fw-AC79_AIoT_SDK
 
-      - name: Build (the SMK-37 first, the FM-1 last, as the tests expect)
-        working-directory: dinghy
-        run: |
-          BOARD=smk37 sh build.sh
-          BOARD=smk37 MODEL=elite sh build.sh
-          BOARD=smk37 MODEL=mke sh build.sh
-          sh build.sh
+      - name: Build the package
+        run: sh fm1/build.sh package
 
-      - name: Host tests
-        working-directory: dinghy
-        run: sh tests/run_tests.sh
+      - name: Dinghy's package tests on it (the updater's entry, the update loader writing it over another app)
+        working-directory: fm1/work/dinghy
+        run: |
+          set -e
+          P=$(ls build/dinghy-*.fwsc)
+          mkdir -p build/host
+          cc -O1 -Wall -Wno-unused-function -o build/host/ota_test tests/ota_test.c
+          build/host/ota_test "$P"
+          head -c 60000 build/dinghy.bin > build/host/old_app.bin
+          python3 tools/fm1pkg_make.py build/host/old_app.bin build/loader/ota.bin build/host/old.fwsc >/dev/null
+          cc -O1 -Wall -Wno-unused-function -o build/host/ldr_test tests/ldr_test.c
+          build/host/ldr_test build/host/old.fwsc "$P"
+          python3 -c "import sys; sys.path.insert(0, 'tools'); import fm1_install as I; p = I.product_of(open(sys.argv[1], 'rb').read()); print('identity', p); sys.exit(p != 'FM-1_951')" "$P"
 
       - name: The package and its SHA-256
-        working-directory: dinghy
         run: |
-          ls -l build/dinghy.fwsc
-          sha256sum build/dinghy.fwsc
+          ls -l fm1/out/
+          sha256sum fm1/out/*.fwsc
 
       - uses: actions/upload-artifact@v4
         with:
-          name: dinghy-base-fwsc
-          path: dinghy/build/dinghy.fwsc
+          name: pikovibe-fm1-fwsc
+          path: fm1/out/*.fwsc
           if-no-files-found: error

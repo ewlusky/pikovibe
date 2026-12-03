@@ -1,0 +1,38 @@
+# The tape. REC after less than a loop keeps what was played; SAVE + REC wipes it; REC after two bars keeps a whole
+# loop (the break steps back, keys play on top); REC again adds the keys to the loop; SPEED, WEAR; the break back on.
+#expect sound 700 14400
+#expect silent 15500 15900
+500 btn 12
+1300 btn 13
+1600 shot
+2200 keys 0x10
+2500 keys 0
+3000 btndown 9
+3050 btn 13
+3100 btnup 9
+3300 shot
+5000 btn 13
+5400 shot
+5600 keys 0x1
+5800 keys 0
+6000 keys 0x80
+6400 keys 0
+6800 keys 0x4000
+6900 keys 0
+7300 keys 0x200000
+7700 keys 0
+8300 btn 13
+8700 shot
+9000 btn 10
+9200 enc 4 -1
+10200 shot
+10300 enc 4 2
+11300 enc 4 -3
+12300 enc 4 2
+12500 enc 5 60
+13400 shot
+13500 btn 10
+13900 shot
+14500 btn 12
+15300 shot
+16000 end
