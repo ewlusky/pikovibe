@@ -501,6 +501,22 @@ def selftest(texts):
     return wrong
 
 
+def card():
+    """the hubs' card: fm1-base's build refuses a description over 600 characters, and firmware.json repeats it"""
+    errs = []
+    toml = open(os.path.join(APP, "fm1.toml")).read()
+    js = os.path.join(os.path.dirname(APP), "firmware.json")
+    m = re.search(r'^description = "(.*)"$', toml, re.M)
+    if not m:
+        errs.append("fm1.toml has no description")
+    else:
+        if len(m.group(1)) > 600:
+            errs.append("fm1.toml's description is %d characters, at most 600" % len(m.group(1)))
+        if os.path.exists(js) and '"description": "%s"' % m.group(1) not in open(js).read():
+            errs.append("firmware.json's description is not fm1.toml's")
+    return errs
+
+
 def main():
     texts = dict(map=open(os.path.join(APP, "pv_map.h")).read(), app=open(os.path.join(APP, "app.c")).read(),
                  engine=open(os.path.join(APP, "pv_engine.c")).read(),
@@ -512,6 +528,7 @@ def main():
             texts["doc"] = texts["doc"][:m.start()] + tables + texts["doc"][m.end():]
             open(README, "w").write(texts["doc"])
             errs = check(texts["map"], texts["app"], texts["engine"], texts["doc"])[0]
+    errs = errs + card()
     if errs:
         for e in errs:
             print("check_map: " + e)
