@@ -235,6 +235,7 @@ static struct {
                                           * to it (mem_ok: it has been on a key since the start) */
     uint8_t mem_ok[FX_COUNT];
     uint32_t dice;
+    const char *hint_was;                /* the hint the foot last showed */
     uint32_t sta_t, poll_t24, gap_max, gap_t, gap_show;
     uint32_t h_head, h_cell[16], h_steps, h_pads, h_tabs, h_knob, h_tape, h_sta, h_stb;
 } pk_ui;
@@ -1191,7 +1192,7 @@ static void pk_draw_tape(int all)
 static void pk_draw_status(uint32_t now, int all)
 {
     uint32_t h, cpu = plat_cpu_pct(), over = pk_over_n, key10, gap10;
-    int brk = pv_val[P_BREAK], pitch = pv_val[P_PITCH];
+    int brk = pv_val[P_BREAK], pitch = pv_val[P_PITCH], key;
     const char *hint;
     pk_txt a, b, c;
     pk_t0(&a);
@@ -1218,13 +1219,16 @@ static void pk_draw_status(uint32_t now, int all)
         cv_text(234 - text_w(&FONT_XS, c.t), 4, &FONT_XS, c.t, pk_dirty ? C_WHITE : C_GRAY);
         cv_blit(0, 204);
     }
-    /* the second line: five times a second (the load's figure would flicker) */
-    if (!all && now - pk_ui.sta_t < 200u)
-        return;
-    pk_ui.sta_t = now;
-    hint = pk_k.pad >= 0 ? "K4 LOCKS IT. SELECT: ANOTHER" : pv_ui.fill ? "FILL" : pv_ui.keep ? "KEEP: SEQ FREES IT"
+    /* the second line: the hint at once when it changes, the figures five times a second (they would flicker) */
+    key = pk_k.pad;
+    hint = key >= 0 ? ((pv_val[P_LOCKS] >> key & 1) ? "K4 LEFT FREES IT" : "K4 LOCKS IT. SELECT: ANOTHER")
+         : pv_ui.fill ? "FILL" : pv_ui.keep ? "KEEP: SEQ FREES IT"
          : pv_val[P_LOCKS] ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE BREAK"
          : pk_dirty ? "HOLD SAVE: SAVE IT" : "HOLD HOME: RESET";
+    if (!all && hint == pk_ui.hint_was && now - pk_ui.sta_t < 200u)
+        return;
+    pk_ui.hint_was = hint;
+    pk_ui.sta_t = now;
     /* a key's way to the converter, in tenths of a millisecond: its wait for its block, and the block itself */
     key10 = (pk_wait / PLAT_TICKS_PER_US + APP_BLOCK * 1000000u / 44118u + 50u) / 100u;
     gap10 = (pk_ui.gap_show / PLAT_TICKS_PER_US + 50u) / 100u;
@@ -1253,7 +1257,7 @@ static void pk_draw_status(uint32_t now, int all)
         cv_begin(240, 18, C_BLACK);
         int32_t rx = 234 - text_w(&FONT_T, c.t);
         if (12 + text_w(&FONT_XS, hint) <= rx)       /* (the hint gives way when the figures need the room) */
-            cv_text(6, 3, &FONT_XS, hint, pk_k.pad >= 0 ? C_HI : pv_ui.fill ? PK_PINK : pv_ui.keep ? PK_GREEN
+            cv_text(6, 3, &FONT_XS, hint, key >= 0 ? C_HI : pv_ui.fill ? PK_PINK : pv_ui.keep ? PK_GREEN
                     : pv_val[P_LOCKS] ? PK_AMBER : C_DIM);
         cv_text(rx, 5, &FONT_T, c.t, cpu > 85u || over ? PK_RED : C_DIM);
         cv_blit(0, 222);
