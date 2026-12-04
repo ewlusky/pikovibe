@@ -245,6 +245,9 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   screenshots and recordings.
 - `tools/demos.py OUTDIR` plays the sixteen scenes, every pad and the ghost through the engine by itself and writes
   them as WAV: what it sounds like, before anything is installed.
+- `tools/emu_tap.js`, pasted into the FM-1 emulator's page, measures what any firmware sounds like there (level, tone,
+  width, hits a bar, how much comes back two bars later), and `tools/compare.py` takes the same figures of the engine
+  on the bench: PIKOVIBE beside CHOPPAH is in [DESIGN.md](DESIGN.md).
 
 How it is made, what was learned from the Pikocore, CHOPPAH and LOAF BREAKER sources, and how each part goes back to
 the VIBE edition: [DESIGN.md](DESIGN.md).
