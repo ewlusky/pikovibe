@@ -1,0 +1,35 @@
+# The kits PIKOVIBE FM-1 carries, in the order the ALGORITHM knob steps through them (the first plays at power-on).
+# A kit is one set of drums at one tempo: its grooves A to D (OCT- and OCT+ step through them) and its fills (ARP).
+#   KIT NAME
+#   A|B|C|D  FILE  [bpm=N] [from=BEAT] [beats=4] [rate=22050|14700]   a groove: two bars, or one bar (beats=4) played twice
+#   FILL     FILE  [bpm=N] [from=BEAT] [lead=BEATS]                   a fill: one bar; lead: that many of its first beats are groove A's
+# A path with _bpmN or _beats4 in it says so by itself.
+# tools/prep_bank.py turns this list into bank.bin; where each file comes from: SOURCES.md
+KIT AMEN
+A     cw/cw_amen02_165.wav        bpm=165
+B     cw/cw_amen08_165.wav        bpm=165
+C     cw/cw_amen16_167.wav        bpm=167 from=8
+FILL  cw/cw_amen06_169.wav        bpm=169 from=4
+KIT JUNGLE
+A     huge/cw_amen_jungle.wav     bpm=175
+B     huge/cw_amen_funk1.wav      bpm=174.92
+C     huge/cw_amen_funk2.wav      bpm=175
+FILL  huge/cw_amen_finger.wav     bpm=170 from=4
+KIT PUNK
+A     PUNK_bpm166/A_beats8.wav
+B     PUNK_bpm166/B_beats8.wav
+C     PUNK_bpm166/C_beats8.wav
+D     PUNK_bpm166/D_beats4.wav
+FILL  PUNK_bpm166/FILL1_beats4.wav
+KIT FUNK
+A     DRAMATIZED_bpm124/A_beats8.wav
+B     DRAMATIZED_bpm124/B_beats8.wav
+C     DRAMATIZED_bpm124/C_beats8.wav
+FILL  DRAMATIZED_bpm124/FILL1_beats4.wav
+KIT NEON
+A     NEON_bpm110/A_beats8.wav
+B     NEON_bpm110/B_beats8.wav
+KIT DRAMA
+A     DRAMA_bpm92/A_beats8.wav
+B     DRAMA_bpm92/B_beats8.wav
+FILL  DRAMA_bpm92/FILL1_beats4.wav lead=1.75

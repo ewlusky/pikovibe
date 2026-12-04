@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""prep_bank.py: WAV breaks -> fm1/bank/bank.bin, the breaks PIKOVIBE FM-1 carries in its flash.
+"""prep_bank.py: WAV loops -> fm1/bank/bank.bin, the kits PIKOVIBE FM-1 carries in its flash.
 
-    python3 fm1/tools/prep_bank.py fm1/bank/breaks.txt SAMPLE_DIR... [-o fm1/bank] [--analyse]
+    python3 fm1/tools/prep_bank.py fm1/bank/kits.txt SAMPLE_DIR... [-o fm1/bank] [--analyse]
 
-breaks.txt names one break a line:  NAME  FILE  [rate=22050|14700]  [from=BEAT]  [beats=8]
-(FILE is looked up in the SAMPLE_DIRs; its tempo and length are in its name, name_bpmN_beatsN.wav, or bpm=N).
+kits.txt names the kits and, under each, its sections:
+    KIT NAME
+    A     FILE  [bpm=N] [from=BEAT] [rate=22050|14700]        a groove: two bars (8 beats, 16 eighth-note slices)
+    B     FILE  ... [beats=4]                                 up to four grooves, A to D; beats=4 (or _beats4 in the
+                                                              file's name): one bar, kept once and played twice
+    FILL  FILE  [bpm=N] [from=BEAT] [lead=BEATS]              a fill: one bar (4 beats); lead: that many beats of the
+                                                              bar come from A's second bar (a fill that starts late)
+(FILE is looked up in the SAMPLE_DIRs, as a path under one of them or by its name alone; its tempo is in its path,
+..._bpmN..., or bpm=N. A 44,100 Hz or a 22,050 Hz WAV.)
 
-Every break becomes two bars (8 beats, 16 eighth-note slices), mono, IMA ADPCM, with:
+Every section becomes mono IMA ADPCM, with:
   - the same loudness for all (RMS over its loud parts, peaks held by a look-ahead limiter),
   - a decoder mark every 1024 samples, so any slice is decoded straight from the flash,
   - each slice's start moved onto its drum hit (hit[]), its kind (rest, kick, snare, hat) and its weight,
   - a 120-column outline for the screen.
-Needs numpy only. The layout is pv_bank.h's (pv_bank_hdr_t, pv_brk_t)."""
+Needs numpy only. The layout is pv_bank.h's (pv_bank_hdr_t, pv_brk_t, pv_kit_t)."""
 import json
 import math
 import os
@@ -55,9 +62,9 @@ def read_wav(path):
         raise SystemExit(f"{path}: {8 * width}-bit WAV is not read here")
     if ch > 1:
         x = x.reshape(-1, ch).mean(axis=1)
-    if rate != SRC_RATE:
-        raise SystemExit(f"{path}: {rate} Hz (wants {SRC_RATE})")
-    return x
+    if rate not in (SRC_RATE, SRC_RATE // 2):
+        raise SystemExit(f"{path}: {rate} Hz (wants {SRC_RATE} or {SRC_RATE // 2})")
+    return x, rate
 
 
 def lowpass_fir(cut, taps=255):
@@ -144,12 +151,12 @@ def attack_start(x, p, rate):
     return max(0, min(n - 1, at))
 
 
-def slice_hits(x, rate):
+def slice_hits(x, rate, nsl=NSL):
     n = len(x)
-    sl = n / NSL
+    sl = n / nsl
     pos, st = onsets(x, rate)
     hits = []
-    for i in range(NSL):
+    for i in range(nsl):
         g = i * sl
         w = 0.22 * sl
         best, bs = None, 0.0
@@ -163,7 +170,7 @@ def slice_hits(x, rate):
             hits.append(int(round(g)))
         else:
             hits.append(max(0, min(n - 1, attack_start(x, best, rate))))
-    for i in range(1, NSL):                                # in order, and not on top of each other
+    for i in range(1, nsl):                                # in order, and not on top of each other
         hits[i] = max(hits[i], hits[i - 1] + int(0.02 * rate))
     if hits[0] < int(0.04 * rate):
         hits[0] = 0
@@ -171,28 +178,35 @@ def slice_hits(x, rate):
 
 
 def classify(x, rate, hits):
-    """each slice: kind 0 rest, 1 kick, 2 snare, 3 hat, and its weight 0..255"""
-    n = len(x)
+    """each slice: kind 0 rest, 1 kick, 2 snare, 3 hat, and its weight 0..255.
+    A kick is the loop's own low end at its strongest, a snare its own middle: a roomy kit's snare has plenty of low
+    end and a tight kit's kick plenty of click, so each band is first read against the loudest it gets in this loop,
+    and only then as a share of the slice."""
     wlen = int(0.06 * rate)
+    f = np.fft.rfftfreq(wlen, 1.0 / rate)
     feats = []
     for h in hits:
         seg = np.take(x, np.arange(h, h + wlen), mode="wrap") * np.hanning(wlen)
         sp = np.abs(np.fft.rfft(seg)) ** 2
-        f = np.fft.rfftfreq(wlen, 1.0 / rate)
-        tot = sp.sum() + 1e-12
-        feats.append((tot, sp[f < 180].sum() / tot, sp[(f >= 180) & (f < 2500)].sum() / tot, sp[f >= 4000].sum() / tot))
+        feats.append((sp.sum() + 1e-12, sp[f < 150].sum(), sp[(f >= 180) & (f < 2500)].sum(), sp[f >= 4000].sum()))
     mx = max(t for t, _, _, _ in feats)
+    lo_mx = max(lo for _, lo, _, _ in feats) + 1e-12
+    mid_mx = max(mid for _, _, mid, _ in feats) + 1e-12
     cls, acc = [], []
     for tot, lo, mid, hi in feats:
         rel = math.sqrt(tot / mx)
         acc.append(int(round(255 * min(1.0, rel))))
         if rel < 0.16:
             cls.append(0)
-        elif lo > 0.25 and lo > hi:
+        elif math.sqrt(lo / lo_mx) >= 0.6:
             cls.append(1)
-        elif mid >= 0.45:
+        elif math.sqrt(mid / mid_mx) >= 0.5:
             cls.append(2)
-        elif hi > 0.30:
+        elif lo / tot > 0.25 and lo > hi:
+            cls.append(1)
+        elif mid / tot >= 0.45:
+            cls.append(2)
+        elif hi / tot > 0.30:
             cls.append(3)
         else:
             cls.append(2)
@@ -265,74 +279,133 @@ def adpcm_encode(pcm):
 
 def find(name, dirs):
     for d in dirs:
+        if os.path.isfile(os.path.join(d, name)):
+            return os.path.join(d, name)
+    base = os.path.basename(name)
+    for d in dirs:
         for root, _, files in os.walk(d):
-            if name in files:
-                return os.path.join(root, name)
+            if base in files and os.path.join(root, base).replace(os.sep, "/").endswith(name):
+                return os.path.join(root, base)
     raise SystemExit(f"{name}: not in {dirs}")
 
 
+ROLES = ("A", "B", "C", "D", "FILL")
+
+
 def parse_list(path):
-    out = []
+    """-> the kits: [{"name", "sections": [entry...], "fills": [entry...]}]"""
+    kits = []
     for ln in open(path):
         ln = ln.split("#")[0].split()
         if not ln:
             continue
-        e = {"name": ln[0].upper()[:11], "file": ln[1], "rate": 22050, "from": 0, "beats": 8, "bpm": None}
-        m = re.search(r"_bpm(\d+)_beats(\d+)", ln[1])
+        if ln[0].upper() == "KIT":
+            if len(ln) != 2:
+                raise SystemExit(f"{path}: KIT NAME")
+            kits.append({"name": ln[1].upper()[:8], "sections": [], "fills": []})
+            continue
+        role = ln[0].upper()
+        if not kits or role not in ROLES or len(ln) < 2:
+            raise SystemExit(f"{path}: {' '.join(ln)}: a kit's lines are KIT NAME, then {', '.join(ROLES)} FILE")
+        kit = kits[-1]
+        fill = role == "FILL"
+        e = {"role": role, "kit": kit["name"], "file": ln[1], "rate": 22050, "from": 0.0, "beats": 4 if fill else 8,
+             "bpm": None, "lead": 0.0}
+        e["name"] = (kit["name"] + " " + (role if not fill else "FILL%d" % (len(kit["fills"]) + 1)))[:11]
+        m = re.search(r"_bpm(\d+)", ln[1])
         if m:
-            e["bpm"], e["file_beats"] = float(m.group(1)), int(m.group(2))
+            e["bpm"] = float(m.group(1))
+        m = re.search(r"_beats(\d+)", ln[1])
+        if m and int(m.group(1)) == 4:
+            e["beats"] = 4                                 # a groove of one bar is kept once and played twice
         for kv in ln[2:]:
             k, v = kv.split("=")
-            e[k] = float(v) if k == "bpm" else int(v)
+            if k not in ("bpm", "from", "lead", "rate", "beats"):
+                raise SystemExit(f"{path}: {kv}: bpm=, from=, lead=, rate= or beats=")
+            e[k] = int(v) if k in ("rate", "beats") else float(v)
+        if e["beats"] not in (4, 8) or (fill and e["beats"] != 4):
+            raise SystemExit(f"{path}: {e['name']}: a groove is 8 beats (or 4, played twice), a fill 4")
         if not e["bpm"]:
             raise SystemExit(f"{ln[1]}: no tempo (bpm=N)")
-        out.append(e)
-    return out
+        if fill:
+            if len(kit["fills"]) == 2:
+                raise SystemExit(f"{kit['name']}: two fills at most")
+            kit["fills"].append(e)
+        else:
+            if role != ROLES[len(kit["sections"])]:
+                raise SystemExit(f"{kit['name']}: the grooves come in order, A to D ({role} is out of turn)")
+            kit["sections"].append(e)
+    for kit in kits:
+        if not kit["sections"]:
+            raise SystemExit(f"{kit['name']}: a kit has an A at least")
+    return kits
 
 
-def prepare(e, dirs):
-    x = read_wav(find(e["file"], dirs))
-    beat = SRC_RATE * 60.0 / e["bpm"]
+def cut(e, dirs, rate_out):
+    """the entry's bars from its file, at rate_out: float samples, exactly beats long"""
+    x, rate = read_wav(find(e["file"], dirs))
+    beat = rate * 60.0 / e["bpm"]
     a = int(round(e["from"] * beat))
-    n44 = int(round(e["beats"] * beat))
-    if "file_beats" not in e:
-        e["file_beats"] = int(round(len(x) / beat))
-    loop = x[: int(round(e["file_beats"] * beat))]
-    if a + n44 > len(loop):                                # a short loop: round again
-        loop = np.tile(loop, int(math.ceil((a + n44) / len(loop))))
-    x = loop[a: a + n44].copy()
-    fade = int(0.003 * SRC_RATE)                           # the cut's end leans into its start
-    if a + n44 != len(loop) or e["from"]:
-        x[-fade:] *= np.linspace(1.0, 0.0, fade)
-    d = {22050: 2, 14700: 3}[e["rate"]]
-    y = decimate_loop(x, d)
-    rate = SRC_RATE // d
+    n = int(round(e["beats"] * beat))
+    whole = int(round(round(len(x) / beat) * beat))        # the file is a loop of whole beats
+    loop = x[:whole] if 0 < whole <= len(x) else x
+    if a + n > len(loop):                                  # a short loop: round again
+        loop = np.tile(loop, int(math.ceil((a + n) / len(loop))))
+    y = loop[a: a + n].copy()
+    fade = int(0.003 * rate)                               # the cut's end leans into its start
+    if a + n != len(loop) or e["from"]:
+        y[-fade:] *= np.linspace(1.0, 0.0, fade)
+    if rate % rate_out:
+        raise SystemExit(f"{e['file']}: {rate} Hz cannot become {rate_out} Hz here")
+    d = rate // rate_out
+    return decimate_loop(y, d) if d > 1 else y
+
+
+def prepare(e, dirs, groove=None):
+    """groove: the kit's A as cut (float, at this entry's rate), for a fill's lead"""
+    rate = e["rate"]
+    y = cut(e, dirs, rate)
+    if e["lead"] > 0.0:                                    # a fill that starts late: the groove plays until it does
+        if groove is None:
+            raise SystemExit(f"{e['name']}: lead= needs the kit's A at the same rate")
+        beat = len(y) / e["beats"]
+        k = int(round(e["lead"] * beat))
+        bar2 = groove[len(groove) // 2:]
+        xf = int(0.004 * rate)
+        g = np.interp(np.arange(len(y)) * (len(bar2) / len(y)), np.arange(len(bar2)), bar2)
+        w = np.clip((np.arange(len(y)) - (k - xf)) / xf, 0.0, 1.0)
+        y = g * (1.0 - w) + y * w
+    raw = y
     y, gain_db, held_db = loudness(y, rate)
     pcm = np.clip(np.round(y * 32767.0), -32768, 32767).astype(np.int16)
     data, marks, dec = adpcm_encode(pcm)
     df = dec.astype(np.float64) / 32768.0
-    hits = slice_hits(df, rate)
+    nsl = 2 * e["beats"]
+    hits = slice_hits(df, rate, nsl)
     cls, acc = classify(df, rate, hits)
+    if nsl < NSL:                                          # one bar: the second bar's slices are the first's again
+        hits = hits + [h + len(pcm) for h in hits]
+        cls, acc = cls + cls, acc + acc
     cols = np.array_split(np.abs(df), ENV_N)
     env = [int(min(255, round(255 * math.sqrt(float(c.max()))))) for c in cols]
     err = df - pcm.astype(np.float64) / 32768.0
     snr = 10 * math.log10(float(np.mean(df ** 2)) / max(1e-12, float(np.mean(err ** 2))))
     return {"e": e, "rate": rate, "len": len(pcm), "data": data, "marks": marks, "hits": hits, "cls": cls,
-            "acc": acc, "env": env, "gain_db": gain_db, "held_db": held_db, "snr_db": snr, "pcm": dec}
+            "acc": acc, "env": env, "gain_db": gain_db, "held_db": held_db, "snr_db": snr, "pcm": dec, "raw": raw}
 
 
 def analyse(e, dirs):
-    x = read_wav(find(e["file"], dirs))
+    x, rate = read_wav(find(e["file"], dirs))
     sp = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
-    f = np.fft.rfftfreq(len(x), 1.0 / SRC_RATE)
+    f = np.fft.rfftfreq(len(x), 1.0 / rate)
     c = np.cumsum(sp) / sp.sum()
     r95 = f[np.searchsorted(c, 0.95)]
     r99 = f[np.searchsorted(c, 0.99)]
     above7 = 10 * math.log10(sp[f > 7000].sum() / sp.sum() + 1e-12)
-    y = decimate_loop(x, 2)
+    y = decimate_loop(x, 2) if rate == SRC_RATE else x
     pos, st = onsets(y, 22050)
-    beats = len(x) / (SRC_RATE * 60.0 / e["bpm"])
-    print(f"{e['file']:44s} {e['bpm']:5.0f} bpm {beats:5.1f} beats  95% < {r95:6.0f} Hz  99% < {r99:6.0f} Hz  "
+    beats = len(x) / (rate * 60.0 / e["bpm"])
+    print(f"{e['name']:11s} {e['file']:44s} {e['bpm']:5.0f} bpm {beats:5.1f} beats  95% < {r95:6.0f} Hz  99% < {r99:6.0f} Hz  "
           f">7k {above7:6.1f} dB  hits/beat {len(pos) / beats:4.1f}  crest {20 * math.log10(np.abs(x).max() / np.sqrt(np.mean(x ** 2))):4.1f} dB")
 
 
@@ -345,19 +418,41 @@ def main():
         del args[i: i + 2]
     do_analyse = "--analyse" in args
     args = [a for a in args if a != "--analyse"]
-    entries = parse_list(args[0])
+    kits = parse_list(args[0])
     dirs = args[1:]
     if do_analyse:
-        for e in entries:
-            analyse(e, dirs)
+        for kit in kits:
+            for e in kit["sections"] + kit["fills"]:
+                analyse(e, dirs)
         return
-    brs = [prepare(e, dirs) for e in entries]
-    nb = len(brs)
-    hdr_n, brk_n = 16, 256
-    off = hdr_n + nb * brk_n
+    brs, ktab, ksum = [], bytearray(), []
+    for kit in kits:
+        secs, fills = [], []
+        groove = None
+        for e in kit["sections"]:
+            b = prepare(e, dirs)
+            if groove is None:
+                groove = b["raw"]
+            secs.append(len(brs))
+            brs.append(b)
+        for e in kit["fills"]:
+            if e["rate"] != kit["sections"][0]["rate"]:
+                groove = None
+            fills.append(len(brs))
+            brs.append(prepare(e, dirs, groove))
+        ktab += struct.pack("<12sBB4B2BHH", kit["name"].encode(), len(secs), len(fills), *(secs + [0] * 4)[:4],
+                            *(fills + [0] * 2)[:2], int(round(kit["sections"][0]["bpm"] * 10)), 0)
+        ksum.append({"name": kit["name"], "sections": [brs[i]["e"]["role"] for i in secs], "fills": len(fills)})
+    nb, nk = len(brs), len(kits)
+    if nb > 255:
+        raise SystemExit("255 sections at most")
+    hdr_n, brk_n, kit_n = 16, 256, 24
+    assert len(ktab) == nk * kit_n
+    off = hdr_n + nb * brk_n + nk * kit_n
     blob = bytearray()
     table = bytearray()
     summary = []
+    kit_bytes = {}
     for b in brs:
         ck_off = off + len(blob)
         for pred, index in b["marks"]:
@@ -368,33 +463,41 @@ def main():
             blob.append(0)
         e = b["e"]
         rec = struct.pack("<12sIIIHHHBB", e["name"].encode()[:11], ad_off, b["len"], ck_off, b["rate"],
-                          int(round(e["bpm"] * 10)), len(b["marks"]), e["beats"], 0)
+                          int(round(e["bpm"] * 10)), len(b["marks"]), e["beats"], 1 if e["role"] == "FILL" else 0)
         rec += struct.pack("<16I", *b["hits"]) + bytes(b["cls"]) + bytes(b["acc"]) + bytes(b["env"]) + bytes(8)
         assert len(rec) == brk_n, len(rec)
         table += rec
-        summary.append({"name": e["name"], "file": e["file"], "bpm": e["bpm"], "rate": b["rate"], "samples": b["len"],
-                        "seconds": round(b["len"] / b["rate"], 3), "bytes": len(b["data"]) + 4 * len(b["marks"]),
+        nbytes = len(b["data"]) + 4 * len(b["marks"])
+        kit_bytes[e["kit"]] = kit_bytes.get(e["kit"], 0) + nbytes + brk_n
+        summary.append({"name": e["name"], "kit": e["kit"], "role": e["role"], "file": e["file"], "bpm": e["bpm"],
+                        "from": e["from"], "beats": e["beats"], "rate": b["rate"], "samples": b["len"],
+                        "seconds": round(b["len"] / b["rate"], 3), "bytes": nbytes,
                         "gain_db": round(b["gain_db"], 1), "peaks_held_db": round(b["held_db"], 1),
                         "adpcm_snr_db": round(b["snr_db"], 1), "hits": b["hits"], "kinds": b["cls"],
                         "weights": b["acc"]})
-        kinds = "".join(".KSH"[c] for c in b["cls"])
+        kinds = "".join(".KSH"[c] for c in b["cls"][: 2 * e["beats"]])
         print(f"{e['name']:11s} {e['bpm']:5.1f} bpm {b['rate']:5d} Hz {b['len']:6d} samples "
-              f"{(len(b['data']) + 4 * len(b['marks'])) / 1024:6.1f} KB  gain {b['gain_db']:+5.1f} dB "
+              f"{nbytes / 1024:6.1f} KB  gain {b['gain_db']:+5.1f} dB "
               f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  {kinds}")
     size = off + len(blob)
-    hdr = struct.pack("<4sHHII", b"PVB1", nb, 10, size, 0)
+    hdr = struct.pack("<4sHHIHH", b"PVB2", nb, 10, size, nk, 0)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "bank.bin"), "wb") as f:
-        f.write(hdr + table + blob)
+        f.write(hdr + table + ktab + blob)
+    for k in ksum:
+        k["bytes"] = kit_bytes[k["name"]]
     with open(os.path.join(out, "bank.json"), "w") as f:
-        json.dump({"breaks": summary, "bytes": size}, f, indent=1)
+        json.dump({"kits": ksum, "breaks": summary, "bytes": size}, f, indent=1)
         f.write("\n")
-    print(f"bank: {nb} breaks, {size} bytes ({size / 1024:.1f} KB), {sum(s['seconds'] for s in summary):.1f} s")
-    if "PV_BANK_WAVS" in os.environ:                       # the breaks as the firmware decodes them, to listen to
+    for k in ksum:
+        print(f"{k['name']:9s} {' '.join(k['sections'])}{' + FILL' * k['fills']:14s} {k['bytes'] / 1024:6.1f} KB")
+    print(f"bank: {nk} kits, {nb} sections, {size} bytes ({size / 1024:.1f} KB), "
+          f"{sum(s['seconds'] for s in summary):.1f} s")
+    if "PV_BANK_WAVS" in os.environ:                       # the sections as the firmware decodes them, to listen to
         d = os.environ["PV_BANK_WAVS"]
         os.makedirs(d, exist_ok=True)
         for b in brs:
-            with wave.open(os.path.join(d, b["e"]["name"].lower() + ".wav"), "wb") as w:
+            with wave.open(os.path.join(d, b["e"]["name"].lower().replace(" ", "_") + ".wav"), "wb") as w:
                 w.setnchannels(1)
                 w.setsampwidth(2)
                 w.setframerate(b["rate"])

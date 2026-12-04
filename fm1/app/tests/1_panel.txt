@@ -1,5 +1,5 @@
 # PIKOVIBE FM-1 in fm1-base's host simulator (fm1/build.sh host): the start, the five pages and their knobs, the
-# named knobs, pitch, tap tempo, the scenes, saving, a restart, RESET, a screen reader.
+# named knobs, the kit's sections, tap tempo, the scenes, saving, a restart, RESET, a screen reader.
 wait 700
 expect cuts 0
 expect run 0
@@ -9,7 +9,8 @@ expect dirty 0
 expect touch 1
 expect two 1
 expect v.TEMPO 165
-expect v.BREAK 0
+expect v.KIT 0
+expect v.SECT 0
 expect v.GHOST 25
 expect tape 0
 expect keep 0
@@ -83,30 +84,65 @@ expect v.CUTS 55
 expect v.SWING 10
 expect v.START 5
 shot edited.png
-# the named knobs: the tempo, the break (it stops at the last one)
+# the named knobs: the tempo, the kit (it stops at the last one; the fourth kit's groove A is the bank's section 14)
 tap HOME
 turn SELECT 5
 expect v.TEMPO 170
 turn ALGO 3
-expect v.BREAK 3
+expect v.KIT 3
 wait 400
-expect brk 3
+expect kit 3
+expect sect 0
+expect brk 13
 turn ALGO 20 90
-expect v.BREAK 9
+expect v.KIT 5
 turn ALGO -20 90
-expect v.BREAK 0
-# the pitch: OCT- and OCT+, both together for 0
+expect v.KIT 0
+# the kit's sections: OCT+ the next groove and round to A, OCT- the one before, both together A. The AMEN has three
 tap OCT+
-expect v.PITCH 1
+expect v.SECT 1
+wait 400
+expect sect 1
+expect brk 1
+leds
+tap OCT+
+expect v.SECT 2
+shot section.png
+tap OCT+
+expect v.SECT 0
 tap OCT-
+expect v.SECT 2
 tap OCT-
-expect v.PITCH -1
+expect v.SECT 1
 press OCT-
-expect v.PITCH -2
+expect v.SECT 0
 tap OCT+
-expect v.PITCH 0
+expect v.SECT 0
 release OCT-
-expect v.PITCH 0
+expect v.SECT 0
+tap OCT-
+expect v.SECT 2
+press OCT+
+press OCT-
+expect v.SECT 0
+release OCT+
+release OCT-
+expect v.SECT 0
+# a kit with fewer grooves takes its last: the AMEN's C, then NEON, which has A and B
+tap OCT-
+expect v.SECT 2
+turn ALGO 4
+expect v.KIT 4
+expect v.SECT 1
+wait 400
+expect kit 4
+expect sect 1
+expect brk 18
+turn ALGO -4
+expect v.KIT 0
+expect v.SECT 1
+tap OCT-
+expect v.SECT 0
 # tap tempo: two taps half a second apart, then a third 0.4 s after
 tap SEL
 wait 420
@@ -118,8 +154,9 @@ expect v.TEMPO 133
 # the scenes: stopped, one loads at once; what was not saved is gone
 turn PRESET 1
 expect scene 2
-expect v.BREAK 1
-expect v.TEMPO 172
+expect v.KIT 1
+expect v.SECT 0
+expect v.TEMPO 175
 expect dirty 0
 shot scene2.png
 turn PRESET -1
@@ -175,5 +212,5 @@ wait 500
 said CUTS 62
 where
 wait 40
-said PIKOVIBE. SCENE 1. BREAK AMEN. GHOST PAGE. STOPPED
+said PIKOVIBE. SCENE 1. KIT AMEN. SECTION A. GHOST PAGE. STOPPED
 expect cuts 0

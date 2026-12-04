@@ -143,10 +143,22 @@ volatile pv_ui_t pv_ui;
 
 static const uint8_t *BK;
 static const pv_brk_t *BR;
-static int NB;
+static const pv_kit_t *KT;
+static int NB, NK;
 
 int pv_nbreaks(void) { return NB; }
 const pv_brk_t *pv_break(int i) { return &BR[i < 0 ? 0 : i >= NB ? NB - 1 : i]; }
+int pv_nkits(void) { return NK; }
+const pv_kit_t *pv_kit(int i) { return &KT[i < 0 ? 0 : i >= NK ? NK - 1 : i]; }
+/* the top of a setting whose range is the bank's: the kits, and the grooves of the kit in v */
+static inline int bank_hi(int id, const volatile int16_t *v, int hi)
+{
+    if (id == P_KIT)
+        return NK - 1;
+    if (id == P_SECT)
+        return pv_kit(v[P_KIT])->nsec - 1;
+    return hi;
+}
 static inline int fx_of(int v) { return v < 0 ? 0 : v >= FX_COUNT ? FX_COUNT - 1 : v; }
 static inline int in_range(const pv_pinfo_t *p, int v) { return v < p->lo ? p->lo : v > p->hi ? p->hi : v; }
 const pv_pinfo_t *pv_info(int id)
@@ -163,7 +175,7 @@ const pv_pinfo_t *pv_info(int id)
 int pv_clamp(int id, int v)
 {
     const pv_pinfo_t *p = pv_info(id);
-    int hi = id == P_BREAK ? NB - 1 : p->hi;
+    int hi = bank_hi(id, pv_val, p->hi);
     return v < p->lo ? p->lo : v > hi ? hi : v;
 }
 void pv_key_set(int16_t *v, int key, int fx)
@@ -185,8 +197,8 @@ void pv_defaults(int16_t *v)
 void pv_fix(int16_t *v)
 {
     int i, k;
-    for (i = 0; i < P_NGLOBAL; i++) {
-        int hi = i == P_BREAK ? NB - 1 : pv_pinfo[i].hi;
+    for (i = 0; i < P_NGLOBAL; i++) {                      /* P_KIT comes before P_SECT: the kit says how many grooves */
+        int hi = bank_hi(i, v, pv_pinfo[i].hi);
         v[i] = (int16_t)(v[i] < pv_pinfo[i].lo ? pv_pinfo[i].lo : v[i] > hi ? hi : v[i]);
     }
     for (k = 0; k < PV_NKEYS; k++) {
@@ -352,11 +364,12 @@ static int32_t beat_off;                 /* samples of this beat that went befor
 static float step_acc;                   /* the part of a sample the steps owe */
 static int32_t base_step;                /* the break's step, 0..LENGTH-1 */
 static uint32_t gstep;                   /* steps since PLAY (the phrase) */
-static int cur_brk;                      /* the break in force: BREAK takes effect at a step */
+static int cur_brk;                      /* the section that plays: KIT, SECTION and the fill take effect at a step */
+static int cur_kit, cur_sect;
 static float tempo;
 
 /* settings as the engine uses them (apply) */
-static float pitchm, snap, gate_frac, swing, width, age;
+static float snap, gate_frac, swing, width, age;
 static int time_grain, loop_start, loop_len;
 static float ghost_amt, w_cuts, w_rolls, w_warps, w_cols;
 static float drive_g, drive_mk, drive_fold;
@@ -378,7 +391,10 @@ static uint32_t key_seq[PV_NKEYS], key_n;    /* the order they were pressed in *
 /* the effects: on while any key that holds it is; the depth in force, and smoothed */
 static uint8_t fx_on[FX_COUNT];
 static float fx_x[FX_COUNT], fx_xs[FX_COUNT];
-static uint8_t fill_on, kept;
+static uint8_t kept;
+/* FILL: the button is down; a press no step has seen yet; the kit's fill plays (to the bar line); which of its fills;
+ * the kit has none, so the ghost goes all in instead */
+static uint8_t fill_on, fill_req, fill_run, fill_i, ghost_full;
 
 /* time: one signed speed a sample for every head */
 static float TM[PV_MAXBLOCK], GE[PV_MAXBLOCK];
@@ -432,7 +448,9 @@ static int8_t ui_slice = -1;
 static float cur_start;
 
 /* ================================================================ slices and heads =============================== */
-static inline float sl_unit(const pv_brk_t *b) { return (float)b->len * (1.0f / PV_NSL); }
+/* a slice is an eighth note: a sixteenth of a groove of two bars, an eighth of a fill or of a groove of one bar,
+ * whose slices 8 to 15 are its slices 0 to 7 again (the bank lists their hits one length further on) */
+static inline float sl_unit(const pv_brk_t *b) { return (float)b->len * (b->beats == 4 ? 0.125f : 0.0625f); }
 /* where a slice starts when it is played: on the even grid, or (SNAP) on its drum hit */
 static inline float sl_start(const pv_brk_t *b, int s)
 {
@@ -458,12 +476,12 @@ static float sl_pan(const pv_brk_t *b, int s, int who)
 }
 static void head_speeds(head_t *h)
 {
-    float tape = h->unit * inv_sps * pitchm * h->bend;
+    float tape = h->unit * inv_sps * h->bend;
     if (!h->grain) {
         h->rs = tape;
         h->as = tape;
     } else if (time_grain) {
-        h->rs = (float)h->b->rate * ISR * pitchm * h->bend;
+        h->rs = (float)h->b->rate * ISR * h->bend;
         h->as = h->unit * inv_sps * strm;
     } else {
         h->rs = tape;
@@ -508,7 +526,10 @@ static void trig(int bi, int slice, float start, float amp, float pan, float ben
 }
 static inline int base_slice(void)
 {
-    int s = loop_start + (base_step < 0 ? 0 : base_step);
+    int s;
+    if (fill_run)                                          /* a fill keeps to the bar, whatever START and LENGTH say */
+        return (int)(gstep & (PV_NSL - 1u));
+    s = loop_start + (base_step < 0 ? 0 : base_step);
     return s & (PV_NSL - 1);
 }
 /* A slice at this step. Played (a key, the ghost, a roll: who 1 to 3) it starts on its hit. The break itself (who 0)
@@ -763,6 +784,18 @@ static float phrase_w(uint32_t g)
         return second ? 0.75f : 0.6f;
     return 0.5f;
 }
+static int in_kit(int bi)
+{
+    const pv_kit_t *k = &KT[cur_kit];
+    int i;
+    for (i = 0; i < k->nsec; i++)
+        if (k->sec[i] == bi)
+            return 1;
+    for (i = 0; i < k->nfill; i++)
+        if (k->fill[i] == bi)
+            return 1;
+    return 0;
+}
 static void ghost_cut(float g)
 {
     const pv_brk_t *b = &BR[cur_brk];
@@ -789,15 +822,20 @@ static void ghost_cut(float g)
         t = (t + 1) & 15;
     g_cut_slice = (int8_t)t;
     g_cut_brk = -1;
-    if (g > 0.7f && NB > 1 && rn(100) < 15) {              /* a tunnel: the same slice of another break */
-        g_cut_brk = (int8_t)((cur_brk + 1 + rn(NB - 1)) % NB);
-        g_cut_slice = (int8_t)s;
+    if (g > 0.7f && rn(100) < 15) {                        /* a tunnel: the same place in another of the kit's sections */
+        const pv_kit_t *k = &KT[cur_kit];
+        int n = k->nsec + k->nfill, pick = rn(n > 0 ? n : 1);
+        int bi = pick < k->nsec ? k->sec[pick] : k->fill[pick - k->nsec];
+        if (bi != cur_brk) {
+            g_cut_brk = (int8_t)bi;
+            g_cut_slice = (int8_t)s;
+        }
     }
     g_cut_left = rn(4) == 0 ? 2 : 1;
 }
 static void ghost_step(void)
 {
-    float g = fill_on ? 1.0f : ghost_amt, w = phrase_w(gstep), rest_k;
+    float g = ghost_full ? 1.0f : ghost_amt, w = phrase_w(gstep), rest_k;
     int p, i, len, to_end = 16 - (int)(gstep & 15u);
     /* what is running moves on */
     for (p = 0; p < PV_NKEYS; p++)
@@ -814,7 +852,7 @@ static void ghost_step(void)
     for (i = 0; i < 4; i++)
         if (g_rest[i])
             g_rest[i]--;
-    if (kept && !fill_on) {                              /* the pattern plays, nothing is thrown */
+    if (kept && !ghost_full) {                           /* the pattern plays, nothing is thrown */
         const pstep_t *q = &pat[gstep & 15u];
         for (p = 0; p < PV_NKEYS; p++) {
             key_gh[p] = (uint8_t)((q->pads >> p) & 1u);
@@ -822,7 +860,7 @@ static void ghost_step(void)
             g_left[p] = 0;
         }
         g_cut_slice = q->slice;
-        g_cut_brk = q->brk;
+        g_cut_brk = (int8_t)(in_kit(q->brk) ? q->brk : -1);   /* a tunnel kept from another kit is this kit's own slice */
         g_cut_left = q->slice >= 0 ? 1 : 0;
         return;
     }
@@ -881,6 +919,34 @@ static void step_begin_len(void)
     if (step_len < 64)
         step_len = 64;
 }
+/* Which of the kit's sections this step plays. A fill starts at the step after FILL is pressed and runs to the bar
+ * line; with FILL still down there it goes on, with the kit's other fill if it has two. A new SECTION waits for the
+ * fill to end, so FILL and then OCT+ is a fill into the next groove. A kit with no fill has the ghost go all in. */
+static void section_step(void)
+{
+    const pv_kit_t *k;
+    int want;
+    cur_kit = ival(P_KIT);
+    k = &KT[cur_kit];
+    if (fill_run && (!run || !k->nfill || (gstep & 7u) == 0u)) {
+        if (run && k->nfill && fill_on)
+            fill_i++;
+        else
+            fill_run = 0;
+    }
+    if (!fill_run && run && k->nfill && (fill_on || fill_req)) {
+        fill_run = 1;
+        fill_i = 0;
+    }
+    fill_req = 0;
+    ghost_full = (uint8_t)(fill_on && !k->nfill);
+    want = ival(P_SECT);
+    if (!fill_run)
+        cur_sect = want;
+    if (cur_sect >= k->nsec)
+        cur_sect = k->nsec - 1;
+    cur_brk = fill_run ? k->fill[fill_i % k->nfill] : k->sec[cur_sect];
+}
 static void step_tick(void)
 {
     /* the step that ends goes into the record */
@@ -917,7 +983,7 @@ static void step_tick(void)
         scene_due = 0;
         pv_ui.scene_gen++;
     }
-    cur_brk = ival(P_BREAK);
+    section_step();
     if (run)
         ghost_step();
     if (carry_slice >= 0) {                                /* a key pressed just before the step belongs to it */
@@ -1079,7 +1145,6 @@ static void apply(int n)
     tempo = (float)ival(P_TEMPO);
     sps = SR * 30.0f / tempo;
     inv_sps = 1.0f / sps;
-    pitchm = f_exp2((float)ival(P_PITCH) * (1.0f / 12.0f));
     ghost_amt = pct(P_GHOST);
     w_cuts = pct(P_CUTS);
     w_rolls = pct(P_ROLLS);
@@ -1408,7 +1473,7 @@ static void do_reset(void)
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
     kept = 0;
-    fill_on = 0;
+    fill_on = fill_req = fill_run = fill_i = ghost_full = 0;
     ghost_clear();
     rng = rng_seed;
     nz = 0x9e3779b9u;
@@ -1575,6 +1640,8 @@ static void events(void)
             break;
         case EV_FILL:
             fill_on = (uint8_t)a;
+            if (a)
+                fill_req = 1;                              /* a tap between two steps still gets its fill */
             break;
         case EV_TAPE:
             tape_tap();
@@ -2651,10 +2718,11 @@ void pv_main(int n)
     /* what the screen shows */
     {
         head_t *h = &HD[cur];
-        const pv_brk_t *b = &BR[cur_brk];
         pv_ui.run = run;
         pv_ui.keep = kept;
-        pv_ui.fill = fill_on;
+        pv_ui.fill = (uint8_t)(fill_on || fill_req || fill_run);
+        pv_ui.kit = (uint8_t)cur_kit;
+        pv_ui.sect = (uint8_t)cur_sect;
         pv_ui.step = (uint8_t)(gstep & 15u);
         pv_ui.beat = (uint8_t)(run && ((gstep & 1u) == 0u));
         pv_ui.steps = run ? gstep : 0u;
@@ -2664,16 +2732,23 @@ void pv_main(int n)
         if (h->on && h->gt > 0.0f) {
             pv_ui.brk = (uint8_t)h->bi;
             pv_ui.slice = ui_slice;
-            pv_ui.head = (uint16_t)(pl_f(h->pos) * 65535.0f / (float)h->len);
+            {
+                float u = pl_f(h->pos) / (float)h->len;
+                if (h->b->beats == 4) {                    /* one bar, shown twice: the half the slice that sounds is in */
+                    int half = (h->slice >> 3) & 1, in = h->slice & 7;
+                    if ((in >= 6 && u < 0.25f) || (in <= 1 && u > 0.75f))
+                        half ^= 1;                         /* the head is over the bar line before the step says so */
+                    u = (u + (float)half) * 0.5f;
+                }
+                pv_ui.head = (uint16_t)(u * 65535.0f);
+            }
             pv_ui.head_fine = ((uint32_t)h->pos.i << 8) | (uint32_t)(h->pos.f * 256.0f);
         } else {
             pv_ui.brk = (uint8_t)cur_brk;
             pv_ui.slice = -1;
         }
-        if (run && step_len > 0) {
-            float p = ((float)base_slice() + (float)step_pos / (float)step_len) * sl_unit(b);
-            pv_ui.base = (uint16_t)(wrapf(p, (float)b->len) * 65535.0f / (float)b->len);
-        }
+        if (run && step_len > 0)                           /* of the two bars, whatever the section's length */
+            pv_ui.base = (uint16_t)(((float)base_slice() + (float)step_pos / (float)step_len) * (65535.0f / PV_NSL));
         pv_ui.decodes = n_decodes;
     }
 }
@@ -2968,7 +3043,9 @@ void pv_init(const uint8_t *bank, float sr)
     }
     BK = bank;
     NB = hd->nbreaks;
+    NK = hd->nkits;
     BR = (const pv_brk_t *)(const void *)(bank + sizeof(pv_bank_hdr_t));
+    KT = (const pv_kit_t *)(const void *)(BR + NB);
     {
         int16_t v[P_COUNT];
         pv_defaults(v);
@@ -2996,7 +3073,8 @@ void pv_init(const uint8_t *bank, float sr)
     nheld = cyc = 0;
     carry_slice = -1;
     ev_w[0] = ev_r[0] = ev_w[1] = ev_r[1] = 0;
-    cur_brk = 0;
+    cur_kit = cur_sect = 0;
+    cur_brk = KT[0].sec[0];
     scene_ptr = 0;
     memset(key_held, 0, sizeof key_held);
     do_reset();

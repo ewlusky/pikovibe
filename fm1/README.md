@@ -2,8 +2,12 @@
 
 A break machine that you play together with a ghost. It runs inside the FM-1, on its own chip, with no computer.
 
-A drum break is cut into sixteen slices across the white keys. The black keys are eleven effect keys. Each holds one
-of a library of thirty-two punch-in effects, for as long as you hold it, and eight of them listen to how hard you lean
+It holds six drum kits. A kit is one set of drums at one tempo with two to four grooves, A to D (a verse, a chorus,
+a bridge), and most have a recorded fill. OCT+ and OCT- step through the kit's grooves and ARP plays its fill; each
+lands on the next eighth note at the same place in the bar, so the beat never breaks.
+
+The groove that plays is cut into sixteen slices across the white keys. The black keys are eleven effect keys. Each
+holds one of a library of thirty-two punch-in effects, for as long as you hold it, and eight of them listen to how hard you lean
 on the key. Hold a key and the knobs are that key's own: K1 to K3 shape its effect, K4 locks it on with a twist to
 the right and lets it go with a twist to the left, and SELECT gives the key another effect. One knob brings in the
 ghost: a second, invisible player who presses those same slices and effect keys for you, in time, in the tape-glitch
@@ -11,10 +15,12 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.0. Version 2.0 had eleven fixed effects; 3.0 has a library of thirty-two (after the Pocket
-Operators' punch-in effects and the effects DJ mixers and DJ software share), any of them on any key, each key with
-settings and a lock of its own. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating
-point and in stereo, with recorded breaks.
+This is version 3.1. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
+of its own. 3.1 turns its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
+fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
+lock on is the transpose. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
+in stereo, with recorded drums.
 
 ## Install
 
@@ -23,11 +29,16 @@ MIDIWeb app on an iPhone), plug the FM-1 in by USB and press Install under PIKOV
 its update mode and writes the package; the FM-1 comes back as PIKOVIBE. Any other FM-1 firmware goes back on the same
 way.
 
+The kits take most of the FM-1's flash (the megabyte holds 729 KB of drums), so PIKOVIBE's code reaches further up
+than most firmwares'. Installing it writes over what another firmware saved in that part of the flash on the same
+FM-1, a song FMLOOP kept, for one. The panel calibration is kept. Scenes saved with 3.0 are replaced by 3.1's
+factory scenes, because a scene now names a kit and a section.
+
 ## In a minute
 
-1. **PLAY.** The break runs. At first the ghost only touches it now and then.
+1. **PLAY.** The kit's groove A runs. At first the ghost only touches it now and then.
 2. **A white key** plays its slice at once, louder the harder you hit it. Hold it and it repeats; hold several and
-   they take turns. Let go and the break is where it would have been: you never lose the beat.
+   they take turns. Let go and the groove is where it would have been: you never lose the beat.
 3. **A black key** is an effect for as long as it is down. The first eight read pressure: lean on ROLL and it rolls
    faster, on BEND and the tape sinks deeper.
 4. **Hold a black key and turn K1, K2 or K3**: the screen names the effect and the knobs are its settings. The key
@@ -39,29 +50,36 @@ way.
    kinds (CUT, TAPE, FILTER, DIRT, MOTION, LEVEL, SPACE). One effect can sit on two keys with different settings: a
    ROLL in sixteenths beside a ROLL in triplets.
 7. **K1 on the first page is GHOST.** Turn it up and the ghost plays more: cuts, and whatever is on the black keys.
-   At 0 the break is plain.
-8. **Hold ARP** and the ghost goes all in until you let go: a fill.
-9. **SEQ is KEEP**: the last two bars of cuts and keys, the ghost's and yours, go round and round. Play over them
-   and your presses join in. SEQ again sets it free.
-10. **REC** grabs the bars you just heard as a tape loop that keeps running in time. REC again adds a layer. Hold REC
-    and the loop is wiped. Turn ALGORITHM and play another break over your own loop.
-11. **Hold HOME** and everything is back as the scene was saved: each key's effect, settings and lock, KEEP let go,
+   At 0 the groove is plain.
+8. **OCT+ is the kit's next groove**: B, then C and D where the kit has them, then round to A. **OCT-** is the one
+   before, and both together are A. The change comes on the next eighth note at the same place in the bar, so it
+   works in the middle of a bar too. The two buttons' lights say which groove plays: neither for A, OCT+ for B, OCT-
+   for C, both for D.
+9. **ARP is FILL.** Tap it and the kit's fill plays from the next eighth note to the bar line, then the groove is
+   back. Hold it and the fill plays on, bar after bar. Tap ARP and then OCT+, and the fill leads into the next
+   groove. A kit with no fill (NEON) has the ghost go all in for as long as ARP is held.
+10. **SEQ is KEEP**: the last two bars of cuts and keys, the ghost's and yours, go round and round. Play over them
+    and your presses join in. SEQ again sets it free.
+11. **REC** grabs the bars you just heard as a tape loop that keeps running in time. REC again adds a layer. Hold REC
+    and the loop is wiped. Turn ALGORITHM and play another kit over your own loop.
+12. **Hold HOME** and everything is back as the scene was saved: each key's effect, settings and lock, KEEP let go,
     the ghost and every echo cleared, the bar starting again. **Hold SAVE** and the scene is what you have now.
 
-SELECT by itself is the tempo (or tap SEL), ALGORITHM picks the break, PRESETS picks one of sixteen scenes, each with
+SELECT by itself is the tempo (or tap SEL), ALGORITHM picks the kit, PRESETS picks one of sixteen scenes, each with
 its own set of effects on the keys.
 
 ## The screen
 
-From the top: the name, or what you just did, with the tempo and a square that blinks on the beat. Then the break's
+From the top: the name, or what you just did, with the tempo and a square that blinks on the beat. Then the groove's
 outline in its sixteen slices. **The white line is where the sound is read from at this instant**, and the thin grey
-one is where the break is underneath; when they part, something is bending time. The slice that sounds is lit: white
+one is where the groove is underneath; when they part, something is bending time. The slice that sounds is lit: white
 when your key plays it, pink when the ghost cut to it. Under it, the sixteen steps of the two bars: which one is now,
 and what happened at each (pink the ghost, white you, green while KEEP is on). Then the eleven black keys, each with
 three letters for the effect it holds: white under your finger, pink under the ghost's, amber when locked, with a bar
 for the pressure. Then the pages and the four knobs of the page shown. While a black key is held that line names the
 key's effect and says what it does, and the four knobs under it are the key's: its three settings, and LOCK. Then the
-tape loop, and at the foot the break, the pitch, the scene and a hint for the way back.
+tape loop, and at the foot the kit, the letters of its grooves with the one that plays lit (FILL in pink while a fill
+plays), the scene and a hint for the way back.
 
 The last line also carries three figures of the machine itself. **KEY** is how long a key press waits for sound, in
 milliseconds: the wait for the next block of audio plus the block (2.9 ms). The keys are read a thousand times a
@@ -85,7 +103,7 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | REC | Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop |
 | SEL | Tap tempo |
 | SEQ | KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free |
-| ARP | FILL: the ghost goes all in for as long as it is held |
+| ARP | FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead |
 | FX | Every locked effect lets go |
 | HOME | PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again |
 | LFO | GHOST page |
@@ -93,21 +111,21 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | EDIT | SLICE page |
 | GLO | TAPE page |
 | SAVE | Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written) |
-| OCT- | PITCH down a semitone. With OCT+: back to 0 |
-| OCT+ | PITCH up a semitone. With OCT-: back to 0 |
+| OCT- | SECTION: the kit's groove before this one, round to the last. With OCT+: back to A |
+| OCT+ | SECTION: the kit's next groove, round to A. With OCT-: back to A |
 
 ### Knobs and keys
 
 | Control | What it does |
 |---|---|
 | SELECT | TEMPO. With a black key held: the effect on that key, through the whole library |
-| ALGORITHM | BREAK: a change lands on the next eighth note |
+| ALGORITHM | KIT: a change lands on the next eighth note |
 | PRESETS | SCENE 1 to 16: loads on the next bar, at once when stopped |
 | K1 | the first setting of the page shown, or of the key held |
 | K2 | the second |
 | K3 | the third |
 | K4 | the fourth setting of the page shown. With a black key held: right locks its effect on, left lets it go |
-| White keys (16) | Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the break carries on where it would have been |
+| White keys (16) | Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the groove carries on where it would have been |
 | Black keys (11) | The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it, SELECT gives the key another effect |
 | MASTER | Volume |
 
@@ -145,7 +163,7 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | Knob | Setting | Range | Starts at | What it does |
 |---|---|---|---|---|
 | K1 | START | 1 to 16 | 1 | which slice is step 1 |
-| K2 | LENGTH | 1 to 16 | 16 | how many steps the break loops over |
+| K2 | LENGTH | 1 to 16 | 16 | how many steps the groove loops over |
 | K3 | SNAP | 0 to 100 | 100 | slices start on the even grid (0) or on the drum hits (100) |
 | K4 | TIME | TAPE, GRAIN | TAPE | TAPE: pitch follows tempo. GRAIN: pitch stays |
 
@@ -163,8 +181,8 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | Setting | Control | Range | Starts at | What it does |
 |---|---|---|---|---|
 | TEMPO | SELECT | 60 to 300 | 165 | beats a minute |
-| BREAK | ALGORITHM | the breaks | the first | which break plays; a change lands on the next eighth note, with no gap |
-| PITCH | OCT- and OCT+ | -12 to +12 | 0 | the break's pitch in semitones |
+| KIT | ALGORITHM | the kits | the first | which kit plays: one set of drums, its grooves and its fill; a change lands on the next eighth note, with no gap |
+| SECTION | OCT- and OCT+ | A, B, C, D | A | which of the kit's grooves plays (a kit has two to four); a change lands on the next eighth note, in place |
 
 ### The effects (SELECT's order)
 
@@ -177,8 +195,8 @@ Any of them can sit on any black key. K1 to K3 are the effect's own settings whi
 | BUILD | CUT | A riser: repeats double, the lows drain. Quarters, eighths, sixteenths, thirty-seconds over OVER while a high-pass climbs. Let go on the one. The ghost leaves this one to you. | (no change) | K1 **OVER** (1 BAR, 2 BARS, 4 BARS, 8 BARS, starts at 2 BARS): how long the build takes to reach the top<br>K2 **LIFT** (0 to 100, starts at 70): how far the lows drain away on the way up<br>K3 **RISE** (0 to 100, starts at 30): how far the pitch climbs | never |
 | TRIPLET | CUT | The beat in triplets. Three of every four sixteenths, evenly spaced across the beat (the Pocket Operator's 6/8). | (no change) | K1 **PICK** (1 2 3, 1 2 4, 1 3 4, 2 3 4, starts at 1 2 3): which three of a beat's four sixteenths play | ROLLS |
 | SHUFFLE | CUT | The steps trade places. A pattern, not noise: DICE and the step decide, so the same number is always the same shuffle. | more of them | K1 **AMOUNT** (0 to 100, starts at 60): how many steps trade places<br>K2 **REACH** (BEAT, BAR, ANY, starts at BAR): how far away a step's stand-in comes from<br>K3 **DICE** (1 to 16, starts at 1): which shuffle: a number is always the same one | ROLLS |
-| HALF | CUT | Half time, an octave down. The break at half speed; at the start of every window it catches up with the bar. | (no change) | K1 **WINDOW** (1/4, 1/2, 1 BAR, starts at 1/2): the first half of every window is what plays | ROLLS |
-| BEND | TAPE | The pitch falls or climbs, in time. The tape's speed, so the break still lands on the beat. At GLIDE 0 with its lock on it is a transpose. | further | K1 **DEPTH** (-24 to +24, starts at -12): how many semitones the tape falls (left) or climbs (right) at full pressure<br>K2 **GLIDE** (0 to 100, starts at 30): how slowly it gets there | WARPS |
+| HALF | CUT | Half time, an octave down. The groove at half speed; at the start of every window it catches up with the bar. | (no change) | K1 **WINDOW** (1/4, 1/2, 1 BAR, starts at 1/2): the first half of every window is what plays | ROLLS |
+| BEND | TAPE | The pitch falls or climbs, in time. The tape's speed, so the groove still lands on the beat. At GLIDE 0 with its lock on it is a transpose. | further | K1 **DEPTH** (-24 to +24, starts at -12): how many semitones the tape falls (left) or climbs (right) at full pressure<br>K2 **GLIDE** (0 to 100, starts at 30): how slowly it gets there | WARPS |
 | STOP | TAPE | Tape brake; lets go with a spin-up. | a harder brake | K1 **BRAKE** (0 to 100, starts at 40): how long the tape takes to stop; pressure brakes harder<br>K2 **SPIN-UP** (0 to 100, starts at 20): how long it takes to come back | WARPS |
 | SCRATCH | TAPE | The record is pushed and pulled. | faster | K1 **RATE** (1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32, starts at 1/8): one push and pull lasts this long; pressure makes it faster<br>K2 **REACH** (0 to 100, starts at 50): how far the record moves<br>K3 **EDGE** (0 to 100, starts at 0): smooth, or chopped as with a crossfader | WARPS |
 | STRETCH | TAPE | Grainy slow motion, down to a freeze. | slower | K1 **AMOUNT** (0 to 100, starts at 50): how slow; full pressure freezes<br>K2 **GRAIN** (0 to 100, starts at 40): the grains' size<br>K3 **SPRAY** (0 to 100, starts at 10): how far the grains scatter | WARPS |
@@ -213,14 +231,14 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 AMEN | ROLL | BEND | STOP | SCRATCH | STRETCH | SWEEP | CRUSH | COMB | ECHO | VERB | REVERSE |
 | 2 JUNGLE | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | COMB | ECHO | VERB | REVERSE |
-| 3 ROLLER | ROLL | HALF | BEND | STOP | SHUFFLE | SWEEP | FUZZ | PUMP | ECHO | VERB | KILL |
-| 4 DIGISCAT | ROLL | ROLL | BOUNCE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
-| 5 IDM | ROLL | SHUFFLE | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
-| 6 TWOSTEP | ROLL | TRIPLET | BEND | STOP | WAH | SWEEP | UNISON | PUMP | ECHO | VERB | HALF |
-| 7 JAZZ | ROLL | HALF | BEND | STOP | WOW | WAH | PHASE | PAN | ECHO | VERB | REVERSE |
-| 8 FUNK | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
-| 9 DRAMA | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
-| 10 VINYL | ROLL | HALF | BEND | STOP | SCRATCH | RADIO | WOW | NOISE | ECHO | VERB | REVERSE |
+| 3 PUNK | ROLL | HALF | BEND | STOP | SHUFFLE | SWEEP | FUZZ | PUMP | ECHO | VERB | KILL |
+| 4 FUNK | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
+| 5 NEON | ROLL | HALF | BEND | STOP | SCRATCH | RADIO | WOW | NOISE | ECHO | VERB | REVERSE |
+| 6 DRAMA | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
+| 7 RUSH | ROLL | ROLL | BOUNCE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
+| 8 WARP | ROLL | SHUFFLE | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
+| 9 SWUNG | ROLL | TRIPLET | BEND | STOP | WAH | SWEEP | UNISON | PUMP | ECHO | VERB | HALF |
+| 10 WIDE | ROLL | HALF | BEND | STOP | WOW | WAH | PHASE | PAN | ECHO | VERB | REVERSE |
 | 11 DUB | ROLL | HALF | BEND | STOP | SWEEP | PHASE | FLANGE | COMB | ECHO | VERB | KILL |
 | 12 MASH | ROLL | BOUNCE | SHUFFLE | SCRATCH | STRETCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
 | 13 TAPE | ROLL | HALF | BEND | STOP | SCRATCH | STRETCH | WOW | FLANGE | ECHO | VERB | REVERSE |
@@ -249,38 +267,48 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 
 ## Scenes
 
-A scene is every setting at once: the break, the tempo, the ghost, the effect on each key with its settings and its
-lock. PRESETS steps through sixteen; while the break plays, the new one lands on the next bar. Hold SAVE to keep the
+A scene is every setting at once: the kit and its groove, the tempo, the ghost, the effect on each key with its
+settings and its lock. PRESETS steps through sixteen; while it plays, the new one lands on the next bar. Hold SAVE to keep the
 settings as they are in the scene shown (a `*` by its number means it has changes you have not saved). Hold HOME to
 throw the changes away.
 
 | | Scene | What it is |
 |---|---|---|
-| 1 | AMEN | the Amen at 165, a little ghost |
-| 2 | JUNGLE | 172, more cuts and rolls; BOUNCE and TRIPLET on the keys |
-| 3 | ROLLER | 174, driven, few tape tricks; HALF, SHUFFLE, FUZZ, PUMP and KILL |
-| 4 | DIGISCAT | 174, two ROLL keys (sixteenths, sixteenth triplets), BOUNCE, RING, CHOP and BUILD |
-| 5 | IDM | 155, the ghost bends time and colours it; SHUFFLE, FM, VOWEL, RING |
-| 6 | TWOSTEP | 135, swung; WAH, UNISON, PUMP, HALF |
-| 7 | JAZZ | 132, wide and worn; WOW, WAH, PHASE, PAN |
-| 8 | FUNK | 122, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL |
-| 9 | DRAMA | 92, a big room; OCTAVE, NOISE and BUILD |
-| 10 | VINYL | 88, dusty; RADIO, WOW, NOISE |
-| 11 | DUB | the Amen at 140 in echoes; PHASE, FLANGE, COMB, KILL |
-| 12 | MASH | 180, the ghost nearly all in; BOUNCE, SHUFFLE, RING, CHOP, BUILD |
-| 13 | TAPE | bends, brakes and scratches; WOW and FLANGE |
-| 14 | GLITCH | grains and crushed rolls; SHUFFLE, FM, RING, CHOP, KILL |
-| 15 | HALF | the Amen at 84, half speed and an octave down; FUZZ and OCTAVE |
-| 16 | BLANK | no ghost: yours to shape |
+| 1 | AMEN | the AMEN kit at 165, a little ghost |
+| 2 | JUNGLE | the JUNGLE kit at 175, more cuts and rolls; BOUNCE and TRIPLET on the keys |
+| 3 | PUNK | a fast live kit at 166, driven; HALF, SHUFFLE, FUZZ, PUMP and KILL |
+| 4 | FUNK | uptempo funk at 124, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL |
+| 5 | NEON | electro drums at 110, clean; RADIO, WOW, NOISE |
+| 6 | DRAMA | a roomy soul break at 92; OCTAVE, NOISE and BUILD |
+| 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), BOUNCE, RING, CHOP and BUILD |
+| 8 | WARP | JUNGLE's C at 160, the ghost bends time and colours it; SHUFFLE, FM, VOWEL, RING |
+| 9 | SWUNG | FUNK's B at 130, swung; WAH, UNISON, PUMP, HALF |
+| 10 | WIDE | DRAMA's B at 100, wide and worn; WOW, WAH, PHASE, PAN |
+| 11 | DUB | the AMEN at 140 in echoes; PHASE, FLANGE, COMB, KILL |
+| 12 | MASH | PUNK's blast beat (D) at 180, the ghost nearly all in; BOUNCE, SHUFFLE, RING, CHOP, BUILD |
+| 13 | TAPE | JUNGLE's B at 165: bends, brakes and scratches; WOW and FLANGE |
+| 14 | GLITCH | the AMEN's C at 160: grains and crushed rolls; SHUFFLE, FM, RING, CHOP, KILL |
+| 15 | HALF | the AMEN at 84, half speed and an octave down; FUZZ and OCTAVE |
+| 16 | BLANK | the AMEN with no ghost: yours to shape |
 
-## The breaks
+## The kits
 
-Ten recorded breaks, two bars each, cut on their drum hits and brought to the same loudness. Each slice is marked
-kick, snare or hat, so that when the ghost swaps one for another it still sounds like drumming. With TIME at TAPE a
-break's pitch follows the tempo, as a record's would; at GRAIN the pitch stays.
+Six kits. A kit is one set of drums at one tempo: its grooves (two bars each, or one bar played twice) and its fill
+(one bar). Every section is cut on its drum hits and brought to the same loudness, and each slice is marked kick,
+snare or hat, so that when the ghost swaps one for another it still sounds like drumming. When the ghost cuts to
+another section it stays inside the kit. With TIME at TAPE the pitch follows the tempo, as a record's would; at GRAIN
+the pitch stays.
 
-AMEN 165, JUNGLE 175, ROLLER 170, DIGISCAT 174, IDM 155, TWOSTEP 135, JAZZ 125, FUNK 122, DRAMA 92, VINYL 88 (the
-tempo each was played at). Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
+| Kit | Played at | Grooves | Fill | What it is |
+|---|---|---|---|---|
+| AMEN | 165 | A B C | yes | three cuts of the Amen |
+| JUNGLE | 175 | A B C | yes | Amen cuts at jungle speed: a jungle pattern and two funk ones |
+| PUNK | 166 | A B C D | yes | a fast live kit: beat, ride beat, double kick and a one-bar blast beat |
+| FUNK | 124 | A B C | yes | uptempo funk with a fat kick |
+| NEON | 110 | A B | no | electro drums, B just its kick and snare; FILL sends the ghost all in |
+| DRAMA | 92 | A B | yes | a roomy soul break |
+
+This first set of kits was picked by measurement. Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 
 ## MIDI
 
@@ -297,7 +325,7 @@ no other cable.
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
 | Stereo output | WIDTH, a ping-pong echo, a stereo comb and room, PAN, UNISON |
 | Audio in blocks of 128 frames, half the usual | A key reaches the sound one block sooner |
-| Flash that is read in place | The breaks stay packed in the flash and are unpacked a piece at a time, so any slice of any break is ready at once and changing the break leaves no gap |
+| Flash that is read in place | The kits stay packed in the flash (729 KB of the megabyte) and are unpacked a piece at a time, so any slice of any section is ready at once and changing the kit or the section leaves no gap |
 
 ## Building and testing it
 
@@ -312,11 +340,12 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
 - `tools/check_map.py` reads the control table and fails when a setting is listed twice, two settings share a knob,
   a button or a knob has no job or two, the firmware handles a button's action anywhere but in its one place, an
   effect or a setting of one is read by nothing, a name does not fit the screen, a factory scene asks for something
-  the library does not have, or the tables above are out of step. It then breaks each rule on purpose and checks
+  the library or the bank does not have, or the tables above are out of step. It then breaks each rule on purpose and checks
   that it notices.
 - `test/test_engine.py` plays scripts through the real engine and measures what comes out: that the sound is the
-  break at the place the playhead says (plain, played by hand, and with the ghost all in), that the break underneath
-  never loses its place, that RESET gives the very samples of a fresh start, that every setting changes the sound and
+  groove at the place the playhead says (every groove of every kit, plain, played by hand, and with the ghost all
+  in), that the groove underneath never loses its place, that a new section, a new kit and the fill land on the next
+  eighth note in place and the fill ends on the bar line, that RESET gives the very samples of a fresh start, that every setting changes the sound and
   no two in the same way, that nothing clips, that the tape loop never drifts from the beat. For the library: that
   each of the thirty-two effects changes the sound, stays within its level and lets go cleanly, that each of their
   eighty-three settings does something no other does, that a locked key sounds exactly as a held one, and that the
@@ -341,4 +370,4 @@ when it is built; nothing of theirs is copied into this repository. The ghost's 
 Scholl, read for how they decide and written anew. The effect library's list follows the punch-in effects of Teenage
 Engineering's Pocket Operators and the effects catalogued in pestrela's
 [DJ knowledge base](https://pestrela.github.io/dj_kb/effects/); every effect is written here from its description.
-The breaks are listed in [bank/SOURCES.md](bank/SOURCES.md).
+The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).

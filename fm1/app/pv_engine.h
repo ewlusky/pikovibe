@@ -1,5 +1,6 @@
-/* PIKOVIBE for the FM-1 - the sound engine: a break cut into sixteen slices, a library of punch-in effects on eleven
- * keys, a ghost that plays the same slices and keys, a way to keep what just happened and a tape loop.
+/* PIKOVIBE for the FM-1 - the sound engine: kits of drum loops (grooves A to D and a fill, each cut into slices), a
+ * library of punch-in effects on eleven keys, a ghost that plays the same slices and keys, a way to keep what just
+ * happened and a tape loop.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  *
  * Plain C with no FM-1 code in it: single-precision maths only (no `double`, no maths library, no 64-bit integers),
@@ -51,15 +52,17 @@ void pv_key_set(int16_t *v, int key, int fx);   /* in v, the key takes the effec
 void pv_fix(int16_t *v);                 /* a scene's numbers, each within its range */
 
 void pv_init(const uint8_t *bank, float sr);
-int pv_nbreaks(void);
+int pv_nbreaks(void);                    /* the bank's sections, every kit's in a row */
 const pv_brk_t *pv_break(int i);
+int pv_nkits(void);
+const pv_kit_t *pv_kit(int i);
 
 /* events, from the main loop */
 void pv_ev_play(int on);
 void pv_ev_key(int slice, int down, int vel);    /* a white key, 0..15; vel 1..127 */
 void pv_ev_pad(int key, int down);       /* a black key, 0..10: its effect for as long as it is down */
 void pv_ev_keep(void);                   /* KEEP: the last two bars go round; toggles */
-void pv_ev_fill(int on);
+void pv_ev_fill(int on);                 /* FILL: the kit's fill, from the next step to the bar line and for as long as it is on */
 void pv_ev_tape(void);                   /* REC: grab, or add a layer */
 void pv_ev_wipe(void);
 void pv_ev_scene(const int16_t *v, int now);   /* v[P_COUNT] stays valid; loads on the next bar, or at once */
@@ -80,7 +83,8 @@ enum { PV_TAPE_EMPTY, PV_TAPE_WAIT, PV_TAPE_PLAY, PV_TAPE_ADD };
 enum { PV_ACT_NONE, PV_ACT_CUT, PV_ACT_TUNNEL };
 typedef struct {
     uint8_t run, keep, fill, tape;
-    uint8_t brk;                         /* the break sounding */
+    uint8_t brk;                         /* the section sounding, as its place in the bank */
+    uint8_t kit, sect;                   /* the kit and the groove in force (a fill plays over the groove) */
     int8_t slice;                        /* the slice sounding, -1 none */
     int8_t base_slice;                   /* the slice the break is at underneath */
     int8_t ghost_slice;                  /* the slice the ghost cut to, -1 none */
@@ -90,8 +94,8 @@ typedef struct {
     uint8_t tape_div;                    /* the tape's rate is the output's divided by this */
     uint16_t pads_on;                    /* bit k: black key k's effect sounds (held, locked or the ghost's) */
     uint16_t pads_ghost;                 /* bit k: the ghost holds it */
-    uint16_t head;                       /* where the sound is read from, 0..65535 of the break */
-    uint16_t base;                       /* where the break is underneath */
+    uint16_t head;                       /* where the sound is read from, 0..65535 of the two bars */
+    uint16_t base;                       /* where the kit is underneath */
     uint16_t tape_pos;                   /* 0..65535 of the loop */
     uint16_t peak;                       /* the output's peak this block, 0..1000 */
     uint16_t scene_gen;                  /* goes up when the engine loaded a scene into pv_val */

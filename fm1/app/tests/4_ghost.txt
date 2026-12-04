@@ -24,14 +24,34 @@ wait 40
 expect keep 0
 wait 3300
 expect ghost_marks 0
-# FILL: ARP held, the ghost is all in; let go, it is gone again
+# FILL: ARP held, the kit's fill (the bank's section 4) plays on, bar after bar; let go, it ends at the bar line. The
+# ghost had no part in it
 wav fill.wav
 press ARP
 wait 20
 expect fill 1
 wait 3000
+expect brk 3
+expect ghost_marks 0
+release ARP
+wait 1500
+expect fill 0
+expect brk 0
+wait 1500
+wavstop
+expect ghost_marks 0
+# a kit with no fill (the fifth, NEON): ARP held, the ghost is all in; let go, it is gone again
+turn ALGO 4
+wait 400
+expect kit 4
+wav allin.wav
+press ARP
+wait 20
+expect fill 1
+wait 3000
 expect ghost_marks >3
-shot fill.png
+expect kit 4
+shot allin.png
 release ARP
 wait 40
 expect fill 0
@@ -39,6 +59,9 @@ wait 5000
 wavstop
 expect ghost_marks 0
 expect pads_ghost 0
+turn ALGO -4
+wait 400
+expect kit 0
 # scene 12 (MASH): asked for while it plays, it is the scene at once and its settings land on the bar
 turn PRESET -4 20
 expect scene 12
