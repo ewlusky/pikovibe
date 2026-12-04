@@ -118,6 +118,48 @@ coming in over USB as something for the pads and the tape to work on.
 In the FM-1 emulator (fm1-emu 0.5.1, the package as built): it starts, plays and shows 12 % load at an emulated
 240 MHz with the ghost at 25.
 
+### Beside CHOPPAH
+
+Both firmwares as they are handed out (CHOPPAH 1.6, PIKOVIBE 2.0), each in the same emulator at 240 MHz with MASTER
+where the emulator leaves it, each playing its own Amen at 170 BPM: sixteen bars plain, sixteen with its generator
+half up, sixteen with it all the way (CHOPPAH's CMPLX, PIKOVIBE's GHOST). `tools/emu_tap.js` takes the sound on its
+way out of the page and measures it; nothing was judged by ear. The method checks itself: PIKOVIBE's plain break
+measured through the emulator gives the bench's figures (`tools/compare.py`) to a tenth of a dB in every band, the
+level and the peak both 2.3 dB lower (a plain gain: where the emulator leaves MASTER).
+
+| | CHOPPAH, plain | half | all | PIKOVIBE, plain | half | all |
+|---|---|---|---|---|---|---|
+| Level, dBFS | -18.9 | -19.2 | -18.7 | -15.1 | -15.3 | -14.7 |
+| Peak, dBFS | -3.3 | -3.3 | -3.3 | -5.2 | -5.0 | -3.6 |
+| Peak over level, dB | 15.6 | 15.9 | 15.4 | 9.9 | 10.3 | 11.1 |
+| Side against the middle, dB | -161 (mono) | -161 | -161 | -21.7 | -17.4 | -16.0 |
+| Energy under 60 Hz, dB | -20.1 | -20.3 | -20.9 | -18.0 | -16.2 | -15.8 |
+| 60 to 250 Hz | -3.8 | -4.3 | -3.9 | -4.0 | -4.0 | -3.9 |
+| 250 Hz to 2 kHz | -3.8 | -3.5 | -3.7 | -4.7 | -4.6 | -4.3 |
+| 2 to 6 kHz | -9.6 | -8.9 | -9.4 | -6.7 | -7.0 | -7.8 |
+| above 6 kHz | -14.1 | -13.6 | -14.0 | -15.0 | -15.2 | -15.2 |
+| 95 % of the energy lies under, Hz | 5233 | 5728 | 5286 | 5416 | 5243 | 5179 |
+| Drum hits a bar | 10.3 | 10.4 | 10.0 | 10.7 | 11.8 | 12.2 |
+| The level's shape, alike two bars later (1: it repeats) | 0.71 | 0.55 | 0.48 | 0.94 | 0.57 | 0.15 |
+
+What it says:
+
+- **Tone:** the same balance to about a dB from 60 Hz to 2 kHz. PIKOVIBE has 2 dB more under 60 Hz, about 3 dB more
+  from 2 to 6 kHz and a dB less above. Both stop near 5.3 kHz, as both play 22 kHz recordings.
+- **Level:** at the same MASTER, PIKOVIBE is 3.8 dB louder with peaks 1.9 dB lower. Neither clips.
+- **The hits are flatter:** 9.9 dB of peak over level against 15.6. Part is the recording (Cyberworm's Amen is 13.6 as
+  it lies in the bank; CHOPPAH's is the record), part is DRIVE, which starts at 20: at 0 the bench gives 12.0. It is
+  a choice and a knob, and the one figure here that ears should settle.
+- **Width:** CHOPPAH is mono to the last bit; PIKOVIBE is stereo, wider as the ghost plays more.
+- **How much happens:** CHOPPAH's generator rearranges the break: as many hits, bars less alike. The ghost reaches
+  further both ways: at 0 the break is the break (0.94), all the way up almost nothing comes back (0.15) and there
+  are more hits a bar (the rolls).
+- **What it costs:** while they played, the emulator ran CHOPPAH about 4.7 times as fast as an FM-1 and PIKOVIBE
+  about 2.2 times (its status line, a reading each): about twice the work, for the float engine, stereo and the
+  room. PIKOVIBE's own meter read 13 % then.
+
+Not measured: a Pikocore XL (no recording of one was at hand), and what either feels like under the fingers.
+
 Waiting for a real FM-1: the load and the key-to-sound time on the unit, the feel of the pressure, and ears.
 
 ## Back to the VIBE
