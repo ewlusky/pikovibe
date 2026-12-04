@@ -1,0 +1,13 @@
+# The breaks PIKOVIBE FM-1 carries, in the order the ALGORITHM knob steps through them (the first plays at power-on).
+#   NAME  FILE  [rate=22050|14700]  [from=BEAT]  [bpm=N]
+# Two bars (8 beats) of each. tools/prep_bank.py turns this list into bank.bin; where each file comes from: SOURCES.md
+AMEN      cw_amen02_165.wav bpm=165
+JUNGLE    jungle_bpm175_beats16.wav
+ROLLER    dnbrolling_bpm170_beats16.wav
+DIGISCAT  digiscat_bpm174_beats16.wav
+IDM       idm_bpm155_beats16.wav
+TWOSTEP   twostep_bpm135_beats8.wav
+JAZZ      jazzbreak_bpm125_beats8.wav
+FUNK      funk_bpm122_beats8.wav
+DRAMA     drama_bpm92_beats16.wav
+VINYL     ninetiesvinyl_bpm88_beats8.wav rate=14700

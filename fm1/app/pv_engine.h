@@ -1,0 +1,93 @@
+/* PIKOVIBE for the FM-1 - the sound engine: a break cut into sixteen slices, eleven punch-in pads, a ghost that plays
+ * the same slices and pads, a lock on what just happened and a tape loop.
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+ *
+ * Plain C with no FM-1 code in it: single-precision maths only (no `double`, no maths library, no 64-bit integers),
+ * so the VIBE FM edition can take it whole. Two sides use it:
+ *
+ *   the main loop   writes settings (pv_val, in the units pv_map.h lists), sends events (pv_ev_*) and reads pv_ui
+ *   the audio side  pv_begin, pv_main, pv_verb, pv_end, once a block and in that order. pv_verb touches only the
+ *                   reverb's own memory (its input is the block before's send), so a second core may run it while
+ *                   the first runs pv_main. */
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+#include "pv_bank.h"
+#include "pv_map.h"
+
+#define PV_MAXBLOCK 256
+#define PV_SCENES 16
+
+/* a setting's place and range (pv_map.h) */
+typedef struct {
+    int8_t page, slot, kind;
+    int16_t lo, hi, def;
+    const char *name, *list, *help;
+} pv_pinfo_t;
+extern const pv_pinfo_t pv_pinfo[P_COUNT];
+extern const char *const pv_page_name[PG_COUNT];
+extern const char *const pv_pad_name[PV_NPADS];
+extern const uint8_t pv_pad_page[PV_NPADS];
+
+/* the settings in force, in display units; the main loop writes, the engine reads at each block */
+extern volatile int16_t pv_val[P_COUNT];
+/* each pad's key pressure, 0..127, or PV_NOPRESS when the key is not read (TOUCH off, or one of the top keys) */
+#define PV_NOPRESS 255
+extern volatile uint8_t pv_press[PV_NPADS];
+
+void pv_defaults(int16_t *v);            /* every setting's default */
+int pv_clamp(int id, int v);
+int pv_param_at(int page, int slot);     /* the setting on a page's knob, -1 none */
+
+void pv_init(const uint8_t *bank, float sr);
+int pv_nbreaks(void);
+const pv_brk_t *pv_break(int i);
+
+/* events, from the main loop */
+void pv_ev_play(int on);
+void pv_ev_key(int slice, int down, int vel);    /* a white key, 0..15; vel 1..127 */
+void pv_ev_pad(int pad, int down);
+void pv_ev_latch(int pad);               /* toggles the pad's latch */
+void pv_ev_unlatch(void);                /* every latch off */
+void pv_ev_lock(void);                   /* toggles */
+void pv_ev_fill(int on);
+void pv_ev_tape(void);                   /* REC: grab, or add a layer */
+void pv_ev_wipe(void);
+void pv_ev_scene(const int16_t *v, int now);   /* v[P_COUNT] stays valid; loads on the next bar, or at once */
+void pv_ev_reset(const int16_t *v);      /* back to v at once: latches, lock, ghost, tails and all */
+
+/* the audio side */
+void pv_begin(int n);
+void pv_main(int n);
+void pv_verb(int n);
+void pv_end(float *l, float *r, int n);  /* the block, about -1..1 */
+
+/* what the screen and the lights show; written by the audio side */
+enum { PV_TAPE_EMPTY, PV_TAPE_WAIT, PV_TAPE_PLAY, PV_TAPE_ADD };
+enum { PV_ACT_NONE, PV_ACT_CUT, PV_ACT_TUNNEL };
+typedef struct {
+    uint8_t run, locked, fill, tape;
+    uint8_t brk;                         /* the break sounding */
+    int8_t slice;                        /* the slice sounding, -1 none */
+    int8_t base_slice;                   /* the slice the break is at underneath */
+    int8_t ghost_slice;                  /* the slice the ghost cut to, -1 none */
+    int8_t key_slice;                    /* the slice a held white key plays, -1 none */
+    uint8_t step;                        /* 0..15 in the two bars */
+    uint8_t beat;                        /* 1 on the first half of every beat */
+    uint8_t tape_div;                    /* the tape's rate is the output's divided by this */
+    uint16_t pads_on;                    /* bit p: pad p sounds (held, latched or the ghost's) */
+    uint16_t pads_ghost;                 /* bit p: the ghost holds it */
+    uint16_t pads_latched;
+    uint16_t head;                       /* where the sound is read from, 0..65535 of the break */
+    uint16_t base;                       /* where the break is underneath */
+    uint16_t tape_pos;                   /* 0..65535 of the loop */
+    uint16_t peak;                       /* the output's peak this block, 0..1000 */
+    uint16_t scene_gen;                  /* goes up when the engine loaded a scene into pv_val */
+    uint32_t steps;                      /* steps since PLAY */
+    uint32_t head_fine;                  /* the head in 256ths of a source sample (the tests check the sound against it) */
+    uint32_t decodes;                    /* 1024-sample pieces decoded since the start */
+} pv_ui_t;
+extern volatile pv_ui_t pv_ui;
+
+/* tests: the generator's seed, and a hash of everything a reset must clear */
+void pv_seed(uint32_t s);
