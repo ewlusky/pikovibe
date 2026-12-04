@@ -357,6 +357,9 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
 - `tools/emu_tap.js`, pasted into the FM-1 emulator's page, measures what any firmware sounds like there (level, tone,
   width, hits a bar, how much comes back two bars later), and `tools/compare.py` takes the same figures of the engine
   on the bench: PIKOVIBE beside CHOPPAH is in [DESIGN.md](DESIGN.md).
+- `tools/hw_panel.js` plays a real FM-1 from a web page over USB (its buttons, keys, knobs and MASTER, and what its
+  screen reader says), and `tools/hw_an.py` takes the same figures from a recording of the FM-1's own USB sound: the
+  real unit beside the bench is in [DESIGN.md](DESIGN.md), "On the real FM-1".
 
 How it is made, what was learned from the Pikocore, CHOPPAH and LOAF BREAKER sources, and how each part goes back to
 the VIBE edition: [DESIGN.md](DESIGN.md).
