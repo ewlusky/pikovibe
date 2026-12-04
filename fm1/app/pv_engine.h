@@ -60,6 +60,7 @@ void pv_ev_reset(const int16_t *v);      /* back to v at once: latches, lock, gh
 void pv_begin(int n);
 void pv_main(int n);
 void pv_verb(int n);
+int pv_verb_busy(void);                  /* 0: the room is empty and pv_verb costs next to nothing */
 void pv_end(float *l, float *r, int n);  /* the block, about -1..1 */
 
 /* what the screen and the lights show; written by the audio side */
@@ -89,5 +90,5 @@ typedef struct {
 } pv_ui_t;
 extern volatile pv_ui_t pv_ui;
 
-/* tests: the generator's seed, and a hash of everything a reset must clear */
+/* the ghost's dice: PLAY and RESET start them from this seed again (the app rolls a new one at each PLAY) */
 void pv_seed(uint32_t s);

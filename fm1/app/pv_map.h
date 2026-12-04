@@ -8,7 +8,12 @@
  *
  *   PV_PARAMS(X)    X(id, page, slot, "NAME", kind, lo, hi, default, "list|of|names", "what it does")
  *   PV_PAGES(X)     X(page, "NAME", "the button or key that shows it")
- *   PV_CONTROLS(X)  X("control", "its job")            the controls that are not K1..K4
+ *   PV_BUTTONS(X)   X(button, "NAME", press, while held, long hold, "what it does")     each an action of PV_ACTIONS
+ *   PV_KNOBS(X)     X(knob, "NAME", kind of job, which, "what it does")
+ *   PV_PADS(X)      X(pad, its page, "NAME", "TAG", "what it does", "what pressure adds")
+ *
+ * The same check holds the buttons to it: every button and every knob is listed once, no action is on two buttons,
+ * no button is idle, and app.c handles each action in exactly one place.
  */
 #pragma once
 
@@ -44,11 +49,11 @@
 /* PG_TOP's slots are the three named knobs and the octave buttons: 0 SELECT, 1 ALGORITHM, 2 OCT- / OCT+ */
 #define PV_PARAMS(X) \
     X(P_TEMPO,      PG_TOP,     0, "TEMPO",   PK_BPM,   60, 300, 165, "", "beats a minute") \
-    X(P_BREAK,      PG_TOP,     1, "BREAK",   PK_NAME,   0,  31,   0, "", "which break plays; the change lands on the next beat") \
+    X(P_BREAK,      PG_TOP,     1, "BREAK",   PK_NAME,   0,  31,   0, "", "which break plays; a change lands on the next eighth note, with no gap") \
     X(P_PITCH,      PG_TOP,     2, "PITCH",   PK_ST,   -12,  12,   0, "", "the break's pitch in semitones") \
     \
     X(P_GHOST,      PG_PLAY,    0, "GHOST",   PK_PCT,    0, 100,  25, "", "how much the ghost plays the slices and pads for you") \
-    X(P_FILTER,     PG_PLAY,    1, "FILTER",  PK_BI,   -50,  50,   0, "", "left: low-pass, middle: off, right: high-pass") \
+    X(P_FILTER,     PG_PLAY,    1, "DJ FILTER", PK_BI, -50,  50,   0, "", "left: low-pass, middle: off, right: high-pass") \
     X(P_DRIVE,      PG_PLAY,    2, "DRIVE",   PK_PCT,    0, 100,  20, "", "clean, then saturated, then folded") \
     X(P_GATE,       PG_PLAY,    3, "GATE",    PK_PCT,    5, 100, 100, "", "how much of each slice sounds") \
     \
@@ -110,41 +115,63 @@
     X(P_VB_DAMP,    PG_VERB,    1, "DAMP",    PK_PCT,    0, 100,  50, "", "how fast the highs die") \
     X(P_VB_GATED,   PG_VERB,    2, "GATED",   PK_LIST,   0,   1,   0, "OFF|ON", "the room is cut off after each hit")
 
-/* everything that is not K1..K4, in the manual's order */
-#define PV_CONTROLS(X) \
+/* What a button can do. A button is in PV_BUTTONS once; an action is on one button only. */
+#define PV_ACTIONS(X) \
+    X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_LOCK) X(A_FILL) X(A_LATCH) X(A_UNLATCH) X(A_RESET) X(A_SAVE) \
+    X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_PITCH_DN) X(A_PITCH_UP)
+
+/* The fourteen buttons (plat.h's B_*): what a press does, what holds for as long as the button is down, what a long
+ * hold does (PV_HOLD_MS). A button with a "while held" job does its press job on release, and only when nothing was
+ * done with it meanwhile (FX alone lets the latches go; FX with a pad latches the pad). */
+#define PV_HOLD_MS 600
+#define PV_BUTTONS(X) \
+    X(B_PLAY,  "PLAY",  A_PLAY,     A_NONE,  A_NONE,  "Start and stop. Every start rolls new dice for the ghost") \
+    X(B_REC,   "REC",   A_TAPE,     A_NONE,  A_WIPE,  "Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop") \
+    X(B_SEL,   "SEL",   A_TAP,      A_NONE,  A_NONE,  "Tap tempo") \
+    X(B_SEQ,   "SEQ",   A_LOCK,     A_NONE,  A_NONE,  "LOCK: the last two bars of cuts, the ghost's and yours, loop. Again: free") \
+    X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the ghost goes all in for as long as it is held") \
+    X(B_FX,    "FX",    A_UNLATCH,  A_LATCH, A_NONE,  "Held, a pad's key latches that pad on or off. Tapped alone, every latch lets go") \
+    X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: latches, lock, the ghost and every tail cleared, the bar starts again") \
+    X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page") \
+    X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \
+    X(B_EDIT,  "EDIT",  A_PG_SLICE, A_NONE,  A_NONE,  "SLICE page") \
+    X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_NONE,  "TAPE page") \
+    X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene (the sound stops for a moment while the flash is written)") \
+    X(B_OCTDN, "OCT-",  A_PITCH_DN, A_NONE,  A_NONE,  "PITCH down a semitone. With OCT+: back to 0") \
+    X(B_OCTUP, "OCT+",  A_PITCH_UP, A_NONE,  A_NONE,  "PITCH up a semitone. With OCT-: back to 0")
+
+/* The seven knobs (plat.h's EN_*): a PG_TOP setting, the scene, or one of the four settings of the page shown. */
+#define KJ_PARAM 0     /* the setting named */
+#define KJ_SCENE 1
+#define KJ_SLOT  2     /* slot N of the page shown */
+#define PV_KNOBS(X) \
+    X(EN_SELECT, "SELECT",    KJ_PARAM, P_TEMPO, "TEMPO") \
+    X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_BREAK, "BREAK: a change lands on the next eighth note") \
+    X(EN_PRESET, "PRESETS",   KJ_SCENE, 0,       "SCENE 1 to 16: loads on the next bar, at once when stopped") \
+    X(EN_K1,     "K1",        KJ_SLOT,  0,       "the first setting of the page shown") \
+    X(EN_K2,     "K2",        KJ_SLOT,  1,       "the second") \
+    X(EN_K3,     "K3",        KJ_SLOT,  2,       "the third") \
+    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth")
+
+/* the rest of the panel, for the manual */
+#define PV_PANEL(X) \
     X("White keys (16)",  "Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the break carries on where it would have been") \
-    X("Black keys (11)",  "The punch-in pads, for as long as they are held. Hold one and turn K1 to K4 to tune it") \
-    X("PLAY",             "Start and stop") \
-    X("REC",              "Tape: grab the last bars as a loop. Again: add a layer. Hold: wipe it") \
-    X("SELECT knob",      "TEMPO") \
-    X("SEL",              "Tap tempo") \
-    X("ALGORITHM knob",   "BREAK") \
-    X("PRESETS knob",     "Scene: loads on the next bar") \
-    X("SAVE (hold)",      "Save the scene") \
-    X("OCT- and OCT+",    "PITCH down and up a semitone. Both together: back to 0") \
-    X("FX (hold) + pad",  "Latch that pad on or off. FX alone lets every latch go") \
-    X("SEQ",              "LOCK: loop the last two bars of cuts, the ghost's and yours. Again: free") \
-    X("ARP (hold)",       "FILL: the ghost goes all in until you let go") \
-    X("HOME",             "PLAY page. Hold: RESET to the scene as saved") \
-    X("LFO",              "GHOST page") \
-    X("ENV",              "FEEL page") \
-    X("EDIT",             "SLICE page") \
-    X("GLO",              "TAPE page") \
+    X("Black keys (11)",  "The punch-in pads, for as long as they are held; the first eight answer pressure. Hold one and turn K1 to K4 to tune it") \
     X("MASTER",           "Volume")
 
 /* the pads, left to right on the black keys; the first PV_PRESS_PADS are on keys that read pressure */
 #define PV_PADS(X) \
-    X(PAD_ROLL,    PG_ROLL,    "ROLL",    "the current slice repeats",                          "faster") \
-    X(PAD_DIVE,    PG_DIVE,    "DIVE",    "the tape's pitch drops, still in time",              "deeper") \
-    X(PAD_STOP,    PG_STOP,    "STOP",    "tape brake; lets go with a spin-up",                 "a harder brake") \
-    X(PAD_SCRATCH, PG_SCRATCH, "SCRATCH", "the record is pushed and pulled",                    "faster") \
-    X(PAD_STRETCH, PG_STRETCH, "STRETCH", "grainy slow motion, down to a freeze",               "slower") \
-    X(PAD_FILTER,  PG_FILTER,  "FILTER",  "a resonant sweep",                                   "further") \
-    X(PAD_CRUSH,   PG_CRUSH,   "CRUSH",   "sample rate and bit depth fall",                     "lower") \
-    X(PAD_COMB,    PG_COMB,    "COMB",    "a tuned metallic ring",                              "more ring") \
-    X(PAD_ECHO,    PG_ECHO,    "ECHO",    "throws the sound into a tape echo; the tail rings on", "") \
-    X(PAD_VERB,    PG_VERB,    "VERB",    "throws the sound into a room",                       "") \
-    X(PAD_REVERSE, PG_REVERSE, "REVERSE", "plays backwards, in time",                           "")
+    X(PAD_ROLL,    PG_ROLL,    "ROLL",    "ROL", "the current slice repeats",                          "faster") \
+    X(PAD_DIVE,    PG_DIVE,    "DIVE",    "DIV", "the tape's pitch drops, still in time",              "deeper") \
+    X(PAD_STOP,    PG_STOP,    "STOP",    "STP", "tape brake; lets go with a spin-up",                 "a harder brake") \
+    X(PAD_SCRATCH, PG_SCRATCH, "SCRATCH", "SCR", "the record is pushed and pulled",                    "faster") \
+    X(PAD_STRETCH, PG_STRETCH, "STRETCH", "STR", "grainy slow motion, down to a freeze",               "slower") \
+    X(PAD_FILTER,  PG_FILTER,  "FILTER",  "FLT", "a resonant sweep",                                   "further") \
+    X(PAD_CRUSH,   PG_CRUSH,   "CRUSH",   "CRU", "sample rate and bit depth fall",                     "lower") \
+    X(PAD_COMB,    PG_COMB,    "COMB",    "CMB", "a tuned metallic ring",                              "more ring") \
+    X(PAD_ECHO,    PG_ECHO,    "ECHO",    "ECH", "a throw into a tape echo that rings on",              "") \
+    X(PAD_VERB,    PG_VERB,    "VERB",    "VRB", "a throw into a room",                                "") \
+    X(PAD_REVERSE, PG_REVERSE, "REVERSE", "REV", "plays backwards, in time",                           "")
 #define PV_PRESS_PADS 8
 
 enum {
@@ -160,8 +187,14 @@ enum {
     P_COUNT
 };
 enum {
-#define X(id, page, name, what, press) id,
+#define X(id, page, name, tag, what, press) id,
     PV_PADS(X)
 #undef X
     PV_NPADS
+};
+enum {
+#define X(id) id,
+    PV_ACTIONS(X)
+#undef X
+    A_COUNT
 };

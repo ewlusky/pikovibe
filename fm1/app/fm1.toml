@@ -1,0 +1,25 @@
+# PIKOVIBE for the FM-1: the build's settings (fm1-base tools/build.py reads them)
+name = "PIKOVIBE"
+id_prefix = "FM-1_951"         # the package identity: dev builds FM-1_95100, releases FM-1_951XXYYZZ
+usb_manufacturer = "ewlusky"
+usb_product = "PIKOVIBE FM-1"
+usb_serial = true              # a serial number of its own: a computer takes it for a new device, not the firmware before it
+title = "PIKOVIBE"
+o2 = ["pv_engine.c", "pv_bank_data.c"]   # the sound engine and the break bank: units of their own, the engine at -O2
+unity_opt = "z"                # the platform and the screen at -Oz: the flash is the breaks'
+font_trim = true               # each glyph stored as its lit box: the same pixels, the fonts about half the size
+usb_audio_out = false          # a computer does not play through the FM-1 (it records it: USB audio in stays on)
+cpu2 = true                    # the reverb on the second core
+cpu2_fallback = true           # a unit whose second core fails plays on with one
+cpu2_stack = 4096
+ram_layout = "packed"          # one memory budget: the tape loop, the echo and the room take most of it
+tagline = "breaks, cut live"
+repo = "https://github.com/ewlusky/pikovibe"
+licence = "MIT"
+credits = "Built on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita (MPL-2.0). After the Pikocore by Zack Scholl (infinite digits)."
+author = "Evan (ewlusky)"
+description = "A break chopper in the spirit of the Pikocore. Ten breaks are cut into sixteen slices on the white keys; the black keys are eleven punch-in pads (roll, dive, tape stop, scratch, stretch, filter, crush, comb, echo, reverb, reverse), eight of them answering key pressure. A ghost plays the same slices and pads for you, as much as you ask; LOCK loops what it just did, FILL sends it all in, RESET clears it at once. A tape loop grabs the last bars and takes layers. The playhead on the screen is where the sound is read from, whatever you do to it."
+tags = ["sampler", "drum-machine", "groovebox", "generative"]
+install = "https://evanlusky.com/fm1/native/"
+site = "https://github.com/ewlusky/pikovibe"
+screenshot = "docs/screen.png"

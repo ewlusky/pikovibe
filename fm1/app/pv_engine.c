@@ -116,12 +116,12 @@ const char *const pv_page_name[PG_COUNT] = {
 #undef X
 };
 const char *const pv_pad_name[PV_NPADS] = {
-#define X(id, page, name, what, press) name,
+#define X(id, page, name, tag, what, press) name,
     PV_PADS(X)
 #undef X
 };
 const uint8_t pv_pad_page[PV_NPADS] = {
-#define X(id, page, name, what, press) page,
+#define X(id, page, name, tag, what, press) page,
     PV_PADS(X)
 #undef X
 };
@@ -1712,6 +1712,9 @@ void pv_main(int n)
     }
 }
 
+/* the room has something in it (or had, in the last eight seconds): worth a core of its own */
+int pv_verb_busy(void) { return vb_quiet <= (int)(SR * 8.0f); }
+
 /* the room. Its input is the send of the block before; nothing here is touched by pv_main */
 void pv_verb(int n)
 {
@@ -2011,22 +2014,18 @@ void pv_init(const uint8_t *bank, float sr)
         HD[i].b = &BR[0];
         HD[i].len = (int32_t)BR[0].len;
     }
+    run = 0;                                               /* (everything, not only what a power-on left at zero:
+                                                            * the simulator starts the engine again in one process) */
+    nheld = cyc = 0;
+    carry_slice = -1;
+    ev_w = ev_r = 0;
+    cur_brk = 0;
+    scene_ptr = 0;
+    memset(pad_held, 0, sizeof pad_held);
+    do_reset();
+    tape_wipe();
     memset((void *)&pv_ui, 0, sizeof pv_ui);
     pv_ui.slice = pv_ui.base_slice = pv_ui.ghost_slice = pv_ui.key_slice = -1;
-    run = 0;
-    locked = fill_on = 0;
-    nheld = 0;
-    ev_w = ev_r = 0;
-    ghost_clear();
-    for (i = 0; i < 32; i++)
-        rec_clear(&hist[i]);
-    for (i = 0; i < PV_NSL; i++)
-        rec_clear(&pat[i]);
-    rec_clear(&rec);
-    rec_clear(&prec);
-    tape_wipe();
-    apply(blk_n);
-    fx_clear();
     step_pos = 0;
     step_len = (int32_t)sps;
 }
