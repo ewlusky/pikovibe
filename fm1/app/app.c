@@ -290,6 +290,7 @@ void app_init(void)
     for (i = 0; i < P_COUNT; i++)
         pv_val[i] = pk_s.scn[pk_s.cur][i];
     pk_ui.pad = -1;
+    pk_ui.page = PG_PLAY;                            /* (the page a fresh start shows) */
     pk_quiet = 0;
     if (plat_cpu2_set(1) == 0)
         pk_two = 1;                                  /* else one core does it all */
@@ -994,14 +995,14 @@ static void pk_draw_tabs(int all)
     cv_begin(240, 16, C_BLACK);
     cv_rect(0, 0, 240, 1, C_LINE);
     if (pad >= 0) {                                  /* a pad is held: its name and what it does */
-        int32_t x = cv_text(6, 3, &FONT_XS, pv_pad_name[pad], C_WHITE);
-        cv_text(x + 8, 3, &FONT_XS, PK_WHAT[pad], C_GRAY);
+        int32_t x = cv_text(6, 2, &FONT_XS, pv_pad_name[pad], C_WHITE);
+        cv_text(x + 8, 2, &FONT_XS, PK_WHAT[pad], C_GRAY);
     } else {
         for (i = PG_PLAY; i <= PG_TAPE; i++) {
             int x = (i - PG_PLAY) * 48, w = text_w(&FONT_XS, pv_page_name[i]);
             if (i == pg)
-                cv_rect(x + 1, 2, 46, 13, C_HI);
-            cv_text(x + (48 - w) / 2, 3, &FONT_XS, pv_page_name[i], i == pg ? C_BLACK : C_GRAY);
+                cv_rect(x + 1, 2, 46, 14, C_HI);
+            cv_text(x + (48 - w) / 2, 2, &FONT_XS, pv_page_name[i], i == pg ? C_BLACK : C_GRAY);
         }
     }
     cv_blit(0, 134);

@@ -242,6 +242,8 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   no two in the same way, that nothing clips, that the tape loop never drifts from the beat.
 - `app/tests/*.txt` press the simulated FM-1's buttons, keys and knobs and check what the firmware did, with
   screenshots and recordings.
+- `tools/demos.py OUTDIR` plays the sixteen scenes, every pad and the ghost through the engine by itself and writes
+  them as WAV: what it sounds like, before anything is installed.
 
 How it is made, what was learned from the Pikocore, CHOPPAH and LOAF BREAKER sources, and how each part goes back to
 the VIBE edition: [DESIGN.md](DESIGN.md).

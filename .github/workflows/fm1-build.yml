@@ -73,6 +73,11 @@ jobs:
             base64 -w 120 "$f"
             echo "@@END"
           done
+          if [ -f fm1/firmware.json ]; then    # (what the build wrote for the firmware hubs: the repository keeps it)
+            echo "@@FILE firmware.json $(stat -c %s fm1/firmware.json)"
+            base64 -w 120 fm1/firmware.json
+            echo "@@END"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -100,7 +105,12 @@ jobs:
       - name: Toolchain, SDK files and Python (pinned, hash-checked)
         run: |
           sudo apt-get install -y -qq libfribidi0
-          fm1/work/fm1-base/tools/setup_toolchain.sh --only uv,python,jieli,ac79-sdk
+          # (gitee.com now and then times out from a runner: the script keeps what it has checked and fetches the rest)
+          for n in 1 2 3 4; do
+            fm1/work/fm1-base/tools/setup_toolchain.sh --only uv,python,jieli,ac79-sdk && break
+            [ "$n" = 4 ] && exit 1
+            sleep 30
+          done
 
       - name: Build the package
         run: sh fm1/build.sh package
