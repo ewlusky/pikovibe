@@ -193,6 +193,45 @@ and the groove is back, held it plays on; with ALGORITHM at NEON, the kit with n
 with STRETCH, OCTAVE, COMB, NOISE and VOWEL all locked, the load was 25 % and nothing clipped. The table below was
 measured on 2.0; the plain groove and the ghost are the same code.
 
+### On the real FM-1
+
+The 3.1 package as built, installed from the install page onto an FM-1 on 4 December 2026 (ten minutes from a Windows
+PC whose MIDI goes blind for three minutes after each restart; the larger image starts). The FM-1 was then played
+over USB with nobody at its panel: fm1-base's remote panel pressed its buttons and turned its knobs, its screen
+reader's words were read back, and its own USB sound was recorded on the PC with MASTER half way (12.0 dB down,
+added back below). `tools/hw_panel.js` does the playing and `tools/hw_an.py` the measuring, in the figures the bench
+and the emulator are measured in. Nothing was judged by ear.
+
+Scene 16 (the Amen's A, no ghost, 165 BPM), sixteen bars from half a bar in:
+
+| | The engine on the bench | The FM-1 |
+|---|---|---|
+| Peak, level | -2.9, -12.8 dBFS | -3.0, -12.9 dBFS |
+| Energy below 60 Hz, to 250 Hz, to 2 kHz, to 6 kHz, above | -17.7, -3.9, -4.8, -6.6, -15.5 dB | -17.7, -3.9, -4.8, -6.6, -15.5 dB |
+| The middle of the spectrum; 95 % of the energy under | 1269 Hz; 5254 Hz | 1269 Hz; 5254 Hz |
+| The side against the middle | -21.8 dB | -21.8 dB |
+| Hits a bar; alike after 1, 2 and 4 bars | 10.5; 0.72, 0.95, 0.96 | 10.6; 0.72, 0.95, 0.96 |
+| Two bars last | 2.9098 s | 2.9098 s |
+| Clipped samples; silences of 2 ms or more | 0; none | 0; none |
+
+What else it showed:
+
+- **Sections, the fill, the kits.** While it played, OCT+ gave SECTION B and then C, both buttons A, ARP tapped and
+  then held FILL, ALGORITHM the kits JUNGLE, PUNK, FUNK and NEON: each said by the screen reader as it was pressed.
+  ARP held on NEON, the kit with no fill, brought the ghost in (the side rose 6 dB against the middle). Through all
+  of it, 47 seconds, the sound never fell quiet for 5 ms and never clipped, and its level stayed between -12.9 and
+  -14.7 dBFS.
+- **The heavy case.** Scene 12 (PUNK's one-bar D at 180, the ghost at 85) with STRETCH, CRUSH, RING, ECHO and BUILD
+  locked the panel's own way (the key held, KNOB 4 turned right; the reader said each LOCKED): seventeen seconds
+  with no silence of 5 ms, peaks at -1.9 dBFS, nothing clipped. Before the echo was locked the ghost's own chops
+  left six gaps of 7 to 39 ms within half a second, as they do on the bench. FX let every lock go and HOME held
+  brought the scene back.
+- **The framework's readout** after all of it: no crash recorded, the 10 kHz timer's longest gap 102 microseconds,
+  none late.
+
+Not measured: the load (the CPU figure is on the screen only), and the time from a finger to the sound (a remote
+press makes no click to time it by).
+
 ### Beside CHOPPAH
 
 Both firmwares as they are handed out (CHOPPAH 1.6, PIKOVIBE 2.0), each in the same emulator at 240 MHz with MASTER
@@ -235,8 +274,8 @@ What it says:
 
 Not measured: a Pikocore XL (no recording of one was at hand), and what either feels like under the fingers.
 
-Waiting for a real FM-1: the load and the key-to-sound time on the unit with several effects locked, the feel of
-the pressure, and ears.
+Still waiting for hands on a real FM-1: the CPU figure on its screen with several effects locked, the key-to-sound
+time, the feel of the pressure, and ears.
 
 ## Back to the VIBE
 
