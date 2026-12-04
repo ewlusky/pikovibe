@@ -9,6 +9,19 @@ and the platform under it had whole numbers only, which left every effect thin. 
 The aim: the tape-glitch break style of the Erica Synths Pikocore XL, as an instrument for the hands. Fun before
 anything, nothing to learn before the first sound, every control with one job, and a way back from anything.
 
+## What 3.0 changed, and why
+
+2.0 had eleven effects, one fixed to each black key, four knobs each, and a latch on FX. Played, that was too few
+sounds and too much to remember. Evan's brief for 3.0: far more effects, drawn from the Pocket Operators' punch-in
+lists and from what DJ mixers and DJ software share; while a key is held the knobs alter that effect, "except the 4th
+knob would always just be used to lock the effect in place"; and SELECT cycles through all the effects and gives the
+one chosen to the key being pressed.
+
+So a black key is now a slot: an effect, three settings and a lock. The library has thirty-two effects in seven kinds.
+One effect can sit on several keys with different settings ("repeat 8" beside "repeat 6"). The lock replaced the
+latch, and the two-bar pattern loop on SEQ, which 2.0 called LOCK, is now KEEP, so that "lock" means one thing.
+Two 2.0 settings went with the fourth knob: ROLL's SWEEP and ECHO's WOBBLE.
+
 ## What the sources showed
 
 | Read | What it does well | What PIKOVIBE takes |
@@ -19,24 +32,30 @@ anything, nothing to learn before the first sound, every control with one job, a
 | [LOAF BREAKER](https://github.com/FLEXOR-R/loaf-breaker) | The second processor core, the packed memory layout | Both |
 | [fm1-base](https://github.com/charlesvestal/fm1-base), [felucca-bsp](https://github.com/hugelton/felucca-bsp) | A float unit, two cores, key velocity and pressure with no change to the hardware, 128-frame audio blocks | See "The chip" |
 
-Neither break firmware on the FM-1 reads key pressure, and neither has a generator that plays the very pads the
-player has. Those two are PIKOVIBE's own ground.
+| Teenage Engineering's Pocket Operators (PO-32, PO-33, PO-35, PO-133 punch-in effects) | Sixteen effects under one finger, each one a musical gesture with no menu: loops of 16 and 12, stutters, scratch, 6/8, a bouncing ball, reverse | The CUT and TAPE kinds: ROLL's grid rates, TRIPLET, BOUNCE, SCRATCH, HALF, REVERSE, UNISON and OCTAVE |
+| pestrela's [DJ effects list](https://pestrela.github.io/dj_kb/effects/) (what Traktor, Serato, rekordbox and the mixers share) | The effects a DJ expects by name, and which are tempo-locked | The FILTER, DIRT, MOTION, LEVEL and SPACE kinds: SWEEP, WAH, KILL, FLANGE, PHASE, CHOP (the gater), PUMP, PAN, NOISE, BUILD |
+
+Neither break firmware on the FM-1 reads key pressure, neither has a generator that plays the very keys the player
+has, and neither lets a key take any effect of a library. Those are PIKOVIBE's own ground.
 
 ## The rules of play
 
-1. **The break is always underneath.** A key, a pad or the ghost takes the sound somewhere else; the break keeps its
+1. **The break is always underneath.** A slice, an effect or the ghost takes the sound somewhere else; the break keeps its
    place in the bar, and when the hand lets go the sound is back where the break would have been. Nothing a player
    does can lose the beat.
-2. **The ghost has no powers of its own.** It presses the same sixteen slices and eleven pads, each pad tuned as the
-   player tuned it, with a depth where the player has pressure. So everything it does can be seen on the key lights,
+2. **The ghost has no powers of its own.** It presses the same sixteen slices and eleven black keys, each key with
+   the effect and the settings the player put on it, with a depth where the player has pressure. Give a key another
+   effect and the ghost plays that. So everything it does can be seen on the key lights,
    learned from, and done by hand. It listens to the phrase: little on the downbeat, most at the end of every second
    bar; a kick is swapped for a kick; an echo is thrown on a snare.
 3. **One control, one job.** A setting is on one knob of one page. A button does one thing when pressed and at most
    one more when held. No setting is reached two ways.
-4. **A way back.** GHOST at 0 is the plain break. FX tapped lets every latch go. SEQ frees a lock. Hold REC and the
-   loop is wiped. Hold HOME and everything is as the scene was saved, the bar from its start: the same samples a
-   fresh start would give.
-5. **The screen tells the truth.** The white line is the position the sound is read from, sent by the engine every
+4. **A way back.** GHOST at 0 is the plain break. FX tapped lets every locked key go. SEQ frees KEEP. Hold REC and
+   the loop is wiped. Hold HOME and everything is as the scene was saved, each key's effect and lock among it, the
+   bar from its start: the same samples a fresh start would give.
+5. **A held key owns the knobs, the same way every time.** K1 to K3 are its effect's settings, K4 is its lock, SELECT
+   is which effect it holds. No effect has a fourth setting, so K4 never means anything else while a key is down.
+6. **The screen tells the truth.** The white line is the position the sound is read from, sent by the engine every
    block. It is not a clock.
 
 ## The engine (`app/pv_engine.c`)
@@ -48,38 +67,55 @@ have a sender of their own (`pv_hand_*`) with its own queue, so each queue has o
 no lock anywhere.
 
 - **The clock** counts eighth-note steps, sixteen to the two bars, with swing. At each step the break moves on a
-  slice and one thing decides what sounds: a held white key, the locked pattern, the ghost's cut, or the break.
+  slice and one thing decides what sounds: a held white key, the kept pattern, the ghost's cut, or the break.
 - **Three heads** read the break and take turns with a 2 ms crossfade, so a cut never clicks. A head decodes its
   ADPCM from the flash 1,024 samples at a time into its own small cache: any slice of any break is at hand, and a
   break change costs nothing and leaves no gap.
-- **One tape speed for everything that bends time.** DIVE, STOP, SCRATCH, REVERSE and the tape's wow are one signed
-  speed for every sample, which the heads follow with interpolation. STRETCH and TIME at GRAIN read in grains.
-- **The colours** come after: drive, the DJ filter, CRUSH, the FILTER pad, AGE, COMB, ECHO, VERB, the tape loop, a
-  limiter. ECHO and VERB are throws: the pad opens the send, the tail rings on after it.
-- **A pad** is "on" and a depth from 0 to 1. The depth is the key's pressure for the player and a chosen ramp for the
-  ghost. That is the whole interface between the ghost and the sound.
-- **The lock** keeps a record of what was cut and which pads were on at each of the last thirty-two steps. LOCK
-  makes the last sixteen the pattern; what is played over it joins it.
+- **One tape speed for everything that bends time.** BEND, STOP, SCRATCH, REVERSE and the tape's own wow are one
+  signed speed for every sample, which the heads follow with interpolation. STRETCH and TIME at GRAIN read in
+  grains. (WOW and FM wobble the pitch after the heads, in a short delay line, so they never move the playhead.)
+- **The repeaters** (ROLL, BOUNCE, BUILD, TRIPLET, SHUFFLE, HALF) move the heads. Their clock is the song's, counted
+  in steps from the bar, so a roll in 3/16 or in triplets comes back to the one, and letting go lands on the break.
+- **The colours** come after, in one order whatever is on: drive, the DJ filter, KILL, RADIO, FUZZ, CRUSH, RING,
+  SWEEP, WAH, VOWEL, BUILD's high-pass, PHASE, FLANGE, the pitch wobbles' delay line, UNISON, OCTAVE, NOISE, then
+  CHOP, PUMP and PAN, AGE, COMB, the sends to ECHO and VERB, the tape loop, a limiter. An effect that is off costs
+  a test and nothing else. ECHO, VERB and COMB are throws: the key opens the send, the tail rings on after it.
+- **There is one of each effect.** A key is an effect's number, three settings and a lock; the engine asks, for each
+  effect, which key counts: a finger before a lock, a lock before the ghost, the later press before the earlier.
+  That key gives the settings and the depth. So two keys may hold the same effect with different settings, and the
+  cost is that of the effects, not of the keys.
+- **An effect** is "on" and a depth from 0 to 1. The depth is the key's pressure for the player, the effect's usual
+  depth for a lock, and a chosen ramp for the ghost. That is the whole interface between the ghost and the sound.
+  Each effect was levelled on the bench: held, the break stays between -17 and -10 dB RMS (KILL and STOP aside).
+- **The ghost reaches for keys by kind.** An effect belongs to one of three families (the GHOST page's ROLLS, WARPS
+  and COLORS) or to none (BUILD, which is the player's), with a weight and a length to hold it. The ghost looks at
+  what is on the keys now, so the dice are the same and the sound is the scene's.
+- **KEEP** keeps a record of what was cut and which keys were on at each of the last thirty-two steps. SEQ makes
+  the last sixteen the pattern; what is played over it joins it.
 - **The tape loop** always records the output into a ring. REC marks the last one, two or four bars as the loop; it
   is read back by the beat, not by a counter, so it cannot drift from the break whatever the tempo does. A layer is
   the output added into the ring for one pass.
-- **RESET** puts every piece of state back: the settings, the latches, the lock, the ghost's dice, the filters'
-  memories and every delay line.
+- **RESET** puts every piece of state back: the settings, what is on the keys and their locks, KEEP, the ghost's
+  dice, the filters' memories and every delay line.
 
 ## The firmware around it (`app/app.c`)
 
 - **One table** (`app/pv_map.h`) lists every setting with its page and knob, every button with its press, held and
-  long-hold jobs, every knob and every pad. The firmware's labels, its dispatch and the manual's tables all come from
-  it. `tools/check_map.py` reads it at every build and fails when a rule of "one control, one job" is broken; it then
+  long-hold jobs, every knob, every effect of the library with its three settings, and what the keys hold at the
+  start. The firmware's labels, its dispatch, the engine's tables and the manual's tables all come from it. `tools/check_map.py` reads it at every build and fails when a rule of "one control, one job" is broken; it then
   breaks each rule on purpose in a copy and makes sure it would have noticed.
 - **The audio interrupt** runs the engine and nothing else. The reverb goes to the second core only while there is
   sound in the room.
 - **The keys are read in the 1 kHz timer interrupt** (`app_tick`), right after the key scan in that same interrupt,
-  and sent to the engine from there. A slice or a pad is in the engine's queue within a millisecond, whatever the
+  and sent to the engine from there. A slice or an effect key is in the engine's queue within a millisecond, whatever the
   main loop is doing. That matters twice on an FM-1: a strip of the screen takes milliseconds to reach the LCD, and
   while no USB cable is in the platform tries to start USB once a second, which holds the main loop for 25 ms (the
   FM-1 emulator showed it: 28 ms once a second). A firmware that reads its keys in the main loop is late by up to
   that much, once a second, on battery.
+- **A scene** is sixty-eight numbers: the panel's twenty-three, four for each key (its effect and three settings)
+  and the locks. SELECT with a key held writes the key's four together, with interrupts held off for those four
+  stores, so the engine never meets an effect with another's settings. The sixteen scenes are 2,184 bytes of the
+  3,840 the store has.
 - **The main loop** reads the buttons and the knobs, then draws. The screen is drawn in strips, each only when what
   it shows has changed, and the panel is read again between strips.
 - **What it measures of itself**, on the last line of the screen: how long a key waited for its block of audio, the
@@ -94,13 +130,13 @@ JieLi AC791N: two pi32v2 cores at 360 MHz, a single-precision float unit, 1 MiB 
 | Audio blocks | 128 frames (2.9 ms), half fm1-base's usual. A key waits at most one block for its sound to start being made |
 | Timer | the 1 kHz tick reads the keys and sends them to the engine: at most 1 ms from the scan to the queue, and nothing in the main loop can add to it |
 | Second core | the reverb, when the room is not empty; a unit whose second core fails plays on with one |
-| Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed; the eight leftmost black keys carry the pads that want pressure, the three on the top row the pads that do not |
+| Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed, the eight leftmost black keys among them; the three black keys on the top row are switches, so the factory scenes put ECHO, VERB and REVERSE or KILL there |
 | Flash | the bank is 386 KB and stays in the flash; the app's area is the default one |
-| Memory | the engine keeps about 265 KB: the tape loop's ring, the echo and room lines, the heads' caches |
-| Load | on a desk computer the engine takes about 505 instructions a sample playing plainly and about 1,100 with every pad latched and the tape running; one core of the FM-1 has about 8,160 cycles a sample. The FM-1's own figure is the CPU number on its screen |
+| Memory | the engine keeps about 325 KB of the 464: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
+| Load | on a desk computer the engine takes about 680 instructions a sample playing plainly; an effect adds from nothing (the repeaters) to about 210 (STRETCH), most of them 30 to 130; the eleven dearest locked at once with the ghost all in and the tape running come to about 1,900. One core of the FM-1 has about 8,160 cycles a sample. The FM-1's own figure is the CPU number on its screen |
 
 Held back for later: a larger app area for more breaks (`app_end`, up to about 820 KB), the 396 MHz clock, and sound
-coming in over USB as something for the pads and the tape to work on.
+coming in over USB as something for the effect keys and the tape to work on.
 
 ## What is proven, and how
 
@@ -108,15 +144,20 @@ coming in over USB as something for the pads and the tape to work on.
 |---|---|
 | One job a control, nothing idle | `tools/check_map.py`, at every build, with its own self-test |
 | The playhead is where the sound is | `test/test_engine.py`: the output is compared with the break read at the reported position, in 3 ms windows: plain, played by hand, and with the ghost all in |
-| The break never loses its place | the same tests: after keys, pads and the ghost, the break is where a plain run is |
+| The break never loses its place | the same tests: after slices, effects and the ghost, the break is where a plain run is |
 | RESET is complete | after anything, the next bars are the same samples as a fresh start |
 | Every setting does something, and no two the same thing | each setting is moved by itself and the change in the sound measured; no two changes are alike |
+| Every effect of the library works, at a level that fits the others | each of the thirty-two is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the eighty-three settings changes its effect's sound and no two of an effect's in the same way |
+| A lock is a hold | a locked key gives the very samples of the same key held without pressure |
+| A key takes any effect, and RESET brings the scene's back | a held key is given another effect mid-bar, then RESET: the next bars are the scene's own |
+| The ghost plays what is on the keys | with other effects put on the keys the ghost uses every one it may, never BUILD, and none of a family whose knob is at 0 |
 | The tape loop stays on the beat | measured over tempo changes |
 | The keys' own queue does what the main loop's does | the same playing sent both ways gives the same samples; a burst from both in one block loses nothing |
-| The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, scenes, a restart |
+| The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, K4's lock, SELECT's swap, FX, scenes with their keys and locks, a restart |
 
-In the FM-1 emulator (fm1-emu 0.5.1, the package as built): it starts, plays and shows 12 % load at an emulated
-240 MHz with the ghost at 25.
+In the FM-1 emulator (fm1-emu 0.5.1, the 2.0 package as built): it starts, plays and shows 12 % load at an emulated
+240 MHz with the ghost at 25. The figures below are 2.0's as well; 3.0's plain break and ghost are the same code
+paths, a few per cent dearer for the library's tests.
 
 ### Beside CHOPPAH
 
@@ -160,7 +201,8 @@ What it says:
 
 Not measured: a Pikocore XL (no recording of one was at hand), and what either feels like under the fingers.
 
-Waiting for a real FM-1: the load and the key-to-sound time on the unit, the feel of the pressure, and ears.
+Waiting for a real FM-1: the load and the key-to-sound time on the unit with several effects locked, the feel of
+the pressure, and ears.
 
 ## Back to the VIBE
 
@@ -169,7 +211,8 @@ The engine goes over whole. What differs:
 | Part | Here | On the VIBE |
 |---|---|---|
 | Breaks | carried in the flash, prepared on a computer (`tools/prep_bank.py`: two bars, loudness, hits, kick / snare / hat) | loaded from the host as WAV (the challenge allows no samples in a firmware), so that preparation has to run inside the firmware when a file arrives; the heads then read PCM and need no cache |
-| Keys | sixteen white, eleven black, pressure on eight | the same notes this edition takes over MIDI (36 to 51 the slices, 60 to 70 the pads), which is how an FM-1 under VIBE FM Link plays it; pressure from aftertouch where it is sent, the pad's tuned depth where it is not |
+| Keys | sixteen white, eleven black, pressure on eight | the same notes this edition takes over MIDI (36 to 51 the slices, 60 to 70 the effect keys), which is how an FM-1 under VIBE FM Link plays it; pressure from aftertouch where it is sent, the effect's usual depth where it is not |
+| The library | `PV_FX` and `PV_FXP` in `pv_map.h`, the engine's `fx_on`, `fx_x` and `fx_p` | the same tables and the same engine; hold a key, three knobs, a lock and a picker go to whatever the VIBE has four knobs and an encoder for. The same slot idea (an effect, three settings, a lock, SELECT to swap) fits FMLOOP's and FINGERPAINT's punch-in keys: the table and `colours()` have nothing of the break in them |
 | Pages and knobs | five buttons, K1 to K4 | the VIBE's page control with the same table of settings |
 | Buttons | `PV_BUTTONS` | a table of the VIBE's own controls, held to the same check |
 | Second core | the reverb | one thread: `pv_verb` called in line |

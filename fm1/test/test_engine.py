@@ -11,7 +11,8 @@ from bench import FM1, RATE, Run, corr, load_bank, resample
 
 BANK = load_bank()
 DRY = "set GHOST 0\nset DRIVE 0\nset AGE 0\nset WIDTH 0\n"
-PADS = ["ROLL", "DIVE", "STOP", "SCRATCH", "STRETCH", "FILTER", "CRUSH", "COMB", "ECHO", "VERB", "REVERSE"]
+# what the eleven black keys hold in a fresh scene (pv_map.h PV_KEYS); a script names a key by its number or its effect
+PADS = ["ROLL", "BEND", "STOP", "SCRATCH", "STRETCH", "SWEEP", "CRUSH", "COMB", "ECHO", "VERB", "REVERSE"]
 RESULTS = []
 
 
@@ -94,9 +95,9 @@ pad ROLL up
 wait 2b
 set BREAK 1
 wait 4b
-pad DIVE down 127
+pad BEND down 127
 wait 2b
-pad DIVE up
+pad BEND up
 wait 2b
 pad STOP down 0
 wait 2b
@@ -106,7 +107,7 @@ wait 4b
 
 
 def test_playhead_played():
-    """Keys, REVERSE, ROLL, a break change, DIVE and STOP: the playhead goes where the sound goes."""
+    """Keys, REVERSE, ROLL, a break change, BEND and STOP: the playhead goes where the sound goes."""
     r = Run(start(0) + PLAYED, block=32)
     ok, bad, jump, quiet, worst = follow(r)
     share = ok / max(1, ok + bad)
@@ -139,12 +140,16 @@ def test_slip():
 MESS = """set GHOST 100
 seed 99
 wait 9b
-latch CRUSH
-latch ECHO
-latch VERB
+lock CRUSH
+lock ECHO
+lock VERB
 pad STRETCH down 90
 wait 3b
-lock
+keep
+fx 2 WAH
+kset 2 DEPTH 100
+lock 2
+fx 11 HALF
 set TEMPO 133
 set FILTER -30
 set DRIVE 80
@@ -215,9 +220,9 @@ def step_table(r, f0, nsteps):
     return rows
 
 
-def test_lock():
-    """LOCK loops the last two bars of cuts and pads; unlocked, the ghost throws new ones."""
-    r = Run(start(0, "set GHOST 85\nseed 4\n") + "wait 17b\nlock\nmark locked\nwait 48b\nlock\nmark free\nwait 32b\n", block=64)
+def test_keep():
+    """KEEP loops the last two bars of cuts and keys; let go, the ghost throws new ones."""
+    r = Run(start(0, "set GHOST 85\nseed 4\n") + "wait 17b\nkeep\nmark locked\nwait 48b\nkeep\nmark free\nwait 32b\n", block=64)
     rows = step_table(r, r.marks["locked"], 80)
     by = {}
     for ph, sl, bk, pads in rows[16:]:
@@ -229,8 +234,8 @@ def test_lock():
     for ph, sl, bk, pads in free[8:]:
         fb.setdefault(ph, set()).add((sl, bk, pads))
     loose = sum(len(v) > 1 for v in fb.values())
-    say("lock", held and varied and loose >= 6,
-        f"locked: {sum(len(v) == 1 for v in by.values())} of 16 steps the same every time round over {len(rows[16:]) // 16} rounds; "
+    say("keep", held and varied and loose >= 6,
+        f"kept: {sum(len(v) == 1 for v in by.values())} of 16 steps the same every time round over {len(rows[16:]) // 16} rounds; "
         f"free again: {loose} of 16 steps change")
 
 
@@ -274,6 +279,120 @@ def test_controls():
         (f"; TWINS: {twins}" if twins else f"; {len(ids) * (len(ids) - 1) // 2} pairs compared, no two alike"))
 
 
+# ---------------------------------------------------------------- the library
+def library():
+    """The effects and their settings, as pv_map.h lists them."""
+    src = open(FM1 + "/app/pv_map.h").read()
+    fx = {}
+    for m in re.finditer(r'X\((FX_\w+),\s*"([^"]*)",\s*"[^"]*",\s*"([^"]*)",\s*(FAM_\w+),\s*(\d+),\s*\d+,\s*\d+,\s*GH_\w+,\s*(\d+),\s*(\d+),', src):
+        fx[m[1]] = dict(name=m[2], group=m[3], fam=m[4], weight=int(m[5]), x0=int(m[6]), floor=int(m[7]), sets=[])
+    for m in re.finditer(r'X\((FX_\w+),\s*(\d),\s*"([^"]*)",\s*PK_\w+,\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),', src):
+        fx[m[1]]["sets"].append(dict(name=m[3], lo=int(m[4]), hi=int(m[5]), d=int(m[6])))
+    return list(fx.values())
+
+
+def rms_db(x):
+    return 20 * np.log10(max(float(np.sqrt((x ** 2).mean())), 1e-9))
+
+
+def test_library():
+    """Every effect of the library, on a key: it changes the sound and stays in bounds; pressure and each of its
+    settings change it, no two settings the same way; let go, the break is back."""
+    lib = library()
+    b = BANK[0]
+    spb = RATE * 60 / round(b.bpm10 / 10)
+    a0, a1, a2 = int(4 * spb), int(12 * spb), int(22 * spb)
+
+    def go(e, sets="", press=""):
+        return Run(start(0, f"fx 1 {e['name']}\n{sets}") + f"wait 4b\npad 1 down{press}\nwait 8b\npad 1 up\nwait 14b\n").x
+
+    dry = Run(start(0) + "wait 26b\n").x
+    bad, nsets, lo, hi = [], 0, (0.0, ""), (-99.0, "")
+    for e in lib:
+        x = go(e)
+        hold = x[a0:a1]
+        lvl = rms_db(hold)
+        if np.array_equal(hold, dry[a0:a1]):
+            bad.append(f"{e['name']} does nothing")
+        if not np.isfinite(x).all() or np.abs(x).max() > 0.98:
+            bad.append(f"{e['name']} leaves the bounds")
+        if e["name"] not in ("KILL", "STOP"):                # those two are silence by design
+            lo, hi = min(lo, (lvl, e["name"])), max(hi, (lvl, e["name"]))
+        tail = corr(x[a2:].mean(axis=1), dry[a2:a2 + len(x) - a2].mean(axis=1))
+        if tail < 0.97:
+            bad.append(f"{e['name']} does not give the break back (match {tail:.2f})")
+        if e["floor"] or e["x0"] == 0:                       # it answers pressure
+            if np.array_equal(go(e, press=" 20")[a0:a1], go(e, press=" 127")[a0:a1]):
+                bad.append(f"{e['name']} ignores pressure")
+        alts = {}
+        for st in e["sets"]:
+            alt = st["hi"] if abs(st["hi"] - st["d"]) >= abs(st["lo"] - st["d"]) else st["lo"]
+            y = go(e, f"kset 1 {st['name']} {alt}\n")[a0:a1]
+            nsets += 1
+            if np.array_equal(y, hold):
+                bad.append(f"{e['name']} {st['name']} changes nothing")
+            for other, z in alts.items():
+                if np.array_equal(y, z):
+                    bad.append(f"{e['name']} {st['name']} and {other} do the same")
+            alts[st["name"]] = y
+    say("library", not bad and len(lib) == 32 and lo[0] > -24 and hi[0] < -8,
+        f"{len(lib)} effects and their {nsets} settings each change the sound, held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
+        f"the break comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
+
+
+def test_keys():
+    """A key is a place for an effect: its lock sounds as its hold does, two keys can hold one effect two ways, a key
+    takes another effect while it is held, FX's unlock lets every lock go, and the ghost plays whatever the keys hold."""
+    out, ok = [], True
+    # the lock is the hold (a key that reads no pressure)
+    held = Run(start(0, "fx 1 WAH\nfx 2 TRIPLET\n") + "wait 4b\npad 1 down\npad 2 down\nwait 8b\npad 1 up\npad 2 up\nwait 4b\n")
+    lockd = Run(start(0, "fx 1 WAH\nfx 2 TRIPLET\n") + "wait 4b\nlock 1\nlock 2\nwait 8b\nunlock\nwait 4b\n")
+    same = np.array_equal(held.x, lockd.x) and bool((lockd.t["pads_on"][len(lockd.t["pads_on"]) // 2] & 3) == 3) and lockd.t["pads_on"][-1] == 0
+    ok &= same
+    out.append(f"locked sounds as held: {same}")
+    # one effect on two keys, each with its own settings
+    two = "fx 1 ROLL\nkset 1 RATE 4\nfx 2 ROLL\nkset 2 RATE 8\nkset 2 BEND 30\n"
+    one = "fx 1 SWEEP\nfx 2 ROLL\nkset 2 RATE 8\nkset 2 BEND 30\n"
+    play2 = "wait 4b\npad 2 down 0\nwait 4b\npad 2 up\nwait 4b\n"
+    a = Run(start(0, two) + play2).x
+    b = Run(start(0, one) + play2).x
+    c = Run(start(0, two) + play2.replace("pad 2", "pad 1")).x
+    own = np.array_equal(a, b) and not np.array_equal(a, c)
+    ok &= own
+    out.append(f"two keys, one effect, two settings: {own}")
+    # SELECT while the key is held: the key has the new effect from then on, and RESET brings the scene's back
+    sw = Run(start(0, "fx 1 WAH\n") + "wait 4b\npad 1 down\nwait 4b\nmark swap\nfx 1 PUMP\nwait 4b\npad 1 up\nwait 2b\nmark reset\nreset\nwait 4b\npad 1 down\nwait 4b\n")
+    wah = Run(start(0, "fx 1 WAH\n") + "wait 4b\npad 1 down\nwait 8b\n")
+    crush = Run(start(0, "fx 1 PUMP\n") + "wait 4b\npad 1 down\nwait 8b\n")
+    m, r0 = sw.marks["swap"], sw.marks["reset"]
+    n = len(wah.x)
+    spb = RATE * 60 / round(BANK[0].bpm10 / 10)
+    q = int(spb)
+    swapped = (np.array_equal(sw.x[:m], wah.x[:m]) and not np.array_equal(sw.x[m:n], wah.x[m:n])
+               and corr(sw.mono[m + q:n], crush.mono[m + q:n]) > 0.99
+               and len(sw.x) - r0 > 6 * q and np.array_equal(sw.x[r0:], wah.x[:len(sw.x) - r0]))
+    ok &= swapped
+    out.append(f"a held key takes another effect, RESET brings the saved one back: {swapped}")
+    # the ghost plays what the keys hold, by the GHOST page's three knobs
+    keys = ["TRIPLET", "HALF", "BOUNCE", "BUILD", "WAH", "PUMP", "FLANGE", "CHOP", "PHASE", "KILL", "SHUFFLE"]
+    scene = "".join(f"fx {i + 1} {k}\n" for i, k in enumerate(keys)) + "set GHOST 100\nseed 6\n"
+    def used(extra):
+        r = Run(start(0, scene + extra) + "wait 256b\n", block=128)
+        bits = 0
+        for v in np.unique(r.t["pads_ghost"]):
+            bits |= int(v)
+        return bits, r
+    allb, r = used("")
+    cuts = sum(1 << i for i, k in enumerate(keys) if k in ("TRIPLET", "HALF", "BOUNCE", "SHUFFLE"))
+    build = 1 << keys.index("BUILD")
+    norolls, _ = used("set ROLLS 0\n")
+    nocol, _ = used("set COLORS 0\n")
+    ghost = (allb | build) == (1 << 11) - 1 and not allb & build and not norolls & cuts and nocol & ~(cuts | build) == 0 and bool(np.isfinite(r.x).all())
+    ok &= ghost
+    out.append(f"the ghost reaches for all ten keys it may, never for BUILD, and for none of a family whose knob is at 0: {ghost}")
+    say("keys", bool(ok), "; ".join(out))
+
+
 # ---------------------------------------------------------------- levels
 def db(v):
     return 20 * np.log10(max(v, 1e-9))
@@ -293,11 +412,18 @@ def test_levels():
         r = Run(f"set GHOST 0\nset DRIVE {d}\nstore\nreset\nplay\nwait 16b\n")
         dr.append((d, db(np.sqrt((r.x ** 2).mean())), np.abs(r.x).max()))
     drive_ok = max(v for _, v, _ in dr) - min(v for _, v, _ in dr) < 4.0 and all(p <= 0.98 for _, _, p in dr)
-    wild = Run("set GHOST 100\nset DRIVE 100\nset AGE 100\nseed 2\nstore\nreset\nplay\n" + "".join(f"latch {p}\n" for p in PADS if p not in ("STOP",)) + "wait 32b\n")
-    wild_ok = bool(np.isfinite(wild.x).all()) and np.abs(wild.x).max() <= 0.98
+    # everything at once: the whole library, eleven effects at a time, locked on, with the ghost all in
+    names = [e["name"] for e in library() if e["name"] not in ("STOP", "KILL")]
+    wild_pk, wild_ok = 0.0, True
+    for i in range(0, len(names), 10):
+        part = names[i:i + 10]
+        wild = Run("set GHOST 100\nset DRIVE 100\nset AGE 100\nseed 2\n" + "".join(f"fx {k + 1} {p}\n" for k, p in enumerate(part)) + "store\nreset\nplay\n"
+                   + "".join(f"lock {k + 1}\n" for k in range(len(part))) + "wait 32b\n")
+        wild_ok &= bool(np.isfinite(wild.x).all()) and np.abs(wild.x).max() <= 0.98
+        wild_pk = max(wild_pk, float(np.abs(wild.x).max()))
     say("levels", bool(ok and spread < 5 and drive_ok and wild_ok),
         f"breaks {min(r[2] for r in rows):.1f} to {max(r[2] for r in rows):.1f} dB RMS, peaks to {max(r[1] for r in rows):.1f} dB; "
-        f"DRIVE 0/20/50/100: " + "/".join(f"{v:.1f}" for _, v, _ in dr) + f" dB; everything latched peaks at {db(np.abs(wild.x).max()):.1f} dB")
+        f"DRIVE 0/20/50/100: " + "/".join(f"{v:.1f}" for _, v, _ in dr) + f" dB; the whole library locked on, ten effects at a time, peaks at {db(wild_pk):.1f} dB")
 
 
 # ---------------------------------------------------------------- the tape loop
@@ -372,22 +498,22 @@ def test_hands():
     """The firmware's keys come by a queue of their own (the timer interrupt writes it). They must do exactly what
     the main loop's events do, and the two queues together must lose nothing."""
     play = ("wait 2b\nkey 5 down 110\nwait 1b\nkey 9 down 60\nwait 2e\nkey 5 up\nkey 9 up\nwait 1b\n"
-            "pad ROLL down 40\nwait 1b\npress ROLL 120\nwait 1b\npad ROLL up\nlatch COMB\nwait 2b\nkey 2 down\n"
-            "pad DIVE down 90\nwait 3e\nkey 2 up\npad DIVE up\nlatch COMB\nwait 2b\n")
+            "pad ROLL down 40\nwait 1b\npress ROLL 120\nwait 1b\npad ROLL up\nlock COMB\nwait 2b\nkey 2 down\n"
+            "pad BEND down 90\nwait 3e\nkey 2 up\npad BEND up\nunlock COMB\nwait 2b\n")
     a = Run(start(0, "set GHOST 35\nseed 5\n") + play, block=128).x
     b = Run(start(0, "set GHOST 35\nseed 5\n") + "hands on\n" + play, block=128).x
     same = len(a) == len(b) and bool((a == b).all())
-    # a burst: 40 keys from the hands and a lock, a fill and a tape grab from the main loop inside one block
+    # a burst: 40 keys from the hands and a KEEP, a fill and a tape grab from the main loop inside one block
     burst = "".join("key %d down\nkey %d up\n" % (1 + k % 16, 1 + k % 16) for k in range(20))
-    r = Run(start(0) + "wait 4b\nhands on\n" + burst + "key 7 down\nlock\nfill on\ntape\nwait 1k\nmark after\nwait 2b\n", block=128)
+    r = Run(start(0) + "wait 4b\nhands on\n" + burst + "key 7 down\nkeep\nfill on\ntape\nwait 1k\nmark after\nwait 2b\n", block=128)
     k = int(np.searchsorted(r.t["frame"], r.marks["after"]))
-    took = r.t["key_slice"][k] == 6 and r.t["locked"][k] == 1 and r.t["fill"][k] == 1 and r.t["tape"][k] != 0
-    say("hands", same and bool(took), f"keys, pads and latches sent by the hands' queue make the same samples as the main loop's "
+    took = r.t["key_slice"][k] == 6 and r.t["keep"][k] == 1 and r.t["fill"][k] == 1 and r.t["tape"][k] != 0
+    say("hands", same and bool(took), f"white and black keys sent by the hands' queue make the same samples as the main loop's "
         f"({len(a)} frames, {'identical' if same else 'DIFFERENT'}); 41 key events and three of the main loop's in one block all land")
 
 
-TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_lock,
-         test_controls, test_levels, test_tape, test_scene, test_blocks, test_idle, test_hands]
+TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
+         test_controls, test_library, test_keys, test_levels, test_tape, test_scene, test_blocks, test_idle, test_hands]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

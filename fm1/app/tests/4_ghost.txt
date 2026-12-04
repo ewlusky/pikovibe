@@ -1,4 +1,4 @@
-# PIKOVIBE FM-1 in the host simulator: the ghost, FILL, LOCK and RESET; a scene lands on the bar.
+# PIKOVIBE FM-1 in the host simulator: the ghost, FILL, KEEP and RESET; a scene lands on the bar.
 wait 700
 master 4096
 # scene 16 has no ghost: two bars, and nothing happened
@@ -8,20 +8,20 @@ wait 3200
 expect ghost_marks 0
 expect my_marks 0
 expect pads_ghost 0
-# LOCK: one slice played by hand, locked: it comes round again with no hands, until SEQ frees it
+# KEEP: one slice played by hand, kept: it comes round again with no hands, until SEQ frees it
 tapkey w7 110
 wait 400
 expect my_marks >0
 tap SEQ
 wait 40
-expect locked 1
-shot locked.png
+expect keep 1
+shot keep.png
 wait 3300
 expect my_marks 0
 expect ghost_marks >0
 tap SEQ
 wait 40
-expect locked 0
+expect keep 0
 wait 3300
 expect ghost_marks 0
 # FILL: ARP held, the ghost is all in; let go, it is gone again
@@ -51,15 +51,20 @@ wait 6000
 wavstop
 expect ghost_marks >4
 shot mash.png
-# everything on: a latch, the lock, a knob moved. Hold HOME: all of it back as saved, the bar from its start
-press FX
-tapkey b5
-release FX
+# everything on: a key locked, another key given another effect, KEEP, a knob moved. Hold HOME: all of it back as
+# saved, the bar from its start (scene 12's sixth key holds CRUSH, the library's 18th; the next one is RING)
+key b5 down 100 60
+wait 40
+turn K4 1
+turn SELECT 1
+key b5 up
+wait 40
 tap SEQ
 turn K1 -20
 wait 40
-expect latched 32
-expect locked 1
+expect v.locks 32
+expect v.key6 18
+expect keep 1
 expect v.GHOST 65
 expect dirty 1
 press HOME
@@ -67,8 +72,9 @@ wait 700
 expect steps <2
 release HOME
 wait 40
-expect locked 0
-expect latched 0
+expect keep 0
+expect v.locks 0
+expect v.key6 17
 expect v.GHOST 85
 expect dirty 0
 expect run 1

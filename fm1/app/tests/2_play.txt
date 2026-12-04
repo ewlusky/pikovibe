@@ -64,7 +64,7 @@ expect apart <12
 turn ALGO -1
 wait 200
 expect brk 0
-# MIDI: note 36 is slice 1, note 60 the first pad
+# MIDI: note 36 is slice 1, note 60 the first black key
 midi 90 24 64
 wait 20
 expect key_slice 0

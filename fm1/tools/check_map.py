@@ -11,9 +11,16 @@ Everything a control does is written once, in app/pv_map.h. This script reads th
     on two buttons;
   - the firmware (app/app.c) handles an action in two places or in none, or reads the knobs or the buttons anywhere
     but through the tables;
-  - a pad has no page of its own, or says it answers pressure on a key that has none;
+  - two effects of the library share a name or a tag, an effect's name and description do not fit the screen's line,
+    an effect has a fourth setting (the fourth knob is every key's lock), a setting's name does not fit its knob's
+    cell, the engine never reads an effect or one of its settings, or reads a setting the library does not list;
+  - a black key holds nothing or two things, no knob picks a held key's effect, or the firmware sets a key's lock or
+    its effect anywhere but in the one place (K4 and FX; SELECT);
+  - a factory scene puts an effect on a key that is not in the library, or sets a number that key's effect does not
+    have, or one out of its range;
   - the manual's tables (README.md, between the map:begin and map:end marks) are not the ones this file gives.
-That each setting changes the sound, and no two in the same way, is measured by test/test_engine.py ("controls").
+That each setting changes the sound, and no two in the same way, is measured by test/test_engine.py ("controls",
+"library").
 
     check_map.py           check; exit 1 and say why when something is wrong
     check_map.py --write   write the manual's tables into README.md first
@@ -31,6 +38,9 @@ BUTTONS = ["B_FX", "B_SEL", "B_ENV", "B_LFO", "B_EDIT", "B_GLO", "B_HOME", "B_SA
            "B_REC", "B_OCTDN", "B_OCTUP"]                      # fm1-base include/plat.h
 KNOBS = ["EN_SELECT", "EN_ALGO", "EN_PRESET", "EN_K1", "EN_K2", "EN_K3", "EN_K4"]
 FRONT = ["PG_TOP", "PG_PLAY", "PG_GHOST", "PG_FEEL", "PG_SLICE", "PG_TAPE"]
+FAMS = {"FAM_ROLL": "ROLLS", "FAM_WARP": "WARPS", "FAM_COLOR": "COLORS", "FAM_NONE": ""}
+LINE = 44                                                      # an effect's name and what it does, on the screen's line
+CELL = 8                                                       # a setting's name over its knob
 
 errors = []
 
@@ -110,10 +120,16 @@ def check(text, app, engine, doc):
     actions = [r[0] for r in macro(text, "PV_ACTIONS")]
     buttons = [dict(btn=r[0], name=r[1], tap=r[2], held=r[3], hold=r[4], text=r[5]) for r in macro(text, "PV_BUTTONS")]
     knobs = [dict(enc=r[0], name=r[1], job=r[2], arg=r[3], text=r[4]) for r in macro(text, "PV_KNOBS")]
-    pads = [dict(id=r[0], page=r[1], name=r[2], tag=r[3], what=r[4], press=r[5]) for r in macro(text, "PV_PADS")]
+    fxs = [dict(id=r[0], name=r[1], tag=r[2], group=r[3], fam=r[4], gw=int(r[5]), glo=int(r[6]), ghi=int(r[7]), gsh=r[8],
+                x0=int(r[9]), floor=int(r[10]), what=r[11], press=r[12], more=r[13], sets=[]) for r in macro(text, "PV_FX")]
+    fxps = [dict(fx=r[0], slot=int(r[1]), name=r[2], kind=r[3], lo=int(r[4]), hi=int(r[5]), dflt=int(r[6]),
+                 list=re.sub(r"^PV_BARS6$", re.search(r'#define PV_BARS6 "([^"]*)"', text).group(1), r[7]), help=r[8])
+            for r in macro(text, "PV_FXP")]
+    keys = [(int(r[0]), r[1]) for r in macro(text, "PV_KEYS")]
     panel = macro(text, "PV_PANEL")
-    npress = int(re.search(r"#define PV_PRESS_PADS (\d+)", text).group(1))
+    nkeys = int(re.search(r"#define PV_NKEYS (\d+)", text).group(1))
     page_ids = [p["id"] for p in pages]
+    by_fx = {f["id"]: f for f in fxs}
 
     # ---- the settings
     app_reads = re.sub(r"PK_FACTORY\[\] = \{.*?\n\};", "", app, flags=re.S)   # (a factory scene's value is not a reader)
@@ -153,10 +169,9 @@ def check(text, app, engine, doc):
         for slot in range(4):
             if (pg, slot) not in at:
                 bad("%s: knob %d does nothing" % (pg, slot + 1))
-    pad_names = {p["name"] for p in pads}
     for name in front:
-        if name in pad_names:
-            bad("the setting %s and the pad %s share a name" % (front[name], name))
+        if name in [f["name"] for f in fxs]:
+            bad("the setting %s and the effect %s share a name" % (front[name], name))
 
     # ---- the buttons
     cells = {}
@@ -178,6 +193,7 @@ def check(text, app, engine, doc):
             cells[a] = b["btn"]
         if not b["text"]:
             bad("%s: the manual has nothing to say about it" % b["btn"])
+    nact = len(cells)
     for a in actions:
         if a == "A_NONE":
             continue
@@ -189,19 +205,12 @@ def check(text, app, engine, doc):
     for a in set(re.findall(r"\bcase (A_\w+):", app)):
         if a not in actions:
             bad("app.c handles %s, which is not in PV_ACTIONS" % a)
-    # the buttons are read in pk_input, which dispatches every press by the table, and once more in pk_held_now, by
-    # which the timer interrupt asks whether one held job's button is down (the table says which button)
+    # the buttons are read in pk_input, which dispatches every press by the table, and nowhere else
     def body(name):
         m = re.search(r"^[\w \*]*\b%s\([^)]*\)\n\{\n.*?^\}" % name, app, re.S | re.M)
         return m.group(0) if m else ""
-    reads = len(re.findall(r"\bplat_buttons\(", app))
-    if reads != 2 or len(re.findall(r"\bplat_buttons\(", body("pk_input"))) != 1 or \
-            len(re.findall(r"\bplat_buttons\(", body("pk_held_now"))) != 1:
-        bad("app.c reads the buttons in more than one place (pk_input dispatches them by the table; pk_held_now asks "
-            "whether one held job's button is down)")
-    for a in re.findall(r"\bpk_held_now\((\w+)\)", app):
-        if a != "act" and a not in [x["held"] for x in buttons if x["held"] != "A_NONE"]:
-            bad("pk_held_now asks for %s, which is no button's held job" % a)
+    if len(re.findall(r"\bplat_buttons\(", app)) != 1 or len(re.findall(r"\bplat_buttons\(", body("pk_input"))) != 1:
+        bad("app.c reads the buttons in more than one place (pk_input dispatches them by the table)")
     if len(re.findall(r"\bplat_enc\(", app)) != 1:
         bad("app.c reads the knobs in more than one place")
     for pg in pages:                                           # a front page's button is the one the table gives it
@@ -224,7 +233,7 @@ def check(text, app, engine, doc):
         if job in jobs:
             bad("two knobs do the same thing: %s %s" % job)
         jobs.add(job)
-        if k["job"] == "KJ_PARAM":
+        if k["job"] in ("KJ_PARAM", "KJ_PICK"):
             p = [x for x in params if x["id"] == k["arg"]]
             if not p or p[0]["page"] != "PG_TOP":
                 bad("%s: %s is not a setting of the top row" % (k["enc"], k["arg"]))
@@ -233,31 +242,120 @@ def check(text, app, engine, doc):
             bad("no knob turns setting %d of the page shown" % (slot + 1))
     if ("KJ_SCENE", "") not in jobs:
         bad("no knob picks the scene")
+    if len([k for k in knobs if k["job"] == "KJ_PICK"]) != 1:
+        bad("no knob gives a held key its effect, or two do")
     for p in params:
         if p["page"] == "PG_TOP":
-            by_knob = ("KJ_PARAM", p["id"]) in jobs
+            by_knob = ("KJ_PARAM", p["id"]) in jobs or ("KJ_PICK", p["id"]) in jobs
             by_btn = p["id"] == "P_PITCH" and "A_PITCH_DN" in cells and "A_PITCH_UP" in cells
             if by_knob == by_btn:
                 bad("%s: on a knob and on buttons, or on neither" % p["id"])
 
-    # ---- the pads
-    if len(pads) != 11:
-        bad("%d pads for 11 black keys" % len(pads))
-    for what in ("page", "tag", "name"):
-        vals = [p[what] for p in pads]
-        for v in set(vals):
+    # ---- the library
+    for what in ("id", "name", "tag"):
+        vals = [f[what] for f in fxs]
+        for v in sorted(set(vals)):
             if vals.count(v) != 1:
-                bad("two pads share the %s %s" % (what, v))
-    for i, p in enumerate(pads):
-        if len(p["tag"]) != 3:
-            bad("%s: its tag is not three letters" % p["id"])
-        if p["page"] in FRONT or p["page"] not in page_ids:
-            bad("%s has no page of its own" % p["id"])
-        if (i < npress) != bool(p["press"]):
-            bad("%s: pressure on a key that has none, or none on a key that has it" % p["id"])
-    for pg in page_ids:
-        if pg not in FRONT and pg not in [p["page"] for p in pads]:
-            bad("%s is no pad's page" % pg)
+                bad("two effects share the %s %s" % (what, v))
+    for f in fxs:
+        if not 2 <= len(f["tag"]) <= 3:
+            bad("%s: its tag is not two or three letters" % f["id"])
+        if not f["what"]:
+            bad("%s: the screen has nothing to say about it" % f["id"])
+        if len(f["name"]) + len(f["what"]) > LINE:
+            bad("%s: its name and what it does (%d letters) do not fit the screen's line (%d)" % (f["id"], len(f["name"]) + len(f["what"]), LINE))
+        if f["fam"] not in FAMS:
+            bad("%s: %s is no family of the ghost's" % (f["id"], f["fam"]))
+        elif (f["fam"] == "FAM_NONE") != (f["gw"] == 0):
+            bad("%s: the ghost may throw it and never does, or may not and does" % f["id"])
+        elif f["gw"] and not 1 <= f["glo"] <= f["ghi"] <= 8:
+            bad("%s: the ghost would hold it for %d to %d steps" % (f["id"], f["glo"], f["ghi"]))
+        if not 0 <= f["x0"] <= 100 or f["floor"] not in (0, 1):
+            bad("%s: its depth or its floor is out of range" % f["id"])
+        if f["floor"] and not f["press"]:
+            bad("%s: it answers pressure and the manual does not say how" % f["id"])
+        if not re.search(r"\b(fx_on|fx_xs|fx_x)\[%s\]" % f["id"], engine):
+            bad("%s is read by nobody (pv_engine.c)" % f["id"])
+    seen = set()
+    for p in fxps:
+        f = by_fx.get(p["fx"])
+        tag = "%s %s" % (p["fx"], p["name"])
+        if not f:
+            bad("%s: a setting of an effect the library does not have" % tag)
+            continue
+        if not 0 <= p["slot"] <= 2:
+            bad("%s: knob %d is not an effect's (the fourth is every key's lock)" % (tag, p["slot"] + 1))
+            continue
+        if (p["fx"], p["slot"]) in seen:
+            bad("%s: two settings on knob %d" % (tag, p["slot"] + 1))
+        seen.add((p["fx"], p["slot"]))
+        if p["name"] in [x["name"] for x in f["sets"]]:
+            bad("%s: two of its knobs share the name" % tag)
+        if not p["name"] or len(p["name"]) > CELL or p["name"] == "LOCK":
+            bad("%s: the name does not fit its knob's cell (%d letters), or is the lock's" % (tag, CELL))
+        if not p["lo"] <= p["dflt"] <= p["hi"]:
+            bad("%s: its default %d is outside %d..%d" % (tag, p["dflt"], p["lo"], p["hi"]))
+        if p["kind"] == "PK_LIST" and len(p["list"].split("|")) != p["hi"] - p["lo"] + 1:
+            bad("%s: %d names for %d values" % (tag, len(p["list"].split("|")), p["hi"] - p["lo"] + 1))
+        if p["kind"] == "PK_LIST" and max(len(x) for x in p["list"].split("|")) > CELL:
+            bad("%s: a value's name does not fit its knob's cell" % tag)
+        if not p["help"]:
+            bad("%s: the manual has nothing to say about it" % tag)
+        if not re.search(r"\bf(pct|bip|int)\(%s, %d\)" % (p["fx"], p["slot"]), engine):
+            bad("%s is read by nobody (pv_engine.c)" % tag)
+        f["sets"].append(p)
+    for f in fxs:
+        if sorted(x["slot"] for x in f["sets"]) != list(range(len(f["sets"]))):
+            bad("%s: its settings skip a knob" % f["id"])
+    for fx, slot in set(re.findall(r"\bf(?:pct|bip|int)\((FX_\w+), (\d)\)", engine)):
+        if (fx, int(slot)) not in seen:
+            bad("pv_engine.c reads setting %d of %s, which the library does not list" % (int(slot) + 1, fx))
+
+    # ---- the keys
+    if nkeys != 11:
+        bad("%d black keys" % nkeys)
+    for k in range(nkeys):
+        n = [x[0] for x in keys].count(k)
+        if n != 1:
+            bad("key %d holds %s" % (k + 1, "nothing" if n == 0 else "two things"))
+    for k, fx in keys:
+        if fx not in by_fx:
+            bad("key %d holds %s, which is not in the library" % (k + 1, fx))
+    if len(re.findall(r"\bpk_set\(P_LOCKS,", app)) != 2 or len(re.findall(r"\bpk_set\(P_LOCKS,", body("pk_lock"))) != 1 or \
+            len(re.findall(r"P_LOCKS\] *=[^=]", app)):
+        bad("app.c sets the locks in more than the two places (pk_lock: K4 with a key held; A_UNLOCK: every one off)")
+    if len(re.findall(r"\bpv_key_set\(", app)) != 2 or len(re.findall(r"\bpv_key_set\(", body("pk_pick"))) != 1 or \
+            len(re.findall(r"\bpv_key_set\(", body("pk_factory"))) != 1:
+        bad("app.c gives a key its effect in more than one place (pk_pick: SELECT with the key held)")
+
+    # ---- the factory scenes (app.c): what each puts on the keys, and the numbers it sets
+    scenes = [(m[0].strip(), [x.strip() for x in m[1].split(",")])
+              for m in re.findall(r"/\*\s*\d+\s+(\w+)\s*\*/\s*PK_K\(([^)]*)\)", app)]
+    if len(scenes) != 16:
+        bad("%d factory scenes' keys in app.c (PK_LAYOUT), not 16" % len(scenes))
+    for i, (name, row) in enumerate(scenes):
+        if len(row) != nkeys:
+            bad("scene %d: %d effects for %d keys" % (i + 1, len(row), nkeys))
+        for x in row:
+            if "FX_" + x not in by_fx:
+                bad("scene %d: %s is not in the library" % (i + 1, x))
+    fact = re.search(r"PK_FACTORY\[\] = \{(.*?)\n\};", app, re.S)
+    by_param = {p["id"]: p for p in params}
+    for sc, what, v in re.findall(r"\{(\d+), (P_\w+(?:\(\d+, \d\))?), (-?\d+)\}", fact.group(1) if fact else ""):
+        sc, v = int(sc), int(v)
+        m = re.match(r"P_KEYP\((\d+), (\d)\)", what)
+        if m:
+            k, slot = int(m[1]), int(m[2])
+            f = by_fx.get("FX_" + scenes[sc][1][k]) if sc < len(scenes) and k < len(scenes[sc][1]) else None
+            st = [x for x in (f["sets"] if f else []) if x["slot"] == slot]
+            if not st:
+                bad("scene %d: key %d (%s) has no setting %d" % (sc + 1, k + 1, f["name"] if f else "?", slot + 1))
+            elif not st[0]["lo"] <= v <= st[0]["hi"]:
+                bad("scene %d: key %d's %s %s at %d is outside %d..%d" % (sc + 1, k + 1, f["name"], st[0]["name"], v, st[0]["lo"], st[0]["hi"]))
+        elif what not in by_param:
+            bad("scene %d sets %s, which is no setting" % (sc + 1, what))
+        elif not by_param[what]["lo"] <= v <= by_param[what]["hi"]:
+            bad("scene %d: %s at %d is outside %d..%d" % (sc + 1, what, v, by_param[what]["lo"], by_param[what]["hi"]))
 
     # ---- the manual's tables
     by_page = {}
@@ -280,15 +378,24 @@ def check(text, app, engine, doc):
             out.append("")
     out += ["### The top row", "", "| Setting | Control | Range | Starts at | What it does |", "|---|---|---|---|---|"]
     for p in by_page.get("PG_TOP", []):
-        ctl = [k["name"] for k in knobs if k["job"] == "KJ_PARAM" and k["arg"] == p["id"]] or ["OCT- and OCT+"]
+        ctl = [k["name"] for k in knobs if k["job"] in ("KJ_PARAM", "KJ_PICK") and k["arg"] == p["id"]] or ["OCT- and OCT+"]
         out.append("| %s | %s | %s | %s | %s |" % (p["name"], ctl[0], range_text(p), "the first" if p["kind"] == "PK_NAME"
                                                  else value_text(p, p["dflt"]), p["help"]))
-    out += ["", "### Pads (the black keys, left to right)", "",
-            "| Pad | What it does | Pressing harder | Its knobs while held |", "|---|---|---|---|"]
-    for p in pads:
-        ks = sorted(by_page.get(p["page"], []), key=lambda x: x["slot"])
-        out.append("| %s | %s | %s | %s |" % (p["name"], p["what"], p["press"] or "(no pressure on this key)",
-                                             "; ".join("K%d %s: %s" % (k["slot"] + 1, k["name"], k["help"]) for k in ks) or "none"))
+    out += ["", "### The effects (SELECT's order)", "",
+            "Any of them can sit on any black key. K1 to K3 are the effect's own settings while its key is held; K4 is the key's lock. "
+            "The last column is the GHOST page's knob that decides how often the ghost reaches for a key with that effect.", "",
+            "| Effect | Kind | What it does | Pressing harder | Its knobs while the key is held | Ghost |", "|---|---|---|---|---|---|"]
+    for f in fxs:
+        cells = ["K%d **%s** (%s, starts at %s): %s" % (x["slot"] + 1, x["name"], range_text(x), value_text(x, x["dflt"]), x["help"])
+                 for x in sorted(f["sets"], key=lambda x: x["slot"])]
+        out.append("| %s | %s | %s | %s | %s | %s |" % (
+            f["name"], f["group"], (f["what"][:1].upper() + f["what"][1:] + ". " + f["more"]).strip(), f["press"] or "(no change)",
+            "<br>".join(cells) or "none", FAMS.get(f["fam"], "") or "never"))
+    out += ["", "### What the black keys hold in each factory scene", "",
+            "Left to right. The first eight keys feel pressure; the last three are switches.", "",
+            "| Scene | " + " | ".join(str(i + 1) for i in range(nkeys)) + " |", "|---|" + "---|" * nkeys]
+    for i, (name, row) in enumerate(scenes):
+        out.append("| %d %s | %s |" % (i + 1, name, " | ".join(row)))
     out += ["", "<!-- map:end -->"]
     tables = "\n".join(out)
     if doc is None:
@@ -299,9 +406,9 @@ def check(text, app, engine, doc):
             bad("README.md has no map:begin / map:end marks")
         elif m.group(0) != tables:
             bad("README.md's tables are not pv_map.h's: run tools/check_map.py --write")
-    return list(errors), tables, ("%d settings on %d pages, %d buttons with %d actions, %d knobs, %d pads: one job each, "
-                                  "nothing idle, the manual in step" % (len(params), len(pages), len(buttons), len(cells),
-                                                                        len(knobs), len(pads)))
+    return list(errors), tables, ("%d settings on %d pages, %d buttons with %d actions, %d knobs, %d effects with %d settings on "
+                                  "%d keys, %d factory scenes: one job each, nothing idle, the manual in step"
+                                  % (len(params), len(pages), len(buttons), nact, len(knobs), len(fxs), len(fxps), nkeys, len(scenes)))
 
 
 # The check checked: each of these breaks one rule in a copy of the texts, and the check must say so.
@@ -330,23 +437,45 @@ BREAKS = [
     ("a job the firmware never does", "app", "    case A_TAP:\n", "    case A_NONE:\n", "app.c handles A_TAP in 0 places"),
     ("the buttons read behind the table's back", "app", "void app_input_only(void) {",
      "static uint32_t pk_extra(void) { return plat_buttons(); }\nvoid app_input_only(void) {", "reads the buttons in more than one place"),
-    ("a held job asked for that no button has", "app", "pk_held_now(A_LATCH)", "pk_held_now(A_PLAY)",
-     "pk_held_now asks for A_PLAY, which is no button's held job"),
     ("a knob read behind the table's back", "app", "void app_input_only(void) {",
      "static int32_t pk_extra(void) { return plat_enc(EN_K1); }\nvoid app_input_only(void) {", "reads the knobs in more than one place"),
     ("a page's button that is another's", "map", 'X(PG_GHOST,   "GHOST",   "LFO")', 'X(PG_GHOST,   "GHOST",   "ENV")',
      "PG_GHOST: PV_PAGES says its button is ENV"),
-    ("a knob left out", "map", '    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth")', '', "EN_K4 is in PV_KNOBS 0 times"),
+    ("a knob left out", "map", '    X(EN_K3,     "K3",        KJ_SLOT,  2,       "the third") \\\n', '', "EN_K3 is in PV_KNOBS 0 times"),
     ("two knobs with one job", "map", 'X(EN_K2,     "K2",        KJ_SLOT,  1,', 'X(EN_K2,     "K2",        KJ_SLOT,  0,',
      "two knobs do the same thing"),
     ("a setting on a knob and on buttons", "map", 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_BREAK,', 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_PITCH,',
      "P_PITCH: on a knob and on buttons"),
     ("a top-row setting on nothing", "map", 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_BREAK,', 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_PITCH,',
      "P_BREAK: on a knob and on buttons, or on neither"),
-    ("a setting and a pad with one name", "map", '"DJ FILTER", PK_BI,', '"FILTER",    PK_BI,', "and the pad FILTER share a name"),
-    ("two pads with one tag", "map", '"DIVE",    "DIV"', '"DIVE",    "ROL"', "two pads share the tag ROL"),
-    ("pressure promised on a key without it", "map", '"plays backwards, in time",                           "")',
-     '"plays backwards, in time",                           "faster")', "PAD_REVERSE: pressure on a key that has none"),
+    ("a setting and an effect with one name", "map", '"GATE",    PK_PCT,    5, 100, 100', '"ROLL",    PK_PCT,    5, 100, 100',
+     "and the effect ROLL share a name"),
+    ("two effects with one name", "map", 'X(FX_BOUNCE,  "BOUNCE",', 'X(FX_BOUNCE,  "ROLL",', "two effects share the name ROLL"),
+    ("two effects with one tag", "map", '"BOUNCE",  "BNC"', '"BOUNCE",  "ROL"', "two effects share the tag ROL"),
+    ("a description too long for the screen", "map", '"the beat in triplets"', '"the beat in triplets, and a good deal more than fits"',
+     "do not fit the screen's line"),
+    ("an effect with a fourth setting", "map", 'X(FX_TRIPLET, 0, "PICK",', 'X(FX_TRIPLET, 3, "PICK",', "the fourth is every key's lock"),
+    ("two settings of an effect on one knob", "map", 'X(FX_ROLL,    1, "BEND",', 'X(FX_ROLL,    0, "BEND",', "two settings on knob 1"),
+    ("an effect's settings that skip a knob", "map", 'X(FX_BEND,    1, "GLIDE",', 'X(FX_BEND,    2, "GLIDE",', "FX_BEND: its settings skip a knob"),
+    ("a setting's name too long for its cell", "map", '"FEEDBACK", PK_PCT', '"FEEDBACKS", PK_PCT', "does not fit its knob's cell"),
+    ("an effect's setting nobody reads", "engine", "fbip(FX_ROLL, 2)", "fbip(FX_ROLL, 1)", "FX_ROLL RAMP is read by nobody"),
+    ("a setting read that the library does not list", "engine", "fint(FX_TRIPLET, 0)", "fint(FX_TRIPLET, 1)",
+     "reads setting 2 of FX_TRIPLET, which the library does not list"),
+    ("an effect nobody reads", "engine", "fx_xs[FX_RADIO]", "fx_xs[FX_WAH]", "FX_RADIO is read by nobody"),
+    ("an effect the ghost may throw and never does", "map", '"CUT",    FAM_ROLL,  1, 4, 8, GH_FULL, 100, 0, "repeats like', '"CUT",    FAM_ROLL,  0, 4, 8, GH_FULL, 100, 0, "repeats like',
+     "the ghost may throw it and never does"),
+    ("a key that holds nothing", "map", " X(10, FX_REVERSE)", "", "key 11 holds nothing"),
+    ("a key with an effect that is not there", "map", "X(10, FX_REVERSE)", "X(10, FX_NOTHING)", "key 11 holds FX_NOTHING"),
+    ("no knob for a key's effect", "map", 'KJ_PICK,  P_TEMPO,', 'KJ_PARAM, P_TEMPO,', "no knob gives a held key its effect"),
+    ("a lock set behind K4's back", "app", "void app_input_only(void) {",
+     "static void pk_extra(void) { pk_set(P_LOCKS, 1); }\nvoid app_input_only(void) {", "sets the locks in more than the two places"),
+    ("a key's effect changed behind SELECT's back", "app", "void app_input_only(void) {",
+     "static void pk_extra(void) { pv_key_set(pk_s.scn[0], 0, 1); }\nvoid app_input_only(void) {", "gives a key its effect in more than one place"),
+    ("a factory scene with an effect that is not there", "app", "PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET,", "PK_K(ROLL, BOUNCE, BEND, STOP, NOTHING,",
+     "scene 2: NOTHING is not in the library"),
+    ("a factory scene's number for a setting its key has not got", "app", "{3, P_KEYP(1, 0), 7}", "{3, P_KEYP(3, 2), 7}",
+     "scene 4: key 4 (TRIPLET) has no setting 3"),
+    ("a factory scene's number out of range", "app", "{10, P_KEYP(8, 1), 75}", "{10, P_KEYP(8, 1), 175}", "is outside 0..100"),
     ("the manual out of step", "doc", "| PLAY | Start and stop.", "| PLAY | Stop and start.", "README.md's tables are not pv_map.h's"),
 ]
 

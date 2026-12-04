@@ -12,8 +12,9 @@ expect v.TEMPO 165
 expect v.BREAK 0
 expect v.GHOST 25
 expect tape 0
-expect locked 0
-expect latched 0
+expect keep 0
+expect v.locks 0
+expect v.key1 0
 shot boot.png
 leds
 # the five pages, each on its own button
