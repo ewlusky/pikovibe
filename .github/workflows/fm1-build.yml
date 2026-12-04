@@ -1,6 +1,6 @@
 # PIKOVIBE, FM-1 edition (fm1/): tests it and builds its package on GitHub.
 #   check    the control map's check (one job a control, nothing idle, the manual in step) and the engine's bench
-#            tests (the playhead against the sound, RESET, the ghost, the lock, the tape, the levels)
+#            tests (the playhead against the sound, RESET, the ghost, KEEP, the library and the keys, the tape, the levels)
 #   host     the app in fm1-base's host simulator on the runner: the scripts in fm1/app/tests press the buttons and
 #            the keys, the log says what was checked, the screenshots are in the log as base64 PNG
 #   package  the real thing: fm1/out/pikovibe-fm1-<version>.fwsc, identity FM-1_951

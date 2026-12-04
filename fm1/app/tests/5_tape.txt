@@ -34,29 +34,31 @@ turn K3 1
 expect v.TSPEED 2
 turn K2 -10
 expect v.TLEVEL 70
-# another break over the loop, a pad latched, a slice under a finger: the picture for the page
+# another break over the loop, a key locked (scene 2's eighth: COMB), a slice under a finger: the picture for the page
 turn ALGO 2
-press FX
-tapkey b7
-release FX
+key b7 down 100 60
+wait 40
+turn K4 1
+key b7 up
+wait 40
 tap HOME
 wait 1400
 key w9 down 115
 wait 60
 expect tape 2
-expect latched 128
+expect v.locks 128
 expect key_slice 9
 shot screen.png
 key w9 up
-# and with ROLL leant on: its own page under the pads
+# and with ROLL leant on: the key's own page, its three settings and its lock
 key b0 down 100 70
 wait 500
 expect page 6
-shot screen_pad.png
+shot screen_key.png
 key b0 up
 tap FX
 wait 60
-expect latched 0
+expect v.locks 0
 # a hold wipes the loop
 press REC
 wait 700

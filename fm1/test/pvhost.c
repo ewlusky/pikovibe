@@ -5,16 +5,19 @@
  *
  * A script is one command a line ('#' starts a comment):
  *   seed N                  the ghost's dice
- *   set NAME VALUE          a setting by its name in pv_map.h without the P_ (GHOST, ROLL_RATE ...), in display units
+ *   set NAME VALUE          a panel setting by its name in pv_map.h without the P_ (GHOST, TLEVEL ...), in display units
+ *   fx KEY EFFECT           black key KEY takes the effect (ROLL, WAH ...), with the effect's own defaults
+ *   kset KEY NAME VALUE     a setting of the effect on the key, by its name on the screen (RATE, DEPTH ...)
+ *   lock KEY | unlock KEY | unlock      the key's lock on, off; every lock off
+ *                           KEY is 1..11 from the left, or an effect's name: the first key that holds it
  *   store                   the settings as they are become the scene (what reset and scene go back to)
  *   scene                   the stored scene, on the next bar          scene now: at once
  *   reset                   RESET to the stored scene
  *   play | stop
  *   key N down [VEL] | key N up        a white key, 1..16
- *   pad NAME down [PRESSURE] | pad NAME up | press NAME PRESSURE     a black key by its pad's name; pressure 0..127
- *   latch NAME | unlatch | lock | fill on | fill off | tape | wipe
- *   hands [on|off]          keys, pads and latches go by the hands' queue (pv_hand_*) from here on, as the firmware
- *                           sends its own keys
+ *   pad KEY down [PRESSURE] | pad KEY up | press KEY PRESSURE     a black key; pressure 0..127
+ *   keep | fill on | fill off | tape | wipe
+ *   hands [on|off]          keys go by the hands' queue (pv_hand_*) from here on, as the firmware sends its own
  *   wait X                  let time pass: 2.5s seconds, 4b beats at the tempo now, 16e eighth notes, 10k blocks
  *   mark TEXT               a line in the trace
  * The trace has one row a block: what pv_ui said after it. */
@@ -25,7 +28,7 @@
 #include <time.h>
 #include "../app/pv_engine.h"
 
-static const char *const PNAME[P_COUNT] = {
+static const char *const PNAME[P_NGLOBAL] = {
 #define X(id, page, slot, name, kind, lo, hi, def, list, help) #id,
     PV_PARAMS(X)
 #undef X
@@ -40,19 +43,34 @@ static uint32_t blocks;
 
 static int param(const char *s)
 {
-    for (int i = 0; i < P_COUNT; i++)
+    for (int i = 0; i < P_NGLOBAL; i++)
         if (!strcmp(PNAME[i] + 2, s))
             return i;
     fprintf(stderr, "pvhost: no setting %s\n", s);
     exit(2);
 }
-static int pad(const char *s)
+static int effect(const char *s)
 {
-    for (int i = 0; i < PV_NPADS; i++)
-        if (!strcmp(pv_pad_name[i], s))
+    for (int i = 0; i < FX_COUNT; i++)
+        if (!strcmp(pv_fx[i].name, s))
             return i;
-    fprintf(stderr, "pvhost: no pad %s\n", s);
-    exit(2);
+    return -1;
+}
+static int pad(const char *s)                              /* a black key: its number from 1, or the effect it holds */
+{
+    int fx = effect(s), k = atoi(s) - 1;
+    if (fx >= 0) {
+        for (int i = 0; i < PV_NKEYS; i++)
+            if (pv_val[P_KEY(i)] == fx)
+                return i;
+        fprintf(stderr, "pvhost: no key holds %s\n", s);
+        exit(2);
+    }
+    if (k < 0 || k >= PV_NKEYS) {
+        fprintf(stderr, "pvhost: no key %s\n", s);
+        exit(2);
+    }
+    return k;
 }
 static void put16(FILE *f, int v) { fputc(v & 255, f); fputc((v >> 8) & 255, f); }
 static void put32(FILE *f, uint32_t v) { put16(f, (int)(v & 65535u)); put16(f, (int)(v >> 16)); }
@@ -87,7 +105,7 @@ static void run_blocks(long nb)
             pv_ui_t u = pv_ui;
             fprintf(trace, "%u,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", frames, u.run, u.step, u.steps, u.brk,
                     u.slice, u.base_slice, u.ghost_slice, u.key_slice, u.head, u.base, u.pads_on, u.pads_ghost,
-                    u.pads_latched, u.locked, u.fill, u.tape, u.tape_pos, u.peak, u.decodes, u.scene_gen, u.head_fine);
+                    (unsigned)pv_val[P_LOCKS], u.keep, u.fill, u.tape, u.tape_pos, u.peak, u.decodes, u.scene_gen, u.head_fine);
         }
     }
 }
@@ -140,7 +158,7 @@ int main(int argc, char **argv)
     if (tr) {
         trace = fopen(tr, "w");
         fprintf(trace, "frame,run,step,steps,brk,slice,base_slice,ghost_slice,key_slice,head,base,pads_on,pads_ghost,"
-                       "pads_latched,locked,fill,tape,tape_pos,peak,decodes,scene_gen,head_fine\n");
+                       "locks,keep,fill,tape,tape_pos,peak,decodes,scene_gen,head_fine\n");
     }
     f = strcmp(argv[2], "-") ? fopen(argv[2], "r") : stdin;
     if (!f) {
@@ -162,7 +180,33 @@ int main(int argc, char **argv)
         else if (!strcmp(w[0], "set") && nw > 2) {
             int id = param(w[1]);
             pv_val[id] = (int16_t)pv_clamp(id, atoi(w[2]));
-        } else if (!strcmp(w[0], "store")) {
+        } else if (!strcmp(w[0], "fx") && nw > 2) {
+            int16_t v[P_COUNT];
+            int k = pad(w[1]), fx = effect(w[2]);
+            if (fx < 0) {
+                fprintf(stderr, "pvhost: no effect %s\n", w[2]);
+                return 2;
+            }
+            for (int i = 0; i < P_COUNT; i++)
+                v[i] = pv_val[i];
+            pv_key_set(v, k, fx);
+            for (int i = 0; i < 4; i++)
+                pv_val[P_KEY(k) + i] = v[P_KEY(k) + i];
+        } else if (!strcmp(w[0], "kset") && nw > 3) {
+            int k = pad(w[1]), fx = pv_val[P_KEY(k)], i;
+            for (i = 0; i < 3; i++)
+                if (pv_fxp[fx][i].name && !strcmp(pv_fxp[fx][i].name, w[2]))
+                    break;
+            if (i == 3) {
+                fprintf(stderr, "pvhost: %s has no setting %s\n", pv_fx[fx].name, w[2]);
+                return 2;
+            }
+            pv_val[P_KEYP(k, i)] = (int16_t)pv_clamp(P_KEYP(k, i), atoi(w[3]));
+        } else if (!strcmp(w[0], "lock") && nw > 1)
+            pv_val[P_LOCKS] = (int16_t)(pv_val[P_LOCKS] | (1 << pad(w[1])));
+        else if (!strcmp(w[0], "unlock"))
+            pv_val[P_LOCKS] = (int16_t)(nw > 1 ? pv_val[P_LOCKS] & ~(1 << pad(w[1])) : 0);
+        else if (!strcmp(w[0], "store")) {
             for (int i = 0; i < P_COUNT; i++)
                 scene[i] = pv_val[i];
         } else if (!strcmp(w[0], "scene"))
@@ -173,7 +217,7 @@ int main(int argc, char **argv)
             pv_ev_play(1);
         else if (!strcmp(w[0], "stop"))
             pv_ev_play(0);
-        else if (!strcmp(w[0], "hands"))                 /* keys, pads and latches from here on by the hands' queue */
+        else if (!strcmp(w[0], "hands"))                 /* keys from here on by the hands' queue */
             hands = nw < 2 || !strcmp(w[1], "on");
         else if (!strcmp(w[0], "key") && nw > 2) {
             int down = !strcmp(w[2], "down");
@@ -184,12 +228,8 @@ int main(int argc, char **argv)
             (hands ? pv_hand_pad : pv_ev_pad)(id, down);
         } else if (!strcmp(w[0], "press") && nw > 2)
             pv_press[pad(w[1])] = (uint8_t)atoi(w[2]);
-        else if (!strcmp(w[0], "latch") && nw > 1)
-            (hands ? pv_hand_latch : pv_ev_latch)(pad(w[1]));
-        else if (!strcmp(w[0], "unlatch"))
-            pv_ev_unlatch();
-        else if (!strcmp(w[0], "lock"))
-            pv_ev_lock();
+        else if (!strcmp(w[0], "keep"))
+            pv_ev_keep();
         else if (!strcmp(w[0], "fill") && nw > 1)
             pv_ev_fill(!strcmp(w[1], "on"));
         else if (!strcmp(w[0], "tape"))

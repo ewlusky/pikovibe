@@ -1,5 +1,5 @@
-/* PIKOVIBE for the FM-1 - the sound engine: a break cut into sixteen slices, eleven punch-in pads, a ghost that plays
- * the same slices and pads, a lock on what just happened and a tape loop.
+/* PIKOVIBE for the FM-1 - the sound engine: a break cut into sixteen slices, a library of punch-in effects on eleven
+ * keys, a ghost that plays the same slices and keys, a way to keep what just happened and a tape loop.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  *
  * Plain C with no FM-1 code in it: single-precision maths only (no `double`, no maths library, no 64-bit integers),
@@ -26,20 +26,29 @@ typedef struct {
     int16_t lo, hi, def;
     const char *name, *list, *help;
 } pv_pinfo_t;
-extern const pv_pinfo_t pv_pinfo[P_COUNT];
+extern const pv_pinfo_t pv_pinfo[P_NGLOBAL];
 extern const char *const pv_page_name[PG_COUNT];
-extern const char *const pv_pad_name[PV_NPADS];
-extern const uint8_t pv_pad_page[PV_NPADS];
+/* an effect of the library, and its settings (name 0: it has no such setting) */
+typedef struct {
+    const char *name, *tag, *group, *what, *press;
+    uint8_t fam, gw, glo, ghi, gsh, x0, floor;
+} pv_fxinfo_t;
+extern const pv_fxinfo_t pv_fx[FX_COUNT];
+extern const pv_pinfo_t pv_fxp[FX_COUNT][3];
 
-/* the settings in force, in display units; the main loop writes, the engine reads at each block */
+/* the settings in force, in display units; the main loop writes, the engine reads at each block. P_NGLOBAL of the
+ * panel's, then every key's effect and its three settings (P_KEY, P_KEYP), then the keys' locks (P_LOCKS) */
 extern volatile int16_t pv_val[P_COUNT];
-/* each pad's key pressure, 0..127, or PV_NOPRESS when the key is not read (TOUCH off, or one of the top keys) */
+/* each black key's pressure, 0..127, or PV_NOPRESS when the key is not read (TOUCH off, or one of the top keys) */
 #define PV_NOPRESS 255
-extern volatile uint8_t pv_press[PV_NPADS];
+extern volatile uint8_t pv_press[PV_NKEYS];
 
-void pv_defaults(int16_t *v);            /* every setting's default */
+void pv_defaults(int16_t *v);            /* every setting's default, the keys' effects among them */
+const pv_pinfo_t *pv_info(int id);       /* any setting's name and range as things stand: a key's setting is its effect's */
 int pv_clamp(int id, int v);
-int pv_param_at(int page, int slot);     /* the setting on a page's knob, -1 none */
+int pv_param_at(int page, int slot);     /* the panel's setting on a page's knob, -1 none */
+void pv_key_set(int16_t *v, int key, int fx);   /* in v, the key takes the effect, with the effect's own defaults */
+void pv_fix(int16_t *v);                 /* a scene's numbers, each within its range */
 
 void pv_init(const uint8_t *bank, float sr);
 int pv_nbreaks(void);
@@ -48,19 +57,16 @@ const pv_brk_t *pv_break(int i);
 /* events, from the main loop */
 void pv_ev_play(int on);
 void pv_ev_key(int slice, int down, int vel);    /* a white key, 0..15; vel 1..127 */
-void pv_ev_pad(int pad, int down);
-void pv_ev_latch(int pad);               /* toggles the pad's latch */
-void pv_ev_unlatch(void);                /* every latch off */
-void pv_ev_lock(void);                   /* toggles */
+void pv_ev_pad(int key, int down);       /* a black key, 0..10: its effect for as long as it is down */
+void pv_ev_keep(void);                   /* KEEP: the last two bars go round; toggles */
 void pv_ev_fill(int on);
 void pv_ev_tape(void);                   /* REC: grab, or add a layer */
 void pv_ev_wipe(void);
 void pv_ev_scene(const int16_t *v, int now);   /* v[P_COUNT] stays valid; loads on the next bar, or at once */
-void pv_ev_reset(const int16_t *v);      /* back to v at once: latches, lock, ghost, tails and all */
-/* the same three from the hands: they do what pv_ev_key, pv_ev_pad and pv_ev_latch do */
+void pv_ev_reset(const int16_t *v);      /* back to v at once: the keys, KEEP, the ghost, tails and all */
+/* the same two from the hands: they do what pv_ev_key and pv_ev_pad do */
 void pv_hand_key(int slice, int down, int vel);
-void pv_hand_pad(int pad, int down);
-void pv_hand_latch(int pad);
+void pv_hand_pad(int key, int down);
 
 /* the audio side */
 void pv_begin(int n);
@@ -73,7 +79,7 @@ void pv_end(float *l, float *r, int n);  /* the block, about -1..1 */
 enum { PV_TAPE_EMPTY, PV_TAPE_WAIT, PV_TAPE_PLAY, PV_TAPE_ADD };
 enum { PV_ACT_NONE, PV_ACT_CUT, PV_ACT_TUNNEL };
 typedef struct {
-    uint8_t run, locked, fill, tape;
+    uint8_t run, keep, fill, tape;
     uint8_t brk;                         /* the break sounding */
     int8_t slice;                        /* the slice sounding, -1 none */
     int8_t base_slice;                   /* the slice the break is at underneath */
@@ -82,9 +88,8 @@ typedef struct {
     uint8_t step;                        /* 0..15 in the two bars */
     uint8_t beat;                        /* 1 on the first half of every beat */
     uint8_t tape_div;                    /* the tape's rate is the output's divided by this */
-    uint16_t pads_on;                    /* bit p: pad p sounds (held, latched or the ghost's) */
-    uint16_t pads_ghost;                 /* bit p: the ghost holds it */
-    uint16_t pads_latched;
+    uint16_t pads_on;                    /* bit k: black key k's effect sounds (held, locked or the ghost's) */
+    uint16_t pads_ghost;                 /* bit k: the ghost holds it */
     uint16_t head;                       /* where the sound is read from, 0..65535 of the break */
     uint16_t base;                       /* where the break is underneath */
     uint16_t tape_pos;                   /* 0..65535 of the loop */

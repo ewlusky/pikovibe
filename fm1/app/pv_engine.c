@@ -3,15 +3,20 @@
  *
  * How a block is made:
  *   the clock    eighth-note steps; at each one the break moves on a slice, and something decides what sounds: a held
- *                white key, the locked pattern, the ghost's dice, or the break itself
+ *                white key, the pattern KEEP holds, the ghost's dice, or the break itself
  *   the heads    three readers that take turns with a short crossfade. A head reads its slice straight from the
  *                bank: the ADPCM is decoded 1024 samples at a time into the head's own eight-piece cache, so any
  *                slice of any break is at hand and a break change costs nothing
- *   the tape     everything that bends time (DIVE, STOP, SCRATCH, REVERSE, the tape's wow) is one signed speed for
- *                every sample of the block, which the heads follow; STRETCH and TIME GRAIN read in grains
- *   the colours  drive, the FILTER knob, CRUSH, the FILTER pad, AGE, COMB, ECHO, VERB, the tape loop, the limiter
- * The pads are the same for the player and the ghost: each has "on" and a depth x (the key's pressure, or what the
- * ghost chose), so whatever the ghost does is something the player could have done. */
+ *   the tape     everything that bends time (BEND, STOP, SCRATCH, REVERSE, HALF, the tape's wow) is one signed speed
+ *                for every sample of the block, which the heads follow; STRETCH and TIME GRAIN read in grains
+ *   the cuts     ROLL, BOUNCE and BUILD repeat the slice that sounds on a clock of their own; TRIPLET and SHUFFLE
+ *                choose what the steps play
+ *   the colours  drive, the FILTER knob, then the library's filters, dirt, motion and level effects, AGE, COMB, ECHO,
+ *                VERB, the tape loop, the limiter
+ * The effects are a library (pv_map.h PV_FX) and the eleven black keys are places for them: a key holds an effect, its
+ * three settings and a lock. A key is the same for the player and the ghost: "on" and a depth x (the key's pressure,
+ * or what the ghost chose), so whatever the ghost does is something the player could have done. An effect sounds
+ * once however many keys hold it: the key pressed last gives it its settings. */
 #include "pv_engine.h"
 
 void *memset(void *, int, size_t);
@@ -105,7 +110,7 @@ static void svf_set(svfc *c, float fc, float q)
     v2 = (i2) + (c).a2 * (i1) + (c).a3 * v3_; (i1) = 2.0f * v1 - (i1); (i2) = 2.0f * v2 - (i2); } while (0)
 
 /* ================================================================ the settings =================================== */
-const pv_pinfo_t pv_pinfo[P_COUNT] = {
+const pv_pinfo_t pv_pinfo[P_NGLOBAL] = {
 #define X(id, page, slot, name, kind, lo, hi, def, list, help) { page, slot, kind, lo, hi, def, name, list, help },
     PV_PARAMS(X)
 #undef X
@@ -115,18 +120,25 @@ const char *const pv_page_name[PG_COUNT] = {
     PV_PAGES(X)
 #undef X
 };
-const char *const pv_pad_name[PV_NPADS] = {
-#define X(id, page, name, tag, what, press) name,
-    PV_PADS(X)
+const pv_fxinfo_t pv_fx[FX_COUNT] = {
+#define X(id, name, tag, group, fam, gw, glo, ghi, gsh, x0, floor, what, press, more) { name, tag, group, what, press, fam, gw, glo, ghi, gsh, x0, floor },
+    PV_FX(X)
 #undef X
 };
-const uint8_t pv_pad_page[PV_NPADS] = {
-#define X(id, page, name, tag, what, press) page,
-    PV_PADS(X)
+const pv_pinfo_t pv_fxp[FX_COUNT][3] = {
+#define X(fx, k, name, kind, lo, hi, def, list, help) [fx][k] = { PG_KEY, k, kind, lo, hi, def, name, list, help },
+    PV_FXP(X)
 #undef X
 };
+static const uint8_t KEY_DEF[PV_NKEYS] = {
+#define X(k, fx) [k] = fx,
+    PV_KEYS(X)
+#undef X
+};
+static const pv_pinfo_t INFO_FX = { PG_KEY, 4, PK_FX, 0, FX_COUNT - 1, 0, "EFFECT", "", "the effect the key holds" };
+static const pv_pinfo_t INFO_LOCKS = { PG_KEY, 3, PK_NUM, 0, (1 << PV_NKEYS) - 1, 0, "LOCK", "", "the keys locked on" };
 volatile int16_t pv_val[P_COUNT];
-volatile uint8_t pv_press[PV_NPADS];
+volatile uint8_t pv_press[PV_NKEYS];
 volatile pv_ui_t pv_ui;
 
 static const uint8_t *BK;
@@ -135,19 +147,59 @@ static int NB;
 
 int pv_nbreaks(void) { return NB; }
 const pv_brk_t *pv_break(int i) { return &BR[i < 0 ? 0 : i >= NB ? NB - 1 : i]; }
+static inline int fx_of(int v) { return v < 0 ? 0 : v >= FX_COUNT ? FX_COUNT - 1 : v; }
+static inline int in_range(const pv_pinfo_t *p, int v) { return v < p->lo ? p->lo : v > p->hi ? p->hi : v; }
+const pv_pinfo_t *pv_info(int id)
+{
+    int k, i;
+    if (id < P_NGLOBAL)
+        return &pv_pinfo[id < 0 ? 0 : id];
+    if (id >= P_LOCKS)
+        return &INFO_LOCKS;
+    k = (id - P_NGLOBAL) >> 2;
+    i = (id - P_NGLOBAL) & 3;
+    return i ? &pv_fxp[fx_of(pv_val[P_KEY(k)])][i - 1] : &INFO_FX;
+}
 int pv_clamp(int id, int v)
 {
-    int lo = pv_pinfo[id].lo, hi = id == P_BREAK ? NB - 1 : pv_pinfo[id].hi;
-    return v < lo ? lo : v > hi ? hi : v;
+    const pv_pinfo_t *p = pv_info(id);
+    int hi = id == P_BREAK ? NB - 1 : p->hi;
+    return v < p->lo ? p->lo : v > hi ? hi : v;
+}
+void pv_key_set(int16_t *v, int key, int fx)
+{
+    fx = fx_of(fx);
+    v[P_KEY(key)] = (int16_t)fx;
+    for (int i = 0; i < 3; i++)
+        v[P_KEYP(key, i)] = pv_fxp[fx][i].def;
 }
 void pv_defaults(int16_t *v)
 {
-    for (int i = 0; i < P_COUNT; i++)
+    int i;
+    for (i = 0; i < P_NGLOBAL; i++)
         v[i] = pv_pinfo[i].def;
+    for (i = 0; i < PV_NKEYS; i++)
+        pv_key_set(v, i, KEY_DEF[i]);
+    v[P_LOCKS] = 0;
+}
+void pv_fix(int16_t *v)
+{
+    int i, k;
+    for (i = 0; i < P_NGLOBAL; i++) {
+        int hi = i == P_BREAK ? NB - 1 : pv_pinfo[i].hi;
+        v[i] = (int16_t)(v[i] < pv_pinfo[i].lo ? pv_pinfo[i].lo : v[i] > hi ? hi : v[i]);
+    }
+    for (k = 0; k < PV_NKEYS; k++) {
+        int fx = fx_of(v[P_KEY(k)]);
+        v[P_KEY(k)] = (int16_t)fx;
+        for (i = 0; i < 3; i++)
+            v[P_KEYP(k, i)] = (int16_t)in_range(&pv_fxp[fx][i], v[P_KEYP(k, i)]);
+    }
+    v[P_LOCKS] = (int16_t)(v[P_LOCKS] & ((1 << PV_NKEYS) - 1));
 }
 int pv_param_at(int page, int slot)
 {
-    for (int i = 0; i < P_COUNT; i++)
+    for (int i = 0; i < P_NGLOBAL; i++)
         if (pv_pinfo[i].page == page && pv_pinfo[i].slot == slot)
             return i;
     return -1;
@@ -155,6 +207,11 @@ int pv_param_at(int page, int slot)
 static inline float pct(int id) { return (float)pv_val[id] * 0.01f; }                       /* 0..1 */
 static inline float bip(int id) { return (float)pv_val[id] * 0.02f; }                       /* -1..1 */
 static inline int ival(int id) { return pv_clamp(id, pv_val[id]); }
+/* the effects' settings in force: each effect's three, copied from the key that drives it (keys_update) */
+static int16_t fx_p[FX_COUNT][3];
+static inline float fpct(int fx, int i) { return (float)fx_p[fx][i] * 0.01f; }
+static inline float fbip(int fx, int i) { return (float)fx_p[fx][i] * 0.02f; }
+static inline int fint(int fx, int i) { return fx_p[fx][i]; }
 
 /* ================================================================ the bank and the heads ========================= */
 static const int16_t STEPT[89] = {
@@ -314,10 +371,14 @@ static float held_amp[PV_NSL];
 static int8_t carry_slice = -1;
 
 /* the pads */
-static uint8_t pad_held[PV_NPADS], pad_latch[PV_NPADS], pad_gh[PV_NPADS], pad_on[PV_NPADS];
-static float pad_ghx[PV_NPADS], pad_x[PV_NPADS], pad_xs[PV_NPADS];   /* the ghost's depth, the depth in force, smoothed */
-static const float PAD_X0[PV_NPADS] = { 0.0f, 1.0f, 0.0f, 0.0f, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
-static uint8_t fill_on, locked;
+/* the keys: which effect each holds, who holds it down (a finger, its lock, the ghost) and how deep */
+static uint8_t key_fx[PV_NKEYS], key_held[PV_NKEYS], key_lock[PV_NKEYS], key_gh[PV_NKEYS], key_on[PV_NKEYS];
+static float key_ghx[PV_NKEYS];
+static uint32_t key_seq[PV_NKEYS], key_n;    /* the order they were pressed in */
+/* the effects: on while any key that holds it is; the depth in force, and smoothed */
+static uint8_t fx_on[FX_COUNT];
+static float fx_x[FX_COUNT], fx_xs[FX_COUNT];
+static uint8_t fill_on, kept;
 
 /* time: one signed speed a sample for every head */
 static float TM[PV_MAXBLOCK], GE[PV_MAXBLOCK];
@@ -334,22 +395,30 @@ static uint8_t rev_was;                  /* REVERSE was on in the block before *
 static int blk_n = PV_MAXBLOCK;          /* the block's length */
 
 /* the roll */
-static uint8_t roll_on;
+static uint8_t roll_on;                  /* one of the repeaters is: ROLL, BOUNCE or BUILD */
 static int roll_brk, roll_k, roll_slice;
-static float roll_start, roll_next;
+static float roll_start;
+static int rp_mode = FX_ROLL;            /* which one */
+static float rp_clock, rp_next, rp_run;  /* in steps: since the bar's grid, the next repeat, since it began */
+static float bld_u;                      /* BUILD: how far up it is, 0..1 */
+static uint8_t trp_on, trp_j = 3;        /* TRIPLET; which of the beat's three is next (3: none) */
+static int8_t trp_s[2], trp_brk;         /* the beat's two slices */
+static uint8_t half_on;                  /* HALF */
+static float halfm = 1.0f;
+static uint32_t lfo_step;                /* steps, running or not: what the effects that move in time count by */
 
 /* the ghost */
-static uint8_t g_left[PV_NPADS], g_total[PV_NPADS];
-static float g_x0[PV_NPADS], g_x1[PV_NPADS];
+static uint8_t g_left[PV_NKEYS], g_total[PV_NKEYS];
+static float g_x0[PV_NKEYS], g_x1[PV_NKEYS];
 static uint8_t g_rest[4];                /* steps of rest: cuts, rolls, warps, colours */
 static int8_t g_cut_slice = -1, g_cut_brk = -1;
 static uint8_t g_cut_left, g_side;
 
-/* the lock: what happened at each step */
+/* KEEP: what happened at each step */
 typedef struct {
     int8_t slice, brk;
     uint16_t pads;
-    uint8_t x[PV_NPADS];
+    uint8_t x[PV_NKEYS];
 } pstep_t;
 static pstep_t hist[32], pat[PV_NSL], rec, prec;
 static uint8_t prec_any;
@@ -416,7 +485,7 @@ static void trig(int bi, int slice, float start, float amp, float pan, float ben
     h->len = (int32_t)h->b->len;
     h->unit = sl_unit(h->b);
     cur_start = start;
-    if (pad_on[PAD_REVERSE])
+    if (fx_on[FX_REVERSE])
         start += h->unit - 2.0f;                           /* backwards: from the slice's end */
     h->pos = pl_at(start, h->len);
     h->on = 1;
@@ -430,10 +499,10 @@ static void trig(int bi, int slice, float start, float amp, float pan, float ben
     h->g = 0.0f;
     h->gt = 1.0f;
     h->gstep = 1.0f / (float)xf;
-    h->grain = (uint8_t)(time_grain || pad_on[PAD_STRETCH]);
+    h->grain = (uint8_t)(time_grain || fx_on[FX_STRETCH]);
     h->gph = 0.0f;
     h->gp[0] = h->gp[1] = h->pos;
-    h->life = !run ? (int32_t)sps : swing > 0.001f && !hold_heads ? (int32_t)(sps * 1.02f) : -1;
+    h->life = !run ? (int32_t)sps : swing > 0.001f && !hold_heads && !half_on ? (int32_t)(sps * 1.02f) : -1;
     head_speeds(h);
     ui_slice = (int8_t)slice;
 }
@@ -458,8 +527,8 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
         return;
     }
     st = ((float)s + frac) * u;
-    if (h->on && h->gt > 0.0f && h->bi == bi && !h->grain && !time_grain && !pad_on[PAD_REVERSE] && h->bend == 1.0f &&
-        h->amp == amp && sgn > 0.99f) {
+    if (h->on && h->gt > 0.0f && h->bi == bi && !h->grain && !time_grain && !fx_on[FX_REVERSE] && h->bend == 1.0f &&
+        h->amp == amp && sgn > 0.99f && !half_on) {
         float d = pl_f(h->pos) - wrapf(st, (float)b->len), half = (float)b->len * 0.5f, reach = u * 0.03f;
         if (d > half)
             d -= (float)b->len;
@@ -503,37 +572,182 @@ static void resync(void)
     trig_slice_at(bi, s, step_len > 0 ? (float)step_pos / (float)step_len : 0.0f, 1.0f, g_cut_slice >= 0 ? 2 : 0);
 }
 
-/* ================================================================ the roll ======================================= */
-static const float ROLL_FRAC[13] = { 1.0f, 0.666667f, 0.5f, 0.333333f, 0.25f, 0.166667f, 0.125f, 0.083333f, 0.0625f,
-                                     0.0416667f, 0.03125f, 0.03125f, 0.03125f };
-static float roll_interval(void)
+/* ================================================================ the repeaters ================================== */
+/* ROLL, BOUNCE and BUILD repeat the slice that sounds, one of them at a time. Their clock counts in steps and starts
+ * with the two bars, so a repeat longer than a step, or three across a beat, keeps to the bar. */
+static const float ROLL_STEPS[17] = { 4.0f, 3.0f, 2.0f, 1.5f, 1.0f, 0.666667f, 0.5f, 0.333333f, 0.25f, 0.166667f, 0.125f,
+                                      0.083333f, 0.0625f, 0.0625f, 0.0625f, 0.0625f, 0.0625f };
+static const float BOUNCE_OVER[3] = { 4.0f, 8.0f, 16.0f };
+/* the repeat about to sound: the steps until the next, its level and its pitch in semitones */
+static float rp_interval(float *amp, float *st)
 {
-    int idx = ival(P_ROLL_RATE) + (int)(pad_x[PAD_ROLL] * 4.99f);
-    float iv = sps * ROLL_FRAC[idx > 12 ? 12 : idx];
-    return iv < 48.0f ? 48.0f : iv;
+    float iv, k = (float)roll_k, lo = 48.0f * inv_sps;
+    *amp = 1.0f;
+    *st = 0.0f;
+    if (rp_mode == FX_BOUNCE) {                            /* quick in the middle of OVER, slow at its ends */
+        float u = rp_clock / BOUNCE_OVER[fint(FX_BOUNCE, 0)], h;
+        u -= (float)(int)u;
+        h = u < 0.5f ? u * 2.0f : 2.0f - u * 2.0f;
+        iv = f_exp2(-h * (float)(1 + fint(FX_BOUNCE, 1)));
+        *amp = 1.0f - 0.3f * h;
+        *st = fbip(FX_BOUNCE, 2) * 12.0f * h;
+    } else if (rp_mode == FX_BUILD) {                      /* quarters, eighths, sixteenths, thirty-seconds */
+        static const float OVER[4] = { 8.0f, 16.0f, 32.0f, 64.0f };
+        float u = rp_run / OVER[fint(FX_BUILD, 0)];
+        int stage;
+        if (u > 1.0f)
+            u = 1.0f;
+        bld_u = u;
+        stage = (int)(u * 4.0f);
+        iv = stage >= 3 ? 0.25f : stage == 2 ? 0.5f : stage == 1 ? 1.0f : 2.0f;
+        *amp = 0.8f + 0.2f * u;
+        *st = fpct(FX_BUILD, 2) * 12.0f * u;
+    } else {
+        int idx = fint(FX_ROLL, 0) + (int)(fx_x[FX_ROLL] * 4.99f);
+        float bend = fbip(FX_ROLL, 1), ramp = fbip(FX_ROLL, 2);
+        iv = ROLL_STEPS[idx > 16 ? 16 : idx];
+        *st = f_clamp(bend * 2.0f * k, -24.0f, 24.0f);     /* up to two semitones a repeat */
+        *amp = ramp < 0.0f ? f_exp2(ramp * 0.45f * k) : ramp > 0.0f ? f_clamp(1.0f - ramp + ramp * 0.18f * k, 0.12f, 1.0f) : 1.0f;
+    }
+    return iv < lo ? lo : iv;
 }
-static void roll_tick(void)
+static void rp_tick(void)
 {
-    float iv = roll_interval(), k = (float)roll_k;
-    float bend = bip(P_ROLL_BEND), ramp = bip(P_ROLL_RAMP), sweep = pct(P_ROLL_SWEEP);
-    float st = f_clamp(bend * 2.0f * k, -24.0f, 24.0f);    /* up to two semitones a repeat */
-    float amp = ramp < 0.0f ? f_exp2(ramp * 0.45f * k) : ramp > 0.0f ? f_clamp(1.0f - ramp + ramp * 0.18f * k, 0.12f, 1.0f) : 1.0f;
-    float lpc = sweep > 0.0f ? f_clamp(f_exp2(-sweep * 0.7f * k), 0.02f, 1.0f) : 1.0f;
-    int xf = (int)(iv * 0.25f);
+    float amp, st, iv = rp_interval(&amp, &st);
+    int xf = (int)(iv * sps * 0.25f);
     trig(roll_brk, roll_slice, roll_start, amp < 0.03f ? 0.03f : amp, sl_pan(&BR[roll_brk], roll_slice, 3),
-         f_exp2(st * (1.0f / 12.0f)), lpc, xf > XF ? XF : xf < 16 ? 16 : xf);
+         f_exp2(st * (1.0f / 12.0f)), 1.0f, xf > XF ? XF : xf < 16 ? 16 : xf);
     roll_k++;
-    roll_next = ((float)(int)((float)step_pos / iv) + 1.0f) * iv;
+    if (rp_mode == FX_BOUNCE) {                            /* as the gaps come; a new round starts on its line */
+        float over = BOUNCE_OVER[fint(FX_BOUNCE, 0)], edge = ((float)(int)(rp_clock / over + 0.0005f) + 1.0f) * over;
+        rp_next = rp_clock + iv;
+        if (rp_next > edge - 0.3f * iv)                    /* no stub before the line */
+            rp_next = edge;
+    } else {                                               /* on the grid of its interval */
+        rp_next = ((float)(int)(rp_clock / iv + 0.0005f) + 1.0f) * iv;
+    }
+}
+/* a repeater begins: it takes the slice that sounds */
+static void rp_begin(int mode)
+{
+    head_t *h = &HD[cur];
+    rp_mode = mode;
+    roll_k = 0;
+    rp_run = 0.0f;
+    bld_u = 0.0f;
+    rp_clock = (float)(gstep & 15u) + (step_len > 0 ? (float)step_pos / (float)step_len : 0.0f);
+    if (h->on && h->gt > 0.0f) {
+        roll_brk = h->bi;
+        roll_slice = h->slice;
+        roll_start = sl_start(&BR[roll_brk], roll_slice);
+    } else {
+        roll_brk = cur_brk;
+        roll_slice = base_slice();
+        roll_start = sl_start(&BR[cur_brk], roll_slice);
+    }
+    rp_tick();
+}
+
+/* TRIPLET: three of the beat's four sixteenths, a third of the beat apart */
+static void trp_tick(void)
+{
+    static const uint8_t PICK[4][3] = { { 0, 1, 2 }, { 0, 1, 3 }, { 0, 2, 3 }, { 1, 2, 3 } };
+    int q = PICK[fint(FX_TRIPLET, 0) & 3][trp_j];
+    trig_slice_at(trp_brk, trp_s[q >> 1], (q & 1) ? 0.5f : 0.0f, 1.0f, 2);
+    HD[cur].life = (int32_t)(sps * 0.5f);                  /* a sixteenth's worth, then the gap */
+    trp_j++;
+}
+/* SHUFFLE: the slice that stands in for slice s at this step. DICE and the step decide, so a shuffle is a pattern: it
+ * comes round the same every two bars, and the same number is the same shuffle tomorrow */
+static int shuffle_of(int s)
+{
+    const pv_brk_t *b = &BR[cur_brk];
+    uint32_t h = (uint32_t)fint(FX_SHUFFLE, 2) * 2654435761u + (gstep & 15u) * 40503u + 12345u;
+    int reach = fint(FX_SHUFFLE, 1), mask = reach == 0 ? 3 : reach == 1 ? 7 : 15, t;
+    h ^= h >> 13;
+    h *= 0x5bd1e995u;
+    h ^= h >> 15;
+    if ((float)(h & 255u) >= fpct(FX_SHUFFLE, 0) * fx_x[FX_SHUFFLE] * 256.0f)
+        return s;
+    t = (s & ~mask) | (int)((h >> 8) & (uint32_t)mask);
+    if (t == s)
+        t = (s & ~mask) | ((s + 1 + (int)((h >> 12) & 1u)) & mask);
+    if (b->kind[t] == PV_KIND_REST && b->kind[s] != PV_KIND_REST)   /* never a hole where a hit was */
+        return s;
+    return t;
 }
 
 /* ================================================================ the ghost ====================================== */
-static void g_press(int pad, int steps, float x0, float x1)
+static void g_press(int key, int steps, float x0, float x1)
 {
-    pad_gh[pad] = 1;
-    g_left[pad] = g_total[pad] = (uint8_t)steps;
-    g_x0[pad] = x0;
-    g_x1[pad] = x1;
-    pad_ghx[pad] = x0;
+    key_gh[key] = 1;
+    g_left[key] = g_total[key] = (uint8_t)steps;
+    g_x0[key] = x0;
+    g_x1[key] = x1;
+    key_ghx[key] = x0;
+}
+/* The ghost reaches for a key of one family (ROLLS, WARPS or COLORS on its page), whatever effects the keys hold
+ * now: the effects' weights choose among them, and each effect says how it likes to be held. Steps held, 0: none. */
+static int g_busy(int fam)
+{
+    for (int k = 0; k < PV_NKEYS; k++)
+        if (g_left[k] && pv_fx[key_fx[k]].fam == fam)
+            return 1;
+    return 0;
+}
+static int g_throw(int fam, int to_end, int snare)
+{
+    const pv_fxinfo_t *f;
+    int k, tot = 0, r, len, key = -1;
+    float a, b;
+    for (k = 0; k < PV_NKEYS; k++)
+        if (pv_fx[key_fx[k]].fam == fam)
+            tot += pv_fx[key_fx[k]].gw;
+    if (!tot)
+        return 0;
+    r = rn(tot);
+    for (k = 0; k < PV_NKEYS && key < 0; k++)
+        if (pv_fx[key_fx[k]].fam == fam && (r -= pv_fx[key_fx[k]].gw) < 0)
+            key = k;
+    if (key < 0)
+        return 0;
+    f = &pv_fx[key_fx[key]];
+    len = f->glo + rn(f->ghi - f->glo + 1);
+    if (fam != FAM_COLOR && len > to_end)                  /* what bends time ends with the bar */
+        len = to_end;
+    if (len < 1)
+        len = 1;
+    switch (f->gsh) {
+    case GH_ROLL:
+        a = rf() * 0.5f;
+        b = rn(100) < 40 ? f_clamp(a + 0.5f, 0.0f, 1.0f) : a;
+        break;
+    case GH_RISE:
+        a = rn(2) ? 0.0f : 1.0f;
+        b = 1.0f - a;
+        break;
+    case GH_END:                                           /* only into the bar's end: letting go lands on the one */
+        if (to_end != 2 && to_end != 4)
+            return 0;
+        len = to_end;
+        a = b = len == 2 ? 0.7f : 0.3f;
+        break;
+    case GH_HIT:
+        len = 1;
+        if (!snare && !rn(2))
+            return 1;                                      /* (it thought about it) */
+        a = b = 1.0f;
+        break;
+    case GH_FULL:
+        a = b = 1.0f;
+        break;
+    default:
+        a = 0.4f + 0.6f * rf();
+        b = 0.4f + 0.6f * rf();
+        break;
+    }
+    g_press(key, len, a, b);
+    return len;
 }
 /* how ready the phrase is for something to happen: little on the downbeats, most at the end of every second bar */
 static float phrase_w(uint32_t g)
@@ -584,14 +798,14 @@ static void ghost_cut(float g)
 static void ghost_step(void)
 {
     float g = fill_on ? 1.0f : ghost_amt, w = phrase_w(gstep), rest_k;
-    int p, i, to_end = 16 - (int)(gstep & 15u);
+    int p, i, len, to_end = 16 - (int)(gstep & 15u);
     /* what is running moves on */
-    for (p = 0; p < PV_NPADS; p++)
+    for (p = 0; p < PV_NKEYS; p++)
         if (g_left[p]) {
             if (--g_left[p] == 0)
-                pad_gh[p] = 0;
+                key_gh[p] = 0;
             else
-                pad_ghx[p] = g_x0[p] + (g_x1[p] - g_x0[p]) * (1.0f - (float)g_left[p] / (float)g_total[p]);
+                key_ghx[p] = g_x0[p] + (g_x1[p] - g_x0[p]) * (1.0f - (float)g_left[p] / (float)g_total[p]);
         }
     if (g_cut_left && --g_cut_left == 0) {
         g_cut_slice = -1;
@@ -600,11 +814,11 @@ static void ghost_step(void)
     for (i = 0; i < 4; i++)
         if (g_rest[i])
             g_rest[i]--;
-    if (locked && !fill_on) {                              /* the pattern plays, nothing is thrown */
+    if (kept && !fill_on) {                              /* the pattern plays, nothing is thrown */
         const pstep_t *q = &pat[gstep & 15u];
-        for (p = 0; p < PV_NPADS; p++) {
-            pad_gh[p] = (uint8_t)((q->pads >> p) & 1u);
-            pad_ghx[p] = (float)q->x[p] * (1.0f / 255.0f);
+        for (p = 0; p < PV_NKEYS; p++) {
+            key_gh[p] = (uint8_t)((q->pads >> p) & 1u);
+            key_ghx[p] = (float)q->x[p] * (1.0f / 255.0f);
             g_left[p] = 0;
         }
         g_cut_slice = q->slice;
@@ -621,62 +835,18 @@ static void ghost_step(void)
         ghost_cut(g);
         g_rest[0] = (uint8_t)(g_cut_left + (int)(rest_k * (float)rn(3)));
     }
-    /* rolls */
-    if (!g_left[PAD_ROLL] && !g_rest[1] && rf() < g * w_rolls * w * 0.55f) {
-        static const uint8_t L[4] = { 1, 2, 2, 4 };
-        int len = L[rn(4)];
-        float x0 = rf() * 0.5f;
-        if (len > to_end)
-            len = to_end;
-        g_press(PAD_ROLL, len, x0, rn(100) < 40 ? f_clamp(x0 + 0.5f, 0.0f, 1.0f) : x0);
+    /* the keys that repeat and rearrange: one at a time */
+    if (!g_busy(FAM_ROLL) && !g_rest[1] && rf() < g * w_rolls * w * 0.55f &&
+        (len = g_throw(FAM_ROLL, to_end, 0)) != 0)
         g_rest[1] = (uint8_t)(len + 1 + (int)(rest_k * (float)rn(4)));
-    }
-    /* warps: one at a time */
-    if (!g_left[PAD_DIVE] && !g_left[PAD_STOP] && !g_left[PAD_SCRATCH] && !g_left[PAD_STRETCH] && !g_left[PAD_REVERSE] &&
-        !g_rest[2] && rf() < g * w_warps * w * 0.42f) {
-        int r = rn(12), len;
-        if (r < 3) {
-            len = 2 + rn(3);
-            g_press(PAD_DIVE, len > to_end ? to_end : len, rn(2) ? 0.2f : 0.6f, 0.6f + 0.4f * rf());
-        } else if (r < 5 && (to_end == 2 || to_end == 4)) {
-            len = to_end;                                  /* the brake ends on the bar: the spin-up lands on the one */
-            g_press(PAD_STOP, len, len == 2 ? 0.7f : 0.3f, len == 2 ? 0.7f : 0.3f);
-        } else if (r < 7) {
-            len = 1 + rn(2);
-            g_press(PAD_SCRATCH, len, rf(), rf());
-        } else if (r < 9) {
-            len = 2 + rn(3);
-            g_press(PAD_STRETCH, len > to_end ? to_end : len, 0.2f + 0.4f * rf(), 0.5f + 0.45f * rf());
-        } else {
-            len = to_end <= 4 && rn(2) ? to_end : 1 + rn(2);
-            g_press(PAD_REVERSE, len, 1.0f, 1.0f);
-        }
+    /* the keys that move the tape: one at a time */
+    if (!g_busy(FAM_WARP) && !g_rest[2] && rf() < g * w_warps * w * 0.42f &&
+        (len = g_throw(FAM_WARP, to_end, 0)) != 0)
         g_rest[2] = (uint8_t)(len + 2 + (int)(rest_k * (float)rn(6)));
-    }
-    /* colours: one at a time */
-    if (!g_left[PAD_FILTER] && !g_left[PAD_CRUSH] && !g_left[PAD_COMB] && !g_left[PAD_ECHO] && !g_left[PAD_VERB] &&
-        !g_rest[3] && rf() < g * w_cols * (0.4f + 0.6f * w) * 0.36f) {
-        int r = rn(12), len = 1, snare = BR[cur_brk].kind[base_slice()] == PV_KIND_SNARE;
-        if (r < 3) {
-            len = 4 + rn(5);
-            if (rn(2))
-                g_press(PAD_FILTER, len, 0.0f, 1.0f);
-            else
-                g_press(PAD_FILTER, len, 1.0f, 0.0f);
-        } else if (r < 5) {
-            len = 1 + rn(4);
-            g_press(PAD_CRUSH, len, 0.4f + 0.6f * rf(), 0.4f + 0.6f * rf());
-        } else if (r < 7) {
-            len = 1 + rn(2);
-            g_press(PAD_COMB, len, 0.5f + 0.5f * rf(), 0.5f + 0.5f * rf());
-        } else if (r < 10) {
-            if (snare || rn(2))
-                g_press(PAD_ECHO, 1, 1.0f, 1.0f);
-        } else if (snare || rn(2)) {
-            g_press(PAD_VERB, 1, 1.0f, 1.0f);
-        }
+    /* the keys that colour the sound: one at a time */
+    if (!g_busy(FAM_COLOR) && !g_rest[3] && rf() < g * w_cols * (0.4f + 0.6f * w) * 0.36f &&
+        (len = g_throw(FAM_COLOR, to_end, BR[cur_brk].kind[base_slice()] == PV_KIND_SNARE)) != 0)
         g_rest[3] = (uint8_t)(len + 1 + (int)(rest_k * (float)rn(6)));
-    }
 }
 
 /* ================================================================ the clock ====================================== */
@@ -686,7 +856,7 @@ static void rec_clear(pstep_t *r)
     r->slice = -1;
     r->brk = -1;
 }
-static void lock_take(void)                                /* the last sixteen steps become the pattern */
+static void keep_take(void)                                /* the last sixteen steps become the pattern */
 {
     for (uint32_t ph = 0; ph < PV_NSL; ph++) {
         uint32_t a = ph, b = ph + 16u, now = gstep & 31u;
@@ -716,26 +886,29 @@ static void step_tick(void)
     /* the step that ends goes into the record */
     if (run) {
         hist[gstep & 31u] = rec;
-        if (locked && prec_any) {                          /* played over a lock: it joins the pattern */
+        if (kept && prec_any) {                          /* played over a kept pattern: it joins it */
             pstep_t *q = &pat[gstep & 15u];
             if (prec.slice >= 0) {
                 q->slice = prec.slice;
                 q->brk = -1;
             }
             q->pads |= prec.pads;
-            for (int p = 0; p < PV_NPADS; p++)
+            for (int p = 0; p < PV_NKEYS; p++)
                 if (prec.x[p] > q->x[p])
                     q->x[p] = prec.x[p];
         }
         gstep++;
         base_step = (base_step + 1) % loop_len;
     }
+    lfo_step++;
     rec_clear(&rec);
     rec_clear(&prec);
     prec_any = 0;
     beat_off = run && (gstep & 1u) ? step_len : 0;
     step_pos = 0;
     step_begin_len();
+    if ((gstep & 1u) == 0u)
+        trp_j = 3;                                         /* a new beat: TRIPLET starts it below, or nothing does */
     if (scene_due && (!run || (gstep & 7u) == 0u)) {       /* a scene on its way lands on the bar */
         const int16_t *v = scene_ptr;
         if (v)
@@ -758,10 +931,8 @@ static void step_tick(void)
     }
     if (hold_heads && HD[cur].on && HD[cur].gt > 0.0f)     /* a tape that is held is left alone; with none, there is one to hold */
         return;
-    if (roll_on) {
-        roll_next = 0.0f;                                  /* the roll's grid starts again with the step */
+    if (roll_on)                                           /* a repeater keeps its own time */
         return;
-    }
     if (nheld) {                                           /* held keys take turns */
         int s;
         cyc = (cyc + 1) % nheld;
@@ -774,10 +945,33 @@ static void step_tick(void)
     }
     if (!run)
         return;
-    if (g_cut_slice >= 0)
+    if (trp_on) {                                          /* TRIPLET: a beat begins with its first; the rest come by the clock */
+        if ((gstep & 1u) == 0u) {
+            trp_s[0] = (int8_t)(g_cut_slice >= 0 ? g_cut_slice : base_slice());
+            trp_s[1] = (int8_t)(g_cut_slice >= 0 ? (g_cut_slice + 1) & 15 : (loop_start + (base_step + 1) % loop_len) & 15);
+            trp_brk = (int8_t)(g_cut_slice >= 0 && g_cut_brk >= 0 ? g_cut_brk : cur_brk);
+            trp_j = 0;
+            trp_tick();
+        }
+        return;
+    }
+    if (half_on && HD[cur].on && HD[cur].gt > 0.0f) {      /* HALF: the tape is caught up at a window's start only */
+        static const uint8_t W[3] = { 2, 4, 8 };
+        if (gstep % W[fint(FX_HALF, 0) % 3] != 0u)
+            return;
+    }
+    if (g_cut_slice >= 0) {
         trig_slice_at(g_cut_brk >= 0 ? g_cut_brk : cur_brk, g_cut_slice, 0.0f, 1.0f, 2);
-    else
-        trig_slice_at(cur_brk, base_slice(), 0.0f, 1.0f, 0);
+    } else {
+        int s = base_slice(), t = fx_on[FX_SHUFFLE] ? shuffle_of(s) : s;
+        if (t != s) {                                      /* SHUFFLE: another slice stands in, and KEEP keeps it */
+            trig_slice_at(cur_brk, t, 0.0f, 1.0f, 2);
+            rec.slice = (int8_t)t;
+            rec.brk = -1;
+        } else {
+            trig_slice_at(cur_brk, s, 0.0f, 1.0f, 0);
+        }
+    }
 }
 
 /* ================================================================ the colours' memory ============================ */
@@ -787,6 +981,8 @@ static svfc pfc;
 static float pf1[2], pf2[2];
 static int pf_mode;
 static float cr_ph, cr_hold[2], cr_inc, cr_q;
+static int cr_mash;
+static float sw_ramp;                     /* SWEEP with a TIME: how far it has got by itself, 0..1 */
 static float age1[2], hiss_env;
 /* the comb */
 #define CB_N 1280
@@ -915,76 +1111,91 @@ static void apply(int n)
     }
     age_lp = age > 0.005f ? f_coef(1.0f / (6.2832f * 19000.0f * f_exp2(-age * 2.1f))) : 1.0f;
 
-    /* the pads' depths, eased (15 ms) */
+    /* the effects' depths, eased (15 ms) */
     a = f_coef(0.015f / (float)n);
-    for (i = 0; i < PV_NPADS; i++)
-        pad_xs[i] += ((pad_on[i] ? pad_x[i] : 0.0f) - pad_xs[i]) * a;
-    /* DIVE */
-    dive_tgt = pad_on[PAD_DIVE] ? f_exp2(-(float)ival(P_DIVE_DEPTH) * (0.35f + 0.65f * pad_x[PAD_DIVE]) * (1.0f / 12.0f)) : 1.0f;
-    dive_c = f_coef(0.004f + pct(P_DIVE_GLIDE) * pct(P_DIVE_GLIDE) * 0.6f);
+    for (i = 0; i < FX_COUNT; i++) {
+        fx_xs[i] += ((fx_on[i] ? fx_x[i] : 0.0f) - fx_xs[i]) * a;
+        if (!fx_on[i] && fx_xs[i] < 1e-4f)
+            fx_xs[i] = 0.0f;
+    }
+    /* BEND: down or up, further under pressure */
+    dive_tgt = fx_on[FX_BEND] ? f_exp2((float)fint(FX_BEND, 0) * (0.35f + 0.65f * fx_x[FX_BEND]) * (1.0f / 12.0f)) : 1.0f;
+    dive_c = f_coef(0.004f + fpct(FX_BEND, 1) * fpct(FX_BEND, 1) * 0.6f);
     /* STOP: the brake's time, shorter under pressure; the spin-up's */
-    t = (0.04f + pct(P_STOP_BRAKE) * pct(P_STOP_BRAKE) * 1.4f) * (1.0f - 0.8f * pad_x[PAD_STOP]);
+    t = (0.04f + fpct(FX_STOP, 0) * fpct(FX_STOP, 0) * 1.4f) * (1.0f - 0.8f * fx_x[FX_STOP]);
     brake_rate = 1.0f / (t * SR);
-    spin_rate = 1.0f / ((0.015f + pct(P_STOP_SPIN) * pct(P_STOP_SPIN) * 0.8f) * SR);
+    spin_rate = 1.0f / ((0.015f + fpct(FX_STOP, 1) * fpct(FX_STOP, 1) * 0.8f) * SR);
     /* SCRATCH: a push and a pull in RATE's time, REACH of a slice each way */
-    i = ival(P_SCR_RATE) + (int)(pad_x[PAD_SCRATCH] * 2.99f);
+    i = fint(FX_SCRATCH, 0) + (int)(fx_x[FX_SCRATCH] * 2.99f);
     t = SCR_FRAC[i > 7 ? 7 : i];
     scr_inc = inv_sps / t;
-    scr_fac = 1.5f * (0.15f + 0.85f * pct(P_SCR_REACH)) / t;
-    scr_edge = pct(P_SCR_EDGE) * 0.45f;
+    scr_fac = 1.5f * (0.15f + 0.85f * fpct(FX_SCRATCH, 1)) / t;
+    scr_edge = fpct(FX_SCRATCH, 2) * 0.45f;
     /* STRETCH: the place moves on slower, down to not at all */
-    if (pad_on[PAD_STRETCH]) {
-        float x = pad_xs[PAD_STRETCH];
-        strm = x > 0.96f ? 0.0f : 1.0f / (1.0f + (0.1f + pct(P_STR_AMOUNT)) * 14.0f * (0.3f + 0.7f * x));
+    if (fx_on[FX_STRETCH]) {
+        float x = fx_xs[FX_STRETCH];
+        strm = x > 0.96f ? 0.0f : 1.0f / (1.0f + (0.1f + fpct(FX_STRETCH, 0)) * 14.0f * (0.3f + 0.7f * x));
     } else {
         strm = 1.0f;
     }
-    t = 0.018f + pct(P_STR_GRAIN) * 0.11f;                 /* a grain: 18 to 128 ms */
-    if (time_grain && !pad_on[PAD_STRETCH])
+    t = 0.018f + fpct(FX_STRETCH, 1) * 0.11f;              /* a grain: 18 to 128 ms */
+    if (time_grain && !fx_on[FX_STRETCH])
         t = 0.045f;
     grain_inc = 1.0f / (t * SR);
-    grain_spray = pct(P_STR_SPRAY) * 1800.0f;
-    /* the FILTER pad: from open to TARGET as the depth grows */
-    v = bip(P_FLT_TARGET);
-    a = pad_xs[PAD_FILTER];
+    grain_spray = fpct(FX_STRETCH, 2) * 1800.0f;
+    /* SWEEP: from open to TARGET as the depth grows; with TIME, the depth grows by itself */
+    {
+        static const float T[6] = { 0.0f, 2.0f, 4.0f, 8.0f, 16.0f, 32.0f };
+        float steps = T[fint(FX_SWEEP, 2) % 6];
+        if (!fx_on[FX_SWEEP])
+            sw_ramp = fx_xs[FX_SWEEP] < 0.002f ? 0.0f : sw_ramp;
+        else if (steps > 0.0f && sw_ramp < 1.0f)
+            sw_ramp += (float)n * inv_sps / steps;
+        if (sw_ramp > 1.0f)
+            sw_ramp = 1.0f;
+        v = fbip(FX_SWEEP, 0);
+        a = fx_xs[FX_SWEEP] * (steps > 0.0f ? sw_ramp : 1.0f);
+    }
     if (a < 0.002f) {
         pf_mode = 0;
     } else if (v < 0.0f) {
         pf_mode = 1;
-        svf_set(&pfc, 18000.0f * f_exp2(v * 7.5f * a), 0.7f + pct(P_FLT_PEAK) * pct(P_FLT_PEAK) * 9.0f);
+        svf_set(&pfc, 18000.0f * f_exp2(v * 7.5f * a), 0.7f + fpct(FX_SWEEP, 1) * fpct(FX_SWEEP, 1) * 9.0f);
     } else {
         pf_mode = 2;
-        svf_set(&pfc, 20.0f * f_exp2(v * 8.2f * a), 0.7f + pct(P_FLT_PEAK) * pct(P_FLT_PEAK) * 9.0f);
+        svf_set(&pfc, 20.0f * f_exp2(v * 8.2f * a), 0.7f + fpct(FX_SWEEP, 1) * fpct(FX_SWEEP, 1) * 9.0f);
     }
     /* CRUSH */
-    a = pad_xs[PAD_CRUSH];
-    cr_inc = 1.0f / (1.0f + a * (0.3f + 0.7f * a) * pct(P_CR_RATE) * 38.0f);
-    cr_q = a > 0.002f ? f_exp2(15.0f - a * pct(P_CR_BITS) * 12.5f) : 0.0f;
+    a = fx_xs[FX_CRUSH];
+    cr_inc = 1.0f / (1.0f + a * (0.3f + 0.7f * a) * fpct(FX_CRUSH, 0) * 38.0f);
+    cr_q = a > 0.002f ? f_exp2(15.0f - a * fpct(FX_CRUSH, 1) * 12.5f) : 0.0f;
+    cr_mash = (int)(a * fpct(FX_CRUSH, 2) * 1023.0f);
     /* COMB */
-    t = SR / (8.1757989f * f_exp2((float)ival(P_CB_NOTE) * (1.0f / 12.0f)));
+    t = SR / (8.1757989f * f_exp2((float)fint(FX_COMB, 0) * (1.0f / 12.0f)));
     cb_len[0] = f_clamp(t, 8.0f, (float)CB_N - 4.0f);
-    cb_len[1] = f_clamp(t * f_exp2(-pct(P_CB_SPREAD) * (0.35f / 12.0f)), 8.0f, (float)CB_N - 4.0f);
-    cb_fb = 0.6f + 0.385f * pct(P_CB_RING) * (0.5f + 0.5f * (pad_on[PAD_COMB] ? pad_x[PAD_COMB] : 1.0f));
-    /* ECHO: the time between repeats, in quarter-rate samples; halved until both taps fit the tape */
-    t = sps * EC_FRAC[ival(P_EC_TIME)] * 0.25f;
+    cb_len[1] = f_clamp(t * f_exp2(-fpct(FX_COMB, 2) * (0.35f / 12.0f)), 8.0f, (float)CB_N - 4.0f);
+    cb_fb = 0.6f + 0.385f * fpct(FX_COMB, 1) * (0.5f + 0.5f * (fx_on[FX_COMB] ? fx_x[FX_COMB] : 1.0f));
+    /* ECHO: the time between repeats, in quarter-rate samples; halved until both taps fit the tape. The tape it runs
+     * on is as old as AGE says: that is its flutter */
+    t = sps * EC_FRAC[fint(FX_ECHO, 0) % 5] * 0.25f;
     while (t * 2.0f > (float)EC_N - 80.0f)
         t *= 0.5f;
     ec_tgt = t;
-    ec_r = 0.25f + 0.67f * pct(P_EC_REPEATS);
-    ec_tone = bip(P_EC_TONE);
-    ec_wob = pct(P_EC_WOBBLE) * 9.0f;
+    ec_r = 0.25f + 0.67f * fpct(FX_ECHO, 1);
+    ec_tone = fbip(FX_ECHO, 2);
+    ec_wob = f_clamp(0.1f + age, 0.0f, 1.0f) * 9.0f;
     /* VERB */
-    a = 0.55f + 0.42f * pct(P_VB_SIZE);
+    a = 0.55f + 0.42f * fpct(FX_VERB, 0);
     {
         static const int16_t L[4] = { 1123, 1373, 1637, 1949 };
-        float rt = 0.35f + pct(P_VB_SIZE) * pct(P_VB_SIZE) * 3.2f;
+        float rt = 0.35f + fpct(FX_VERB, 0) * fpct(FX_VERB, 0) * 3.2f;
         for (i = 0; i < 4; i++) {
             vb_len[i] = (int)((float)L[i] * a);
             vb_fb[i] = f_exp2(-9.966f * (float)vb_len[i] / (rt * SR * 0.5f));
         }
     }
-    vb_damp = 0.08f + 0.9f * (1.0f - pct(P_VB_DAMP)) * (1.0f - pct(P_VB_DAMP));
-    vb_gated = ival(P_VB_GATED);
+    vb_damp = 0.08f + 0.9f * (1.0f - fpct(FX_VERB, 1)) * (1.0f - fpct(FX_VERB, 1));
+    vb_gated = fint(FX_VERB, 2);
     /* the tape loop */
     tp_level = pct(P_TLEVEL) * pct(P_TLEVEL) * 1.5f;
     tp_fade = pct(P_TFADE);
@@ -994,90 +1205,128 @@ static void apply(int n)
     }
 }
 
-/* ================================================================ the pads ======================================= */
-static void pads_update(void)
+/* ================================================================ the keys ======================================== */
+/* Who holds each key down and how deep, then each effect from the keys that hold it: on when any is, as deep as the
+ * deepest, with the settings of the key that counts most (a finger's before a lock's before the ghost's; of two
+ * fingers, the later). A key that only holds an effect still gives it its settings: tails ring on as the key says. */
+static void keys_update(void)
 {
-    uint16_t on = 0, gh = 0, la = 0;
-    int p, time_was = hold_heads, was_roll = roll_on;
-    for (p = 0; p < PV_NPADS; p++) {
-        uint8_t was = pad_on[p];
-        float x;
-        if (pad_held[p]) {
-            uint8_t pr = pv_press[p];
-            x = pr == PV_NOPRESS || p >= PV_PRESS_PADS ? PAD_X0[p] : (float)(pr > 127 ? 127 : pr) * (1.0f / 127.0f);
-            if (p == PAD_DIVE || p == PAD_FILTER || p == PAD_CRUSH || p == PAD_COMB)
-                x = pr == PV_NOPRESS ? 1.0f : 0.25f + 0.75f * x;       /* held at all is already something */
-            pad_on[p] = 1;
-        } else if (pad_latch[p]) {
-            x = PAD_X0[p];
-            pad_on[p] = 1;
-        } else if (pad_gh[p]) {
-            x = pad_ghx[p];
-            pad_on[p] = 1;
+    uint16_t on = 0, gh = 0;
+    int k, e, mode = -1, time_was = hold_heads, was_roll = roll_on, was_mode = rp_mode, was_trp = trp_on, was_half = half_on;
+    uint8_t was[FX_COUNT];
+    uint32_t best[FX_COUNT];
+    int8_t drv[FX_COUNT];
+    for (e = 0; e < FX_COUNT; e++) {
+        was[e] = fx_on[e];
+        fx_on[e] = 0;
+        fx_x[e] = 0.0f;
+        best[e] = 0;
+        drv[e] = -1;
+    }
+    for (k = 0; k < PV_NKEYS; k++) {
+        int fx = fx_of(pv_val[P_KEY(k)]);
+        const pv_fxinfo_t *f = &pv_fx[fx];
+        float x, x0 = (float)f->x0 * 0.01f;
+        uint32_t rank;
+        if (fx != key_fx[k]) {                             /* another effect on the key: the ghost lets go of it */
+            key_fx[k] = (uint8_t)fx;
+            key_gh[k] = 0;
+            g_left[k] = 0;
+        }
+        key_lock[k] = (uint8_t)((pv_val[P_LOCKS] >> k) & 1);
+        if (key_held[k]) {
+            uint8_t pr = pv_press[k];
+            if (pr == PV_NOPRESS || k >= PV_PRESS_KEYS) {
+                x = x0;
+            } else {
+                x = (float)(pr > 127 ? 127 : pr) * (1.0f / 127.0f);
+                if (f->floor)
+                    x = 0.25f + 0.75f * x;                 /* held at all is already something */
+            }
+            key_on[k] = 1;
+            rank = 0x80000000u | (key_seq[k] & 0x0FFFFFFFu);
+        } else if (key_lock[k]) {
+            x = x0;
+            key_on[k] = 1;
+            rank = 0x40000000u | (key_seq[k] & 0x0FFFFFFFu);
+        } else if (key_gh[k]) {
+            x = key_ghx[k];
+            key_on[k] = 1;
+            rank = 0x20000000u;
         } else {
             x = 0.0f;
-            pad_on[p] = 0;
+            key_on[k] = 0;
+            rank = 1u;
         }
-        if (pad_gh[p] && pad_ghx[p] > x)
-            x = pad_ghx[p];
-        pad_x[p] = x;
-        if (pad_on[p]) {
-            on |= (uint16_t)(1u << p);
-            if (pad_held[p] || pad_gh[p]) {                /* what a lock keeps: the momentary presses */
+        if (key_gh[k] && key_ghx[k] > x)
+            x = key_ghx[k];
+        if (key_on[k]) {
+            on |= (uint16_t)(1u << k);
+            fx_on[fx] = 1;
+            if (x > fx_x[fx])
+                fx_x[fx] = x;
+            if (key_held[k] || key_gh[k]) {                /* what a lock keeps: the momentary presses */
                 uint8_t q = (uint8_t)(x * 255.0f);
-                rec.pads |= (uint16_t)(1u << p);
-                if (q > rec.x[p])
-                    rec.x[p] = q;
-                if (pad_held[p]) {
-                    prec.pads |= (uint16_t)(1u << p);
-                    if (q > prec.x[p])
-                        prec.x[p] = q;
+                rec.pads |= (uint16_t)(1u << k);
+                if (q > rec.x[k])
+                    rec.x[k] = q;
+                if (key_held[k]) {
+                    prec.pads |= (uint16_t)(1u << k);
+                    if (q > prec.x[k])
+                        prec.x[k] = q;
                     prec_any = 1;
                 }
             }
         }
-        if (pad_gh[p])
-            gh |= (uint16_t)(1u << p);
-        if (pad_latch[p])
-            la |= (uint16_t)(1u << p);
-        /* edges */
-        if (pad_on[p] && !was) {
-            if (p == PAD_STRETCH) {
-                head_t *h = &HD[cur];
-                if (h->on && !h->grain) {
-                    h->grain = 1;
-                    h->gph = 0.0f;
-                    h->gp[0] = h->gp[1] = h->pos;
-                }
-                h->life = -1;
-            } else if (p == PAD_SCRATCH) {
-                scr_ph = 0.0f;
-                HD[cur].life = -1;
-            } else if (p == PAD_STOP) {
-                HD[cur].life = -1;
-            }
+        if (key_gh[k])
+            gh |= (uint16_t)(1u << k);
+        if (rank > best[fx]) {
+            best[fx] = rank;
+            drv[fx] = (int8_t)k;
         }
     }
-    hold_heads = (uint8_t)(pad_on[PAD_STOP] || pad_on[PAD_SCRATCH] || pad_on[PAD_STRETCH]);
-    roll_on = (uint8_t)(pad_on[PAD_ROLL] && !hold_heads);
-    if (roll_on && !was_roll) {                            /* the roll takes the slice that sounds */
+    for (e = 0; e < FX_COUNT; e++)
+        if (drv[e] >= 0)
+            for (k = 0; k < 3; k++)
+                fx_p[e][k] = (int16_t)in_range(&pv_fxp[e][k], pv_val[P_KEYP(drv[e], k)]);
+    /* edges */
+    if (fx_on[FX_STRETCH] && !was[FX_STRETCH]) {
         head_t *h = &HD[cur];
-        roll_k = 0;
-        if (h->on && h->gt > 0.0f) {
-            roll_brk = h->bi;
-            roll_slice = h->slice;
-            roll_start = sl_start(&BR[roll_brk], roll_slice);
-        } else {
-            roll_brk = cur_brk;
-            roll_slice = base_slice();
-            roll_start = sl_start(&BR[cur_brk], roll_slice);
+        if (h->on && !h->grain) {
+            h->grain = 1;
+            h->gph = 0.0f;
+            h->gp[0] = h->gp[1] = h->pos;
         }
-        roll_tick();
+        h->life = -1;
     }
-    /* a time pad let go: back to the break (REVERSE too: its edge is in the main loop below) */
-    if ((time_was && !hold_heads) || (was_roll && !roll_on && !hold_heads)) {
+    if (fx_on[FX_SCRATCH] && !was[FX_SCRATCH]) {
+        scr_ph = 0.0f;
+        HD[cur].life = -1;
+    }
+    if ((fx_on[FX_STOP] && !was[FX_STOP]) || (fx_on[FX_HALF] && !was[FX_HALF]))
+        HD[cur].life = -1;
+    hold_heads = (uint8_t)(fx_on[FX_STOP] || fx_on[FX_SCRATCH] || fx_on[FX_STRETCH]);
+    half_on = (uint8_t)(fx_on[FX_HALF] && !hold_heads);
+    /* the repeaters: the one whose key counts most */
+    if (fx_on[FX_ROLL])
+        mode = FX_ROLL;
+    if (fx_on[FX_BOUNCE] && (mode < 0 || best[FX_BOUNCE] > best[mode]))
+        mode = FX_BOUNCE;
+    if (fx_on[FX_BUILD] && (mode < 0 || best[FX_BUILD] > best[mode]))
+        mode = FX_BUILD;
+    roll_on = (uint8_t)(mode >= 0 && !hold_heads);
+    if (roll_on && (!was_roll || mode != was_mode))
+        rp_begin(mode);
+    if (!roll_on)
+        bld_u = 0.0f;
+    trp_on = (uint8_t)(fx_on[FX_TRIPLET] && !hold_heads && !roll_on);
+    if (trp_on && !was_trp)
+        trp_j = 3;                                         /* from the next beat on */
+    /* something that held the tape let go: back to the break (REVERSE too: its edge is in pv_begin) */
+    if ((time_was && !hold_heads) || (was_roll && !roll_on && !hold_heads) || (was_trp && !trp_on && !hold_heads && !roll_on) ||
+        (was_half && !half_on && !hold_heads && !roll_on)) {
         if (roll_on)
-            roll_tick();
+            rp_tick();
         else if (nheld)
             trig_slice_at(cur_brk, held[cyc < nheld ? cyc : 0], 0.0f, held_amp[cyc < nheld ? cyc : 0], 1);
         else
@@ -1085,11 +1334,10 @@ static void pads_update(void)
     }
     pv_ui.pads_on = on;
     pv_ui.pads_ghost = gh;
-    pv_ui.pads_latched = la;
 }
 
 /* ================================================================ events ========================================= */
-enum { EV_PLAY, EV_KEY, EV_PAD, EV_LATCH, EV_UNLATCH, EV_LOCK, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET };
+enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET };
 #define EVQ 64u
 /* Two writers, a queue each, so neither waits for the other and there is no lock: [0] the main loop's, [1] the hands'
  * (pv_hand_*: the keys, read in a timer interrupt). The one reader, events() at the start of a block, takes both. */
@@ -1105,16 +1353,13 @@ static void ev_put(int q, uint32_t type, uint32_t a, uint32_t b, uint32_t c)
 }
 void pv_ev_play(int on) { ev_put(0, EV_PLAY, (uint32_t)on, 0, 0); }
 void pv_ev_key(int slice, int down, int vel) { ev_put(0, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
-void pv_ev_pad(int pad, int down) { ev_put(0, EV_PAD, (uint32_t)pad, (uint32_t)down, 0); }
-void pv_ev_latch(int pad) { ev_put(0, EV_LATCH, (uint32_t)pad, 0, 0); }
-void pv_ev_unlatch(void) { ev_put(0, EV_UNLATCH, 0, 0, 0); }
-void pv_ev_lock(void) { ev_put(0, EV_LOCK, 0, 0, 0); }
+void pv_ev_pad(int key, int down) { ev_put(0, EV_PAD, (uint32_t)key, (uint32_t)down, 0); }
+void pv_ev_keep(void) { ev_put(0, EV_KEEP, 0, 0, 0); }
 void pv_ev_fill(int on) { ev_put(0, EV_FILL, (uint32_t)on, 0, 0); }
 void pv_ev_tape(void) { ev_put(0, EV_TAPE, 0, 0, 0); }
 void pv_ev_wipe(void) { ev_put(0, EV_WIPE, 0, 0, 0); }
 void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
-void pv_hand_pad(int pad, int down) { ev_put(1, EV_PAD, (uint32_t)pad, (uint32_t)down, 0); }
-void pv_hand_latch(int pad) { ev_put(1, EV_LATCH, (uint32_t)pad, 0, 0); }
+void pv_hand_pad(int key, int down) { ev_put(1, EV_PAD, (uint32_t)key, (uint32_t)down, 0); }
 void pv_ev_scene(const int16_t *v, int now)
 {
     scene_ptr = v;
@@ -1134,9 +1379,10 @@ void pv_ev_reset(const int16_t *v)
 }
 void pv_seed(uint32_t s) { rng = rng_seed = s ? s : 1u; }
 
+static void lib_clear(void);
 static void ghost_clear(void)
 {
-    memset(pad_gh, 0, sizeof pad_gh);
+    memset(key_gh, 0, sizeof key_gh);
     memset(g_left, 0, sizeof g_left);
     memset(g_rest, 0, sizeof g_rest);
     g_cut_slice = g_cut_brk = -1;
@@ -1159,16 +1405,27 @@ static void do_reset(void)
             pv_val[i] = v[i];
     scene_due = 0;
     pv_ui.scene_gen++;
-    memset(pad_latch, 0, sizeof pad_latch);
-    memset(pad_on, 0, sizeof pad_on);                      /* a pad still held comes on again, as a new press */
-    locked = 0;
+    memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
+    memset(key_on, 0, sizeof key_on);
+    kept = 0;
     fill_on = 0;
     ghost_clear();
     rng = rng_seed;
     nz = 0x9e3779b9u;
-    for (i = 0; i < PV_NPADS; i++)
-        pad_xs[i] = pad_x[i] = pad_ghx[i] = 0.0f;
-    hold_heads = roll_on = rev_was = 0;
+    for (i = 0; i < FX_COUNT; i++)
+        fx_xs[i] = fx_x[i] = 0.0f;
+    for (i = 0; i < PV_NKEYS; i++) {                       /* the keys and their settings as the scene has them */
+        int fx = fx_of(pv_val[P_KEY(i)]);
+        key_fx[i] = (uint8_t)fx;
+        key_ghx[i] = 0.0f;
+        for (int k = 0; k < 3; k++)
+            fx_p[fx][k] = (int16_t)in_range(&pv_fxp[fx][k], pv_val[P_KEYP(i, k)]);
+    }
+    hold_heads = roll_on = rev_was = trp_on = half_on = 0;
+    trp_j = 3;
+    halfm = 1.0f;
+    bld_u = 0.0f;
+    sw_ramp = 0.0f;
     divem = dive_tgt = 1.0f;
     stopm = 1.0f;
     sgn = 1.0f;
@@ -1179,9 +1436,11 @@ static void do_reset(void)
     wow_ph1 = wow_ph2 = 0.0f;
     for (i = 0; i < NHEAD; i++)
         HD[i].on = 0;
+    cur = 0;                                               /* the heads take turns from the first again: they are summed in order */
     ui_slice = -1;
     apply(blk_n);                                          /* the scene's numbers, before the tails are cleared to them */
     fx_clear();
+    lib_clear();
     for (i = 0; i < 32; i++)
         rec_clear(&hist[i]);
     for (i = 0; i < PV_NSL; i++)
@@ -1195,7 +1454,7 @@ static void do_reset(void)
     beat_off = 0;
     if (run) {                                             /* the break starts its bar again, and the tape loop with it */
         base_step = -1;
-        gstep = 0xFFFFFFFFu;
+        gstep = lfo_step = 0xFFFFFFFFu;
         tp_beat0 = 0;
         tp_pos0 = 0.0f;
     }
@@ -1239,7 +1498,7 @@ static void events(void)
             if (a && !run) {
                 run = 1;
                 base_step = -1;
-                gstep = 0xFFFFFFFFu;                        /* the first tick makes it 0 */
+                gstep = lfo_step = 0xFFFFFFFFu;             /* the first tick makes them 0 */
                 step_pos = step_len = 0;
                 step_acc = 0.0f;
                 beat_off = 0;
@@ -1276,12 +1535,12 @@ static void events(void)
                     held_amp[nheld] = amp;
                     cyc = nheld++;
                 }
-                if (roll_on) {                             /* a key under a roll: the roll takes that slice */
+                if (roll_on) {                             /* a key under a repeater: it takes that slice */
                     roll_brk = cur_brk;
                     roll_slice = (int)a;
                     roll_start = sl_start(&BR[cur_brk], (int)a);
                     roll_k = 0;
-                    roll_tick();
+                    rp_tick();
                 } else {
                     if (hold_heads)
                         HD[cur].life = -1;
@@ -1301,21 +1560,17 @@ static void events(void)
             }
             break;
         case EV_PAD:
-            if (a < PV_NPADS)
-                pad_held[a] = (uint8_t)b;
+            if (a < PV_NKEYS) {
+                key_held[a] = (uint8_t)b;
+                if (b)
+                    key_seq[a] = ++key_n;
+            }
             break;
-        case EV_LATCH:
-            if (a < PV_NPADS)
-                pad_latch[a] ^= 1u;
-            break;
-        case EV_UNLATCH:
-            memset(pad_latch, 0, sizeof pad_latch);
-            break;
-        case EV_LOCK:
-            if (!locked)
-                lock_take();
-            locked ^= 1u;
-            if (!locked)
+        case EV_KEEP:
+            if (!kept)
+                keep_take();
+            kept ^= 1u;
+            if (!kept)
                 ghost_clear();
             break;
         case EV_FILL:
@@ -1425,7 +1680,8 @@ static void heads(float *l, float *r, int i0, int m)
 static void time_fill(int i0, int m)
 {
     float wow = 1.0f, gl = (float)step_len * gate_frac, ga = f_coef(0.0004f), gr = f_coef(0.004f);
-    int stop = pad_on[PAD_STOP], scr = pad_on[PAD_SCRATCH], rev = pad_on[PAD_REVERSE];
+    int stop = fx_on[FX_STOP], scr = fx_on[FX_SCRATCH], rev = fx_on[FX_REVERSE];
+    float half_t = half_on ? 0.5f : 1.0f;
     int gate_on = gate_frac < 0.995f && run && !hold_heads;
     if (age > 0.005f) {
         wow_ph1 += 0.55f * ISR * (float)m;
@@ -1465,7 +1721,8 @@ static void time_fill(int i0, int m)
             scr_g = 1.0f;
         }
         sgn += (tgt - sgn) * 0.02f;
-        TM[i] = sgn * divem * st * wow;
+        halfm += (half_t - halfm) * 0.02f;
+        TM[i] = sgn * divem * st * wow * halfm;
         if (gate_on) {
             float open = (float)(step_pos + (i - i0)) < gl ? 1.0f : 0.0f;
             gate_e += (open - gate_e) * (open > gate_e ? ga : gr);
@@ -1485,14 +1742,660 @@ void pv_begin(int n)
     apply(blk_n);
     {                                                      /* REVERSE let go: back to the break */
         uint8_t was = rev_was;
-        pads_update();
-        rev_was = pad_on[PAD_REVERSE];
+        keys_update();
+        rev_was = fx_on[FX_REVERSE];
         if (was && !rev_was && !hold_heads && !roll_on && !nheld)
             resync();
     }
     for (int k = 0; k < NHEAD; k++)
         if (HD[k].on)
             head_speeds(&HD[k]);
+}
+
+/* ================================================================ the library's colours ========================== */
+/* Each runs only while its effect is on (or its fade is not over) and clears its memory otherwise. What moves in time
+ * reads the song: song0 is where the block begins, in steps, and dsong one sample's worth. */
+static float song0, dsong;
+static inline float ph_of(float steps) { float p = song0 / steps; return p - (float)(int)p; }
+static inline float wet_of(float a) { return a > 0.25f ? 1.0f : a * 4.0f; }   /* all of it from the lightest touch on */
+static inline float mash(float h, int m)
+{
+    int v = (int)(h * 2047.0f), neg = v < 0;
+    if (neg)
+        v = -v;
+    v ^= (v >> 2) & m;
+    return (float)(neg ? -v : v) * (1.0f / 2047.0f);
+}
+
+/* KILL: the lows, everything or the highs, out and back in FADE's time */
+static float kl_a, kl1[2], kl2[2];
+static void c_kill(float *l, float *r, int n)
+{
+    float tgt = fx_on[FX_KILL] ? 1.0f : 0.0f, c, a = kl_a, *ch[2];
+    int band = fint(FX_KILL, 0), i, k;
+    svfc f;
+    if (tgt == 0.0f && kl_a < 0.001f) {
+        kl_a = kl1[0] = kl1[1] = kl2[0] = kl2[1] = 0.0f;
+        return;
+    }
+    c = f_coef(0.002f + fpct(FX_KILL, 1) * fpct(FX_KILL, 1) * 0.8f);
+    if (band == 1) {
+        for (i = 0; i < n; i++) {
+            a += (tgt - a) * c;
+            l[i] *= 1.0f - a;
+            r[i] *= 1.0f - a;
+        }
+        kl_a = a;
+        return;
+    }
+    ch[0] = l;
+    ch[1] = r;
+    svf_set(&f, band == 0 ? 320.0f : 480.0f, 0.71f);
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], i1 = kl1[k], i2 = kl2[k], v1, v2;
+        a = kl_a;
+        for (i = 0; i < n; i++) {
+            a += (tgt - a) * c;
+            SVF_STEP(i1, i2, f, x[i], v1, v2);
+            x[i] += a * ((band == 0 ? x[i] - f.k * v1 - v2 : v2) - x[i]);
+        }
+        kl1[k] = rest(i1);
+        kl2[k] = rest(i2);
+    }
+    kl_a = a;
+}
+
+/* RADIO: one narrow band, driven */
+static float rd1[2], rd2[2];
+static void c_radio(float *l, float *r, int n)
+{
+    float a = fx_xs[FX_RADIO], g, mk, w, *ch[2];
+    int i, k;
+    svfc f;
+    if (a < 0.002f) {
+        rd1[0] = rd1[1] = rd2[0] = rd2[1] = 0.0f;
+        return;
+    }
+    svf_set(&f, 300.0f * f_exp2(fpct(FX_RADIO, 0) * 3.6f), 0.7f + fpct(FX_RADIO, 1) * (2.0f + 6.0f * a));
+    g = 1.0f + fpct(FX_RADIO, 2) * 14.0f;
+    mk = 3.5f / (1.0f + fpct(FX_RADIO, 2) * 6.0f);
+    w = wet_of(a);
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], i1 = rd1[k], i2 = rd2[k], v1, v2;
+        for (i = 0; i < n; i++) {
+            SVF_STEP(i1, i2, f, x[i], v1, v2);
+            x[i] += w * (f_tanh(v1 * f.k * g) * mk - x[i]);
+        }
+        rd1[k] = rest(i1);
+        rd2[k] = rest(i2);
+    }
+}
+
+/* FUZZ: a hard clip on the lows, the highs or all of it; OCTAVE folds it over (a rectifier) */
+static float fz_lp[2], fz_dc[2];
+static void c_fuzz(float *l, float *r, int n)
+{
+    float a = fx_xs[FX_FUZZ], g, mk, band, oct, wl, wh, w, lc, *ch[2];
+    int i, k;
+    if (a < 0.002f) {
+        fz_lp[0] = fz_lp[1] = fz_dc[0] = fz_dc[1] = 0.0f;
+        return;
+    }
+    g = f_exp2(1.0f + fpct(FX_FUZZ, 0) * 5.0f * (0.4f + 0.6f * a));
+    mk = g < 3.3333f ? 1.0f / g : 0.3f;                    /* about as loud as it went in, however hard */
+    band = fbip(FX_FUZZ, 1);
+    oct = fpct(FX_FUZZ, 2);
+    wl = band > 0.0f ? 1.0f - band : 1.0f;
+    wh = band < 0.0f ? 1.0f + band : 1.0f;
+    w = wet_of(a);
+    lc = f_coef(0.0004f);
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], lp = fz_lp[k], dc = fz_dc[k];
+        for (i = 0; i < n; i++) {
+            float d, u, y;
+            lp += lc * (x[i] - lp);
+            d = lp * wl + (x[i] - lp) * wh;
+            u = d * g;
+            y = u > 1.0f ? 1.0f : u < -0.8f ? -0.8f : u;
+            if (oct > 0.0f)
+                y += oct * ((y < 0.0f ? -y : y) * 2.4f - y);
+            dc += 0.002f * (y - dc);                       /* lopsided, so it leans: straightened again */
+            y -= dc;
+            x[i] += w * (y * mk + (x[i] - d) - x[i]);
+        }
+        fz_lp[k] = rest(lp);
+        fz_dc[k] = rest(dc);
+    }
+}
+
+/* RING: times a sine */
+static float rg_ph, rg_lfo;
+static void c_ring(float *l, float *r, int n)
+{
+    float a = fx_xs[FX_RING], m, mk, inc, ph = rg_ph;
+    int i;
+    if (a < 0.002f)
+        return;
+    m = fpct(FX_RING, 1) * a;
+    mk = 1.0f + 1.3f * m - 0.9f * m * m;                   /* a sine's worth of level given back */
+    rg_lfo += 0.31f * ISR * (float)n;
+    rg_lfo -= (float)(int)rg_lfo;
+    inc = 8.1757989f * f_exp2((float)fint(FX_RING, 0) * (1.0f / 12.0f)) * (1.0f + fpct(FX_RING, 2) * 0.3f * fsin(rg_lfo)) * ISR;
+    for (i = 0; i < n; i++) {
+        float g = (1.0f - m + m * fsin(ph)) * mk;
+        ph += inc;
+        if (ph >= 1.0f)
+            ph -= 1.0f;
+        l[i] *= g;
+        r[i] *= g;
+    }
+    rg_ph = ph;
+}
+
+/* WAH: a resonant low-pass that swings with the song */
+static float wh1[2], wh2[2];
+static void c_wah(float *l, float *r, int n)
+{
+    static const float STEPS[7] = { 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.666667f, 0.5f };
+    float a = fx_xs[FX_WAH], w, *ch[2];
+    int i, k;
+    svfc f;
+    if (a < 0.002f) {
+        wh1[0] = wh1[1] = wh2[0] = wh2[1] = 0.0f;
+        return;
+    }
+    svf_set(&f, 700.0f * f_exp2(fpct(FX_WAH, 1) * a * 2.4f * fsin(ph_of(STEPS[fint(FX_WAH, 0) % 7]))),
+            1.5f + fpct(FX_WAH, 2) * fpct(FX_WAH, 2) * 9.0f);
+    w = wet_of(a);
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], i1 = wh1[k], i2 = wh2[k], v1, v2;
+        for (i = 0; i < n; i++) {
+            SVF_STEP(i1, i2, f, x[i], v1, v2);
+            x[i] += w * (v2 - x[i]);
+        }
+        wh1[k] = rest(i1);
+        wh2[k] = rest(i2);
+    }
+}
+
+/* VOWEL: a mouth's two formants, A E I O U and between; TALK moves it in time */
+static float vw1[2][2], vw2[2][2];
+static void c_vowel(float *l, float *r, int n)
+{
+    static const float F1[5] = { 730.0f, 530.0f, 270.0f, 570.0f, 300.0f }, F2[5] = { 1090.0f, 1840.0f, 2290.0f, 840.0f, 870.0f };
+    static const float STEPS[6] = { 0.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f };
+    float a = fx_xs[FX_VOWEL], pos, fr, q, w, mk, steps, *ch[2];
+    int i, k, v0;
+    svfc fa, fb;
+    if (a < 0.002f) {
+        memset(vw1, 0, sizeof vw1);
+        memset(vw2, 0, sizeof vw2);
+        return;
+    }
+    pos = fpct(FX_VOWEL, 0) * 4.0f;
+    steps = STEPS[fint(FX_VOWEL, 1) % 6];
+    if (steps > 0.0f) {
+        float ph = ph_of(steps);
+        pos += ph < 0.5f ? ph * 4.0f : 4.0f - ph * 4.0f;    /* two vowels on and back */
+    }
+    if (pos > 4.0f)
+        pos = 8.0f - pos;
+    v0 = (int)pos;
+    if (v0 > 3)
+        v0 = 3;
+    fr = pos - (float)v0;
+    q = 3.0f + fpct(FX_VOWEL, 2) * 12.0f;
+    mk = 3.6f + fpct(FX_VOWEL, 2) * 5.4f;                  /* the sharper, the less gets through: given back */
+    svf_set(&fa, F1[v0] + (F1[v0 + 1] - F1[v0]) * fr, q);
+    svf_set(&fb, F2[v0] + (F2[v0 + 1] - F2[v0]) * fr, q);
+    w = wet_of(a);
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], a1 = vw1[k][0], a2 = vw2[k][0], b1 = vw1[k][1], b2 = vw2[k][1], v1, v2, u1, u2;
+        for (i = 0; i < n; i++) {
+            SVF_STEP(a1, a2, fa, x[i], v1, v2);
+            SVF_STEP(b1, b2, fb, x[i], u1, u2);
+            x[i] += w * ((v1 * fa.k + 0.6f * u1 * fb.k) * mk - x[i]);
+        }
+        vw1[k][0] = rest(a1);
+        vw2[k][0] = rest(a2);
+        vw1[k][1] = rest(b1);
+        vw2[k][1] = rest(b2);
+        (void)v2;
+        (void)u2;
+    }
+}
+
+/* BUILD's other half: the lows drain away as it climbs */
+static float bh1[2], bh2[2], bld_s;
+static void c_build(float *l, float *r, int n)
+{
+    float tgt = roll_on && rp_mode == FX_BUILD ? bld_u * fpct(FX_BUILD, 1) : 0.0f, *ch[2];
+    int i, k;
+    svfc f;
+    bld_s += (tgt - bld_s) * (tgt > bld_s ? 0.2f : 0.6f);
+    if (bld_s < 0.003f) {
+        bld_s = bh1[0] = bh1[1] = bh2[0] = bh2[1] = 0.0f;
+        return;
+    }
+    svf_set(&f, 30.0f * f_exp2(bld_s * 6.5f), 1.1f);
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], i1 = bh1[k], i2 = bh2[k], v1, v2;
+        for (i = 0; i < n; i++) {
+            SVF_STEP(i1, i2, f, x[i], v1, v2);
+            x[i] = x[i] - f.k * v1 - v2;
+        }
+        bh1[k] = rest(i1);
+        bh2[k] = rest(i2);
+    }
+}
+
+/* PHASE: four all-pass stages a side, swept with the song, fed back */
+static float pz[2][4], pz_fb[2];
+static void c_phase(float *l, float *r, int n)
+{
+    static const float STEPS[6] = { 64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f };
+    float a = fx_xs[FX_PHASE], w, fb, ph, *ch[2];
+    int i, k, s;
+    if (a < 0.002f) {
+        memset(pz, 0, sizeof pz);
+        pz_fb[0] = pz_fb[1] = 0.0f;
+        return;
+    }
+    ph = ph_of(STEPS[fint(FX_PHASE, 0) % 6]);
+    fb = fpct(FX_PHASE, 2) * 0.75f;
+    w = wet_of(a);
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], t = 3.14159f * 220.0f * f_exp2((0.5f + 0.5f * fsin(ph + 0.25f * (float)k)) * fpct(FX_PHASE, 1) * a * 4.2f) * ISR;
+        float g = (1.0f - t) / (1.0f + t), z0 = pz[k][0], z1 = pz[k][1], z2 = pz[k][2], z3 = pz[k][3], y = pz_fb[k];
+        (void)s;
+        for (i = 0; i < n; i++) {
+            float in = x[i] + y * fb, o;
+            o = z0 - g * in;
+            z0 = in + g * o;
+            in = o;
+            o = z1 - g * in;
+            z1 = in + g * o;
+            in = o;
+            o = z2 - g * in;
+            z2 = in + g * o;
+            in = o;
+            o = z3 - g * in;
+            z3 = in + g * o;
+            y = o;
+            x[i] = (x[i] + w * y) * (1.0f - 0.25f * w);
+        }
+        pz[k][0] = rest(z0);
+        pz[k][1] = rest(z1);
+        pz[k][2] = rest(z2);
+        pz[k][3] = rest(z3);
+        pz_fb[k] = rest(y);
+    }
+}
+
+/* a delay line read between its samples, d behind where it is written */
+static inline float dl_read(const float *b, int size, int w, float d)
+{
+    float rp = (float)w - d;
+    int i0, i1;
+    if (rp < 0.0f)
+        rp += (float)size;
+    i0 = (int)rp;
+    i1 = i0 + 1 >= size ? 0 : i0 + 1;
+    return b[i0] + (b[i1] - b[i0]) * (rp - (float)i0);
+}
+
+/* FLANGE: a very short delay swept with the song, fed back */
+#define FL_N 512
+static float fl_buf[2][FL_N], fl_d[2];
+static int fl_w;
+static uint8_t fl_live;
+static void c_flange(float *l, float *r, int n)
+{
+    static const float STEPS[6] = { 64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f };
+    float a = fx_xs[FX_FLANGE], w, fb, ph, *ch[2];
+    int i, k, wp = fl_w;
+    if (a < 0.002f) {
+        fl_live = 0;
+        return;
+    }
+    ph = ph_of(STEPS[fint(FX_FLANGE, 0) % 6]);
+    fb = fbip(FX_FLANGE, 2) * 0.9f;
+    w = wet_of(a);
+    if (!fl_live) {
+        memset(fl_buf, 0, sizeof fl_buf);
+        fl_d[0] = fl_d[1] = 0.0f;
+        fl_live = 1;
+    }
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], *b = fl_buf[k];
+        float tgt = (0.0003f + (0.5f - 0.5f * fsin(ph + 0.25f + 0.12f * (float)k)) * fpct(FX_FLANGE, 1) * a * 0.006f) * SR;
+        float d = fl_d[k] > 0.0f ? fl_d[k] : tgt, dd = (tgt - d) / (float)n;
+        wp = fl_w;
+        for (i = 0; i < n; i++) {
+            float y = dl_read(b, FL_N, wp, d);
+            b[wp] = x[i] + y * fb;
+            x[i] = (x[i] + w * y) * (1.0f - 0.2f * w);
+            d += dd;
+            if (++wp >= FL_N)
+                wp = 0;
+        }
+        fl_d[k] = d;
+    }
+    fl_w = wp;
+}
+
+/* WOW and FM: the pitch wobbles, because a delay's length does: slowly and in time (WOW), or at a note's speed (FM) */
+#define WW_N 2048
+#define FM_N 1024
+static float ww_buf[2][WW_N], fm_buf[2][FM_N];
+static int ww_w, fm_w;
+static float ww_ph, ww_mix, ww_from, ww_to, fm_ph, fm_mix;
+static uint8_t ww_live, fm_live;
+static void c_wobble(float *l, float *r, int n)
+{
+    static const float STEPS[7] = { 8.0f, 4.0f, 2.0f, 1.0f, 0.666667f, 0.5f, 0.25f };
+    float a = fx_xs[FX_WOW];
+    int i;
+    if (a < 0.002f && ww_mix < 0.002f) {
+        ww_live = 0;
+        ww_mix = 0.0f;
+    } else {
+        float steps = STEPS[fint(FX_WOW, 0) % 7], amp = fpct(FX_WOW, 1) * (a > 0.002f ? a : 1.0f) * 0.01273f * steps * sps;
+        float dph = dsong / steps, ph = ph_of(steps), tg = a > 0.002f ? 1.0f : 0.0f, mix = ww_mix;
+        int shape = fint(FX_WOW, 2), wp = ww_w;
+        if (amp > (float)(WW_N / 2 - 8))
+            amp = (float)(WW_N / 2 - 8);
+        if (!ww_live) {
+            memset(ww_buf, 0, sizeof ww_buf);
+            ww_live = 1;
+            ww_from = ww_to = 1.0f;
+        }
+        for (i = 0; i < n; i++) {
+            float m, d;
+            if (shape == 0) {
+                m = 1.0f + fsin(ph);
+            } else if (shape == 1) {
+                m = ph < 0.5f ? ph * 4.0f : 4.0f - ph * 4.0f;
+            } else {
+                m = ww_from + (ww_to - ww_from) * ph;
+            }
+            d = 3.0f + amp * m;
+            ww_buf[0][wp] = l[i];
+            ww_buf[1][wp] = r[i];
+            mix += (tg - mix) * 0.004f;
+            l[i] += mix * (dl_read(ww_buf[0], WW_N, wp, d) - l[i]);
+            r[i] += mix * (dl_read(ww_buf[1], WW_N, wp, d) - r[i]);
+            if (++wp >= WW_N)
+                wp = 0;
+            ph += dph;
+            if (ph >= 1.0f) {
+                ph -= 1.0f;
+                ww_from = ww_to;                           /* DRUNK: somewhere else by the end of the next one */
+                ww_to = 1.0f + noise();
+            }
+        }
+        ww_w = wp;
+        ww_mix = mix;
+        ww_ph = ph;
+    }
+    a = fx_xs[FX_FM];
+    if (a < 0.002f && fm_mix < 0.002f) {
+        fm_live = 0;
+        fm_mix = 0.0f;
+    } else {
+        float f = 8.1757989f * f_exp2((float)fint(FX_FM, 0) * (1.0f / 12.0f));
+        float amp = fpct(FX_FM, 1) * (a > 0.002f ? a : 1.0f) * 0.2387f * SR / f, inc = f * ISR, ph = fm_ph;
+        float tg = a > 0.002f ? 1.0f : 0.0f, mix = fm_mix;
+        int wp = fm_w;
+        if (amp > (float)(FM_N / 2 - 8))
+            amp = (float)(FM_N / 2 - 8);
+        if (!fm_live) {
+            memset(fm_buf, 0, sizeof fm_buf);
+            fm_live = 1;
+        }
+        for (i = 0; i < n; i++) {
+            float d = 3.0f + amp * (1.0f + fsin(ph));
+            fm_buf[0][wp] = l[i];
+            fm_buf[1][wp] = r[i];
+            mix += (tg - mix) * 0.004f;
+            l[i] += mix * (dl_read(fm_buf[0], FM_N, wp, d) - l[i]);
+            r[i] += mix * (dl_read(fm_buf[1], FM_N, wp, d) - r[i]);
+            if (++wp >= FM_N)
+                wp = 0;
+            ph += inc;
+            if (ph >= 1.0f)
+                ph -= 1.0f;
+        }
+        fm_w = wp;
+        fm_mix = mix;
+        fm_ph = ph;
+    }
+}
+
+/* UNISON: a copy a side, each a little late and drifting in pitch */
+#define UN_N 2048
+static float un_buf[2][UN_N], un_ph[2];
+static int un_w;
+static uint8_t un_live;
+static void c_unison(float *l, float *r, int n)
+{
+    float a = fx_xs[FX_UNISON], m, det, *ch[2];
+    int i, k, wp = un_w;
+    if (a < 0.002f) {
+        un_live = 0;
+        return;
+    }
+    if (!un_live) {
+        memset(un_buf, 0, sizeof un_buf);
+        un_live = 1;
+    }
+    m = fpct(FX_UNISON, 1) * a;
+    det = fpct(FX_UNISON, 0);
+    ch[0] = l;
+    ch[1] = r;
+    for (k = 0; k < 2; k++) {
+        float *x = ch[k], *b = un_buf[k], ph = un_ph[k], inc = (k ? 0.87f : 0.61f) * ISR;
+        float base = (k ? 0.022f : 0.014f) * SR, swing_ = det * (k ? 0.009f : 0.008f) * SR;
+        wp = un_w;
+        for (i = 0; i < n; i++) {
+            float t = ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph;
+            b[wp] = x[i];
+            x[i] = x[i] * (1.0f - 0.25f * m) + m * 0.85f * dl_read(b, UN_N, wp, base + swing_ * t);
+            if (++wp >= UN_N)
+                wp = 0;
+            ph += inc;
+            if (ph >= 1.0f)
+                ph -= 1.0f;
+        }
+        un_ph[k] = ph;
+    }
+    un_w = wp;
+}
+
+/* OCTAVE: a second voice at an interval, by two readers that slide along a delay and take turns */
+#define OC_N 4096
+#define OC_W 1800.0f
+static float oc_buf[OC_N], oc_ph;
+static int oc_w;
+static uint8_t oc_live;
+static void c_octave(float *l, float *r, int n)
+{
+    static const int8_t SHIFT[6] = { -12, -7, -5, 5, 7, 12 };
+    float a = fx_xs[FX_OCTAVE], m, dry, wet, ratio, inc, ph = oc_ph;
+    int i, wp = oc_w, up;
+    if (a < 0.002f) {
+        oc_live = 0;
+        return;
+    }
+    if (!oc_live) {
+        memset(oc_buf, 0, sizeof oc_buf);
+        oc_live = 1;
+    }
+    m = fpct(FX_OCTAVE, 1) * a;
+    dry = m < 0.5f ? 1.0f : 2.0f - 2.0f * m;
+    wet = m < 0.5f ? 2.0f * m : 1.0f;
+    ratio = f_exp2((float)SHIFT[fint(FX_OCTAVE, 0) % 6] * (1.0f / 12.0f));
+    up = ratio > 1.0f;
+    inc = (up ? ratio - 1.0f : 1.0f - ratio) / OC_W;
+    for (i = 0; i < n; i++) {
+        float p1 = ph + 0.5f, w0, w1, y;
+        if (p1 >= 1.0f)
+            p1 -= 1.0f;
+        oc_buf[wp] = (l[i] + r[i]) * 0.5f;
+        w0 = fsin(ph * 0.5f);
+        w1 = fsin(p1 * 0.5f);
+        y = w0 * w0 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - ph : ph)) +
+            w1 * w1 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - p1 : p1));
+        l[i] = l[i] * dry + y * wet;
+        r[i] = r[i] * dry + y * wet;
+        if (++wp >= OC_N)
+            wp = 0;
+        ph += inc;
+        if (ph >= 1.0f)
+            ph -= 1.0f;
+    }
+    oc_w = wp;
+    oc_ph = ph;
+}
+
+/* NOISE: filtered noise that follows the drums */
+static float ns_env, ns1[2], ns2[2];
+static void c_noise(float *l, float *r, int n)
+{
+    float a = fx_xs[FX_NOISE], lvl, ride, col, e = ns_env, i1 = ns1[0], i2 = ns2[0], j1 = ns1[1], j2 = ns2[1], v1, v2;
+    int i;
+    svfc f;
+    if (a < 0.002f) {
+        ns_env = ns1[0] = ns1[1] = ns2[0] = ns2[1] = 0.0f;
+        return;
+    }
+    lvl = fpct(FX_NOISE, 0) * fpct(FX_NOISE, 0) * a * 0.7f;
+    ride = fpct(FX_NOISE, 2);
+    col = fbip(FX_NOISE, 1);
+    svf_set(&f, col < 0.0f ? 9000.0f * f_exp2(col * 4.5f) : 300.0f * f_exp2(col * 4.5f), 0.8f);
+    for (i = 0; i < n; i++) {
+        float in = (l[i] + r[i]) * 0.5f, g, na, nb;
+        if (in < 0.0f)
+            in = -in;
+        e += (in - e) * (in > e ? 0.2f : 0.002f);
+        g = lvl * (ride * (e > 0.25f ? 1.0f : e * 4.0f) + (1.0f - ride) * 0.3f);
+        na = noise();
+        nb = noise();
+        SVF_STEP(i1, i2, f, na, v1, v2);
+        na = col < 0.0f ? v2 : na - f.k * v1 - v2;
+        SVF_STEP(j1, j2, f, nb, v1, v2);
+        nb = col < 0.0f ? v2 : nb - f.k * v1 - v2;
+        l[i] += na * g;
+        r[i] += nb * g;
+    }
+    ns_env = e;
+    ns1[0] = rest(i1);
+    ns2[0] = rest(i2);
+    ns1[1] = rest(j1);
+    ns2[1] = rest(j2);
+}
+
+/* CHOP, PUMP and PAN: the level, in time with the song */
+static float gt_g = 1.0f, pm_g = 1.0f, pn_p;
+static void c_level(float *l, float *r, int n)
+{
+    float a = fx_xs[FX_CHOP];
+    int i;
+    if (a < 0.002f && gt_g > 0.998f) {
+        gt_g = 1.0f;
+    } else {
+        static const float STEPS[6] = { 2.0f, 1.0f, 0.666667f, 0.5f, 0.333333f, 0.25f };
+        float steps = STEPS[fint(FX_CHOP, 0) % 6], ph = ph_of(steps), dph = dsong / steps, len = fpct(FX_CHOP, 1);
+        float c = f_coef(0.0004f + fpct(FX_CHOP, 2) * 0.22f * steps * sps * ISR), g = gt_g, low = 1.0f - a;
+        for (i = 0; i < n; i++) {
+            g += ((ph < len ? 1.0f : low) - g) * c;
+            l[i] *= g;
+            r[i] *= g;
+            ph += dph;
+            if (ph >= 1.0f)
+                ph -= 1.0f;
+        }
+        gt_g = g;
+    }
+    a = fx_xs[FX_PUMP];
+    if (a < 0.002f && pm_g > 0.998f) {
+        pm_g = 1.0f;
+    } else {
+        static const float STEPS[3] = { 4.0f, 2.0f, 1.0f };
+        float steps = STEPS[fint(FX_PUMP, 0) % 3], ph = ph_of(steps), dph = dsong / steps;
+        float depth = fpct(FX_PUMP, 1) * a, cv = fpct(FX_PUMP, 2), g = pm_g;
+        for (i = 0; i < n; i++) {
+            float e = 1.0f - ph, e2 = e * e, sh = cv < 0.5f ? e2 * e2 + (e2 - e2 * e2) * (cv * 2.0f) : e2 + (e - e2) * (cv * 2.0f - 1.0f);
+            g += (1.0f - depth * sh - g) * 0.03f;
+            l[i] *= g;
+            r[i] *= g;
+            ph += dph;
+            if (ph >= 1.0f)
+                ph -= 1.0f;
+        }
+        pm_g = g;
+    }
+    a = fx_xs[FX_PAN];
+    if (a < 0.002f && pn_p < 0.002f && pn_p > -0.002f) {
+        pn_p = 0.0f;
+    } else {
+        static const float STEPS[5] = { 8.0f, 4.0f, 2.0f, 1.0f, 0.5f };
+        float steps = STEPS[fint(FX_PAN, 0) % 5], ph = ph_of(steps), dph = dsong / steps, d = fpct(FX_PAN, 1) * a, p = pn_p;
+        int hard = fint(FX_PAN, 2);
+        for (i = 0; i < n; i++) {
+            float t = a < 0.002f ? 0.0f : hard ? (ph < 0.5f ? 1.0f : -1.0f) : fsin(ph);
+            p += (t * d - p) * 0.01f;
+            if (p > 0.0f)
+                l[i] *= 1.0f - p;
+            else
+                r[i] *= 1.0f + p;
+            ph += dph;
+            if (ph >= 1.0f)
+                ph -= 1.0f;
+        }
+        pn_p = p;
+    }
+}
+
+static void lib_clear(void)                                /* the library's colours: every memory, every line */
+{
+    kl_a = bld_s = rg_ph = rg_lfo = ww_mix = fm_mix = ww_ph = fm_ph = oc_ph = ns_env = pn_p = 0.0f;
+    gt_g = pm_g = 1.0f;
+    ww_from = ww_to = 1.0f;
+    memset(kl1, 0, sizeof kl1);
+    memset(kl2, 0, sizeof kl2);
+    memset(rd1, 0, sizeof rd1);
+    memset(rd2, 0, sizeof rd2);
+    memset(fz_lp, 0, sizeof fz_lp);
+    memset(fz_dc, 0, sizeof fz_dc);
+    memset(wh1, 0, sizeof wh1);
+    memset(wh2, 0, sizeof wh2);
+    memset(vw1, 0, sizeof vw1);
+    memset(vw2, 0, sizeof vw2);
+    memset(bh1, 0, sizeof bh1);
+    memset(bh2, 0, sizeof bh2);
+    memset(pz, 0, sizeof pz);
+    memset(pz_fb, 0, sizeof pz_fb);
+    memset(fl_d, 0, sizeof fl_d);
+    memset(un_ph, 0, sizeof un_ph);
+    memset(ns1, 0, sizeof ns1);
+    memset(ns2, 0, sizeof ns2);
+    fl_live = ww_live = fm_live = un_live = oc_live = 0;   /* (the lines are cleared when they are next used) */
+    fl_w = ww_w = fm_w = un_w = oc_w = 0;
 }
 
 static void colours(float *l, float *r, int n)
@@ -1527,7 +2430,10 @@ static void colours(float *l, float *r, int n)
     } else {
         dj1[0] = dj1[1] = dj2[0] = dj2[1] = 0.0f;
     }
-    /* CRUSH: the sample held, then rounded to fewer steps */
+    c_kill(l, r, n);
+    c_radio(l, r, n);
+    c_fuzz(l, r, n);
+    /* CRUSH: the sample held, then rounded to fewer steps; MASH flips its low bits by its high ones */
     if (cr_q > 0.0f) {
         float ph = cr_ph, h0 = cr_hold[0], h1 = cr_hold[1], q = cr_q, iq = 1.0f / cr_q;
         for (i = 0; i < n; i++) {
@@ -1536,6 +2442,10 @@ static void colours(float *l, float *r, int n)
                 ph -= 1.0f;
                 h0 = (float)(int)(l[i] * q + (l[i] < 0.0f ? -0.5f : 0.5f)) * iq;
                 h1 = (float)(int)(r[i] * q + (r[i] < 0.0f ? -0.5f : 0.5f)) * iq;
+                if (cr_mash) {
+                    h0 = mash(h0, cr_mash);
+                    h1 = mash(h1, cr_mash);
+                }
             }
             l[i] = h0;
             r[i] = h1;
@@ -1544,7 +2454,8 @@ static void colours(float *l, float *r, int n)
         cr_hold[0] = h0;
         cr_hold[1] = h1;
     }
-    /* the FILTER pad */
+    c_ring(l, r, n);
+    /* SWEEP */
     if (pf_mode) {
         for (c = 0; c < 2; c++) {
             float *x = ch[c], i1 = pf1[c], i2 = pf2[c], v1, v2;
@@ -1558,6 +2469,16 @@ static void colours(float *l, float *r, int n)
     } else {
         pf1[0] = pf1[1] = pf2[0] = pf2[1] = 0.0f;
     }
+    c_wah(l, r, n);
+    c_vowel(l, r, n);
+    c_build(l, r, n);
+    c_phase(l, r, n);
+    c_flange(l, r, n);
+    c_wobble(l, r, n);
+    c_unison(l, r, n);
+    c_octave(l, r, n);
+    c_noise(l, r, n);
+    c_level(l, r, n);
     /* AGE: duller, and a little hiss */
     if (age > 0.005f) {
         float hs, pk = 0.0f;
@@ -1567,6 +2488,8 @@ static void colours(float *l, float *r, int n)
             else if (-l[i] > pk)
                 pk = -l[i];
         hiss_env += ((pk > 0.01f ? 1.0f : 0.0f) - hiss_env) * (pk > 0.01f ? 0.5f : 0.03f);   /* no tape running, no hiss */
+        if (hiss_env < 1e-6f)
+            hiss_env = 0.0f;                               /* and none left over in numbers too small to hear */
         hs = age * age * 0.0035f * hiss_env;
         for (c = 0; c < 2; c++) {
             float *x = ch[c], z = age1[c];
@@ -1577,9 +2500,9 @@ static void colours(float *l, float *r, int n)
             age1[c] = rest(z);
         }
     }
-    /* COMB: what goes in while the pad is down rings on after it */
+    /* COMB: what goes in while its key is on rings on after it */
     {
-        float in_t = pad_xs[PAD_COMB] > 0.002f ? 1.0f : 0.0f, pk = 0.0f;
+        float in_t = fx_xs[FX_COMB] > 0.002f ? 1.0f : 0.0f, pk = 0.0f;
         if (in_t > 0.0f || cb_quiet > 1e-5f) {
             for (i = 0; i < n; i++) {
                 cb_in += (in_t - cb_in) * 0.002f;
@@ -1608,7 +2531,7 @@ static void colours(float *l, float *r, int n)
     }
     /* ECHO and the VERB's send */
     {
-        float es = pad_on[PAD_ECHO] ? 1.0f : 0.0f, vs = pad_on[PAD_VERB] ? 1.0f : 0.0f;
+        float es = fx_on[FX_ECHO] ? 1.0f : 0.0f, vs = fx_on[FX_VERB] ? 1.0f : 0.0f;
         float lpc = ec_tone < 0.0f ? 0.9f * f_exp2(ec_tone * 3.2f) + 0.02f : 0.92f;
         float hpc = ec_tone > 0.0f ? 0.004f + ec_tone * 0.22f : 0.004f;
         float *send = vb_send[vb_cur];
@@ -1677,17 +2600,34 @@ void pv_main(int n)
         n = PV_MAXBLOCK;
     memset(BL, 0, (size_t)n * sizeof(float));
     memset(BRt, 0, (size_t)n * sizeof(float));
+    song0 = (float)(lfo_step & 255u) + (step_len > 0 ? (float)step_pos / (float)step_len : 0.0f);
+    dsong = inv_sps;
     while (i < n) {
-        int m = n - i, left;
+        int m = n - i, left, trp = 0;
+        float trp_at = 0.0f;
         if (step_pos >= step_len)
             step_tick();
-        if (roll_on && (float)step_pos >= roll_next)
-            roll_tick();
+        if (roll_on && rp_clock >= rp_next)
+            rp_tick();
+        if (trp_on && trp_j < 3 && run && !nheld) {        /* TRIPLET's second and third, a third of the beat apart */
+            trp = 1;
+            trp_at = (float)trp_j * sps * 0.666667f;
+            if ((float)(beat_off + step_pos) >= trp_at) {
+                trp_tick();
+                trp = trp_j < 3;
+                trp_at = (float)trp_j * sps * 0.666667f;
+            }
+        }
         left = step_len - step_pos;
         if (left < m)
             m = left;
         if (roll_on) {
-            left = (int)(roll_next - (float)step_pos) + 1;
+            left = (int)((rp_next - rp_clock) * (float)step_len) + 1;
+            if (left < m)
+                m = left;
+        }
+        if (trp) {
+            left = (int)(trp_at - (float)(beat_off + step_pos)) + 1;
             if (left < m)
                 m = left;
         }
@@ -1697,6 +2637,15 @@ void pv_main(int n)
         heads(BL, BRt, i, m);
         step_pos += m;
         i += m;
+        if (roll_on && step_len > 0) {
+            float d = (float)m / (float)step_len;
+            rp_clock += d;
+            rp_run += d;
+            if (rp_clock >= 48.0f) {
+                rp_clock -= 48.0f;
+                rp_next -= 48.0f;
+            }
+        }
     }
     colours(BL, BRt, n);
     /* what the screen shows */
@@ -1704,7 +2653,7 @@ void pv_main(int n)
         head_t *h = &HD[cur];
         const pv_brk_t *b = &BR[cur_brk];
         pv_ui.run = run;
-        pv_ui.locked = locked;
+        pv_ui.keep = kept;
         pv_ui.fill = fill_on;
         pv_ui.step = (uint8_t)(gstep & 15u);
         pv_ui.beat = (uint8_t)(run && ((gstep & 1u) == 0u));
@@ -1983,7 +2932,7 @@ void pv_end(float *l, float *r, int n)
         if (e > lim_env)
             lim_env += (e - lim_env) * 0.25f;
         else
-            lim_env += (e - lim_env) * rel;
+            lim_env = rest(lim_env + (e - lim_env) * rel);
         g = lim_env > 0.7f ? 0.7f / lim_env : 1.0f;
         a = f_tanh(a * g * 1.25f) * 0.97f;
         b = f_tanh(b * g * 1.25f) * 0.97f;
@@ -2020,10 +2969,21 @@ void pv_init(const uint8_t *bank, float sr)
     BK = bank;
     NB = hd->nbreaks;
     BR = (const pv_brk_t *)(const void *)(bank + sizeof(pv_bank_hdr_t));
-    for (i = 0; i < P_COUNT; i++)
-        pv_val[i] = (int16_t)pv_clamp(i, pv_pinfo[i].def);
-    for (i = 0; i < PV_NPADS; i++)
+    {
+        int16_t v[P_COUNT];
+        pv_defaults(v);
+        pv_fix(v);
+        for (i = 0; i < P_COUNT; i++)
+            pv_val[i] = v[i];
+    }
+    for (i = 0; i < FX_COUNT; i++)
+        for (int k = 0; k < 3; k++)
+            fx_p[i][k] = pv_fxp[i][k].def;
+    for (i = 0; i < PV_NKEYS; i++)
         pv_press[i] = PV_NOPRESS;
+    key_n = 0;
+    memset(key_seq, 0, sizeof key_seq);
+    lfo_step = 0;
     for (i = 0; i < NHEAD; i++) {
         memset(&HD[i], 0, sizeof HD[i]);
         for (int k = 0; k < NCH; k++)
@@ -2038,7 +2998,7 @@ void pv_init(const uint8_t *bank, float sr)
     ev_w[0] = ev_r[0] = ev_w[1] = ev_r[1] = 0;
     cur_brk = 0;
     scene_ptr = 0;
-    memset(pad_held, 0, sizeof pad_held);
+    memset(key_held, 0, sizeof key_held);
     do_reset();
     tape_wipe();
     memset((void *)&pv_ui, 0, sizeof pv_ui);

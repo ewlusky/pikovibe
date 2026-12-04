@@ -6,8 +6,8 @@
  * break bank (pv_bank_data.c) are units of their own.
  *
  * Who does what: the audio interrupt runs the engine (app_render) and nothing else. The 1 kHz timer interrupt reads
- * the keys and sends the slices and the pads to the engine (app_tick, pv_hand_*: their one writer), so a key never
- * waits for the screen. The main loop reads the buttons and the knobs and hands them to the engine as events
+ * the keys and sends the slices and the black keys to the engine (app_tick, pv_hand_*: their one writer), so a key
+ * never waits for the screen. The main loop reads the buttons and the knobs and hands them to the engine as events
  * (pv_ev_*: it is their one writer), writes the settings (pv_val), keeps the scenes and draws. What each control does
  * is pv_map.h's: the buttons' table (PV_BUTTONS) sends every press through pk_act, the one place an action is done,
  * and the knobs' table (PV_KNOBS) through pk_turn. */
@@ -24,7 +24,28 @@ typedef char pk_store_fits[sizeof(pk_store_t) <= PLAT_STORE_MAX ? 1 : -1];
 static pk_store_t pk_s;
 static uint8_t pk_dirty;                 /* the settings differ from the scene as saved: SAVE is lit */
 
-/* the factory scenes: what each one changes from the defaults */
+/* The factory scenes. Each has its own set of effects on the black keys (the first eight feel pressure: the effects
+ * that answer it go there; the last three are switches), and what else it changes from the defaults. */
+#define PK_K(a, b, c, d, e, f, g, h, i, j, k) {FX_##a, FX_##b, FX_##c, FX_##d, FX_##e, FX_##f, FX_##g, FX_##h, FX_##i, FX_##j, FX_##k}
+static const uint8_t PK_LAYOUT[PV_SCENES][PV_NKEYS] = {
+    /*  1 AMEN    */ PK_K(ROLL, BEND, STOP, SCRATCH, STRETCH, SWEEP, CRUSH, COMB, ECHO, VERB, REVERSE),
+    /*  2 JUNGLE  */ PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET, SWEEP, PHASE, COMB, ECHO, VERB, REVERSE),
+    /*  3 ROLLER  */ PK_K(ROLL, HALF, BEND, STOP, SHUFFLE, SWEEP, FUZZ, PUMP, ECHO, VERB, KILL),
+    /*  4 DIGISCAT */ PK_K(ROLL, ROLL, BOUNCE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
+    /*  5 IDM     */ PK_K(ROLL, SHUFFLE, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
+    /*  6 TWOSTEP */ PK_K(ROLL, TRIPLET, BEND, STOP, WAH, SWEEP, UNISON, PUMP, ECHO, VERB, HALF),
+    /*  7 JAZZ    */ PK_K(ROLL, HALF, BEND, STOP, WOW, WAH, PHASE, PAN, ECHO, VERB, REVERSE),
+    /*  8 FUNK    */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, FUZZ, ECHO, VERB, KILL),
+    /*  9 DRAMA   */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
+    /* 10 VINYL   */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, RADIO, WOW, NOISE, ECHO, VERB, REVERSE),
+    /* 11 DUB     */ PK_K(ROLL, HALF, BEND, STOP, SWEEP, PHASE, FLANGE, COMB, ECHO, VERB, KILL),
+    /* 12 MASH    */ PK_K(ROLL, BOUNCE, SHUFFLE, SCRATCH, STRETCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
+    /* 13 TAPE    */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, STRETCH, WOW, FLANGE, ECHO, VERB, REVERSE),
+    /* 14 GLITCH  */ PK_K(ROLL, SHUFFLE, STRETCH, SCRATCH, CRUSH, FM, RING, CHOP, ECHO, KILL, REVERSE),
+    /* 15 HALF    */ PK_K(ROLL, TRIPLET, BEND, STOP, STRETCH, SWEEP, FUZZ, OCTAVE, ECHO, VERB, REVERSE),
+    /* 16 BLANK   */ PK_K(ROLL, BEND, STOP, SCRATCH, STRETCH, SWEEP, CRUSH, COMB, ECHO, VERB, REVERSE),
+};
+#undef PK_K
 static const struct {
     uint8_t scene, id;
     int16_t v;
@@ -34,35 +55,35 @@ static const struct {
     {1, P_BREAK, 1}, {1, P_TEMPO, 172}, {1, P_GHOST, 40}, {1, P_CUTS, 70}, {1, P_ROLLS, 60}, {1, P_COLORS, 25},
     /* 3 ROLLER, driven */
     {2, P_BREAK, 2}, {2, P_TEMPO, 174}, {2, P_GHOST, 30}, {2, P_DRIVE, 35}, {2, P_WARPS, 20}, {2, P_ROLLS, 35},
-    /* 4 DIGISCAT: fast rolls */
+    /* 4 DIGISCAT: fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second */
     {3, P_BREAK, 3}, {3, P_TEMPO, 174}, {3, P_GHOST, 50}, {3, P_CUTS, 50}, {3, P_ROLLS, 80}, {3, P_COLORS, 45},
-    {3, P_ROLL_RATE, 4},
+    {3, P_KEYP(0, 0), 6}, {3, P_KEYP(1, 0), 7},
     /* 5 IDM: warps and colours */
-    {4, P_BREAK, 4}, {4, P_TEMPO, 155}, {4, P_GHOST, 65}, {4, P_WARPS, 60}, {4, P_COLORS, 55}, {4, P_CR_RATE, 75},
-    {4, P_STR_AMOUNT, 70},
-    /* 6 TWOSTEP, swung */
-    {5, P_BREAK, 5}, {5, P_TEMPO, 135}, {5, P_GHOST, 25}, {5, P_SWING, 25}, {5, P_WARPS, 25}, {5, P_EC_TIME, 2},
+    {4, P_BREAK, 4}, {4, P_TEMPO, 155}, {4, P_GHOST, 65}, {4, P_WARPS, 60}, {4, P_COLORS, 55}, {4, P_KEYP(6, 0), 75},
+    {4, P_KEYP(2, 0), 70},
+    /* 6 TWOSTEP, swung: the echo in eighths */
+    {5, P_BREAK, 5}, {5, P_TEMPO, 135}, {5, P_GHOST, 25}, {5, P_SWING, 25}, {5, P_WARPS, 25}, {5, P_KEYP(8, 0), 2},
     /* 7 JAZZ: wide and worn */
     {6, P_BREAK, 6}, {6, P_TEMPO, 132}, {6, P_GHOST, 20}, {6, P_SWING, 15}, {6, P_AGE, 35}, {6, P_WIDTH, 70},
     {6, P_COLORS, 20},
     /* 8 FUNK */
     {7, P_BREAK, 7}, {7, P_TEMPO, 122}, {7, P_GHOST, 20}, {7, P_AGE, 30}, {7, P_DRIVE, 30},
     /* 9 DRAMA: a big room */
-    {8, P_BREAK, 8}, {8, P_TEMPO, 92}, {8, P_GHOST, 35}, {8, P_CUTS, 40}, {8, P_COLORS, 60}, {8, P_VB_SIZE, 80},
+    {8, P_BREAK, 8}, {8, P_TEMPO, 92}, {8, P_GHOST, 35}, {8, P_CUTS, 40}, {8, P_COLORS, 60}, {8, P_KEYP(9, 0), 80},
     /* 10 VINYL: dusty */
     {9, P_BREAK, 9}, {9, P_TEMPO, 88}, {9, P_GHOST, 15}, {9, P_AGE, 55}, {9, P_DRIVE, 25}, {9, P_SWING, 20},
     /* 11 DUB: the amen in echoes */
     {10, P_TEMPO, 140}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
-    {10, P_EC_TIME, 3}, {10, P_EC_REPEATS, 75}, {10, P_EC_TONE, -30}, {10, P_VB_SIZE, 75},
+    {10, P_KEYP(8, 0), 3}, {10, P_KEYP(8, 1), 75}, {10, P_KEYP(8, 2), -30}, {10, P_KEYP(9, 0), 75},
     /* 12 MASH: the ghost nearly all in */
     {11, P_BREAK, 1}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70}, {11, P_WARPS, 50},
     {11, P_COLORS, 40},
-    /* 13 TAPE: dives, brakes and scratches */
+    /* 13 TAPE: bends, brakes and scratches */
     {12, P_BREAK, 2}, {12, P_TEMPO, 165}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20}, {12, P_WARPS, 90},
-    {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_STOP_BRAKE, 55},
+    {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55},
     /* 14 GLITCH: grains, crushed rolls */
     {13, P_BREAK, 4}, {13, P_TEMPO, 160}, {13, P_GHOST, 90}, {13, P_CUTS, 70}, {13, P_ROLLS, 90}, {13, P_COLORS, 80},
-    {13, P_ROLL_RATE, 5}, {13, P_ROLL_BEND, -20}, {13, P_CR_BITS, 55}, {13, P_TIME, 1},
+    {13, P_KEYP(0, 0), 7}, {13, P_KEYP(0, 1), -20}, {13, P_KEYP(4, 1), 55}, {13, P_TIME, 1},
     /* 15 HALF: the amen at half speed, an octave down */
     {14, P_TEMPO, 84}, {14, P_GHOST, 30}, {14, P_DRIVE, 45}, {14, P_FILTER, -15}, {14, P_AGE, 30},
     /* 16 BLANK: no ghost, yours to shape */
@@ -71,18 +92,23 @@ static const struct {
 
 static void pk_factory(void)
 {
-    uint32_t i;
+    uint32_t i, k;
     memset(&pk_s, 0, sizeof pk_s);
     pk_s.magic = PK_MAGIC;
-    for (i = 0; i < PV_SCENES; i++)
+    for (i = 0; i < PV_SCENES; i++) {
         pv_defaults(pk_s.scn[i]);
+        for (k = 0; k < PV_NKEYS; k++)
+            pv_key_set(pk_s.scn[i], (int)k, PK_LAYOUT[i][k]);        /* (each effect with its own defaults) */
+    }
     for (i = 0; i < sizeof PK_FACTORY / sizeof PK_FACTORY[0]; i++)
         pk_s.scn[PK_FACTORY[i].scene][PK_FACTORY[i].id] = PK_FACTORY[i].v;
+    for (i = 0; i < PV_SCENES; i++)
+        pv_fix(pk_s.scn[i]);
 }
 
 static void pk_load(void)                /* the saved scenes, or the factory's when there are none or they are another version's */
 {
-    int i, k;
+    int i;
     if (plat_store_load(OBJ_SCENES, &pk_s, sizeof pk_s) != (int)sizeof pk_s || pk_s.magic != PK_MAGIC) {
         pk_factory();
         return;
@@ -90,8 +116,7 @@ static void pk_load(void)                /* the saved scenes, or the factory's w
     if (pk_s.cur >= PV_SCENES)
         pk_s.cur = 0;
     for (i = 0; i < PV_SCENES; i++)
-        for (k = 0; k < P_COUNT; k++)
-            pk_s.scn[i][k] = (int16_t)pv_clamp(k, pk_s.scn[i][k]);
+        pv_fix(pk_s.scn[i]);
 }
 
 /* ------------------------------------------------------------------- text --- */
@@ -150,7 +175,7 @@ static uint32_t pk_hs(uint32_t h, const char *s)
 static void pk_val_text(pk_txt *o, int id, int v)
 {
     static const char *const NOTE[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    const pv_pinfo_t *p = &pv_pinfo[id];
+    const pv_pinfo_t *p = pv_info(id);
     pk_t0(o);
     switch (p->kind) {
     case PK_BI:
@@ -175,6 +200,9 @@ static void pk_val_text(pk_txt *o, int id, int v)
         pk_ts(o, NOTE[(uint32_t)v % 12u]);
         pk_ti(o, v / 12 - 1);
         break;
+    case PK_FX:
+        pk_ts(o, pv_fx[clamp(v, 0, FX_COUNT - 1)].name);
+        break;
     default:
         pk_ti(o, v);
         break;
@@ -188,13 +216,12 @@ static struct {
     uint32_t btn;                        /* the buttons held at the last input */
     uint32_t bt_t[NB];                   /* when each button went down */
     uint8_t bt_used[NB], bt_long[NB];    /* something was done with it while held; its long hold has fired */
-    uint16_t pads_midi;                  /* the pads held by MIDI notes */
+    uint16_t pads_midi;                  /* the black keys held by MIDI notes */
     uint8_t page;                        /* PG_PLAY .. PG_TAPE */
-    uint8_t fx;                          /* FX is down */
     uint8_t run;                         /* PLAY, as the app asked for it */
     uint8_t touch;                       /* TOUCH as applied, +1 (0: not yet) */
     uint8_t all;                         /* draw everything again */
-    uint8_t tape_was, lock_was, stopped_was;
+    uint8_t tape_was, keep_was, stopped_was;
     uint8_t tap_n;
     uint32_t tap_t;                      /* the last tap, and the taps' gaps */
     uint16_t tap_gap[3];
@@ -202,9 +229,13 @@ static struct {
     uint32_t lit_t[4];                   /* a knob's value is lit for a moment after it moved */
     uint16_t scene_gen;
     uint32_t step_was;
-    uint8_t st_kind[16];                 /* what happened at each step of the two bars: 1 a ghost cut, 2 a key, 4 a
-                                          * ghost pad, 8 a pad of mine */
+    uint8_t st_kind[16];                 /* what happened at each step of the two bars: 1 a ghost cut, 2 a key, 4 an
+                                          * effect key the ghost held, 8 one I held */
+    int16_t mem[FX_COUNT][3];            /* each effect's settings as a key last had them, for when SELECT comes back
+                                          * to it (mem_ok: it has been on a key since the start) */
+    uint8_t mem_ok[FX_COUNT];
     uint32_t dice;
+    const char *hint_was;                /* the hint the foot last showed */
     uint32_t sta_t, poll_t24, gap_max, gap_t, gap_show;
     uint32_t h_head, h_cell[16], h_steps, h_pads, h_tabs, h_knob, h_tape, h_sta, h_stb;
 } pk_ui;
@@ -213,24 +244,12 @@ static struct {
  * it to show it, and writes it only while the interrupt stands down (on = 0). */
 static struct {
     volatile uint32_t keys;              /* held at the last tick */
-    volatile uint32_t latch_keys;        /* black keys pressed with FX held: they latched, their release is nothing */
-    volatile uint16_t pads;              /* the pads my fingers hold (not latched, not the ghost's) */
-    volatile uint16_t say_on, say_off;   /* pads a key latched / let go: the main loop says so, and clears them */
-    volatile int8_t pad;                 /* the pad held last: its page shows; -1 none */
+    volatile uint16_t pads;              /* the black keys my fingers hold (not the locked, not the ghost's) */
+    volatile int8_t pad;                 /* the black key held last: the knobs are its; -1 none */
     volatile uint8_t on;                 /* the interrupt reads the keys (0: it stands down) */
 } pk_k;
 
-static const uint8_t PK_WK[16] = PLAT_WHITE_KEYS, PK_BK[PV_NPADS] = PLAT_BLACK_KEYS;
-static const char *const PK_TAG[PV_NPADS] = {
-#define X(id, page, name, tag, what, press) tag,
-    PV_PADS(X)
-#undef X
-};
-static const char *const PK_WHAT[PV_NPADS] = {
-#define X(id, page, name, tag, what, press) what,
-    PV_PADS(X)
-#undef X
-};
+static const uint8_t PK_WK[16] = PLAT_WHITE_KEYS, PK_BK[PV_NKEYS] = PLAT_BLACK_KEYS;
 static const struct {
     uint8_t btn, tap, held, hold;
     const char *name;
@@ -343,7 +362,7 @@ static void pk_say_val(int id)                       /* a setting's name and its
 {
     pk_txt t;
     pk_val_text(&t, id, pv_val[id]);
-    app_say(pv_pinfo[id].name, t.t);
+    app_say(pv_info(id)->name, t.t);
 }
 
 /* a screen reader that has just started listening (or asks) hears where things stand */
@@ -366,13 +385,20 @@ static void pk_speak(uint32_t now)
 }
 
 /* --------------------------------------------------------------- settings --- */
-static int pk_page_for(int pad)          /* the page the four knobs turn: a held pad's, else the one picked */
-{
-    if (pad >= 0 && pad < PV_NPADS && pv_param_at(pv_pad_page[pad], 0) >= 0)
-        return pv_pad_page[pad];
-    return pk_ui.page;
-}
+static int pk_key_fx(int key) { return clamp(pv_val[P_KEY(key)], 0, FX_COUNT - 1); }   /* the effect a black key holds */
+
+/* What the four knobs turn. With a black key held (key >= 0) they are that key's: its effect's settings on K1 to K3,
+ * where the effect has them, and its lock (P_LOCKS) on K4. Otherwise the page picked. -1: the knob has nothing. */
+static int pk_page_for(int key) { return key >= 0 && key < PV_NKEYS ? PG_KEY : pk_ui.page; }
 static int pk_page(void) { return pk_page_for(pk_k.pad); }
+static int pk_slot_id(int key, int slot)
+{
+    if (key < 0 || key >= PV_NKEYS)
+        return pv_param_at(pk_ui.page, slot);
+    if (slot == 3)
+        return P_LOCKS;
+    return pv_fxp[pk_key_fx(key)][slot].name ? P_KEYP(key, slot) : -1;
+}
 
 static void pk_touch_apply(void)         /* TOUCH: how the keys are read. It is the panel's, the same in every scene */
 {
@@ -389,13 +415,12 @@ static void pk_touch_apply(void)         /* TOUCH: how the keys are read. It is 
         for (k = 0; k < 16u; k++)
             if (pk_k.keys >> PK_WK[k] & 1u)
                 pv_hand_key((int)k, 0, 0);
-        for (k = 0; k < PV_NPADS; k++)
+        for (k = 0; k < PV_NKEYS; k++)
             if (pk_k.pads >> k & 1u) {
                 pv_hand_pad((int)k, 0);
                 pv_press[k] = PV_NOPRESS;
             }
         pk_k.keys = 0;
-        pk_k.latch_keys = 0;
         pk_k.pads = 0;
         pk_k.pad = -1;
         touch_on(t != 0);
@@ -415,6 +440,40 @@ static void pk_set(int id, int v)        /* a setting to v, within its range */
     pk_dirty = 1;
     if (id == P_TOUCH)
         pk_touch_apply();
+}
+
+/* SELECT with a black key held: the key takes the next effect of the library, or the one before; past the last comes
+ * the first. The effect arrives as a key last had it, or as the library has it. The four numbers change together, so
+ * the engine never sees an effect with another's settings. */
+static void pk_pick(int key, int32_t e)
+{
+    int16_t v[P_COUNT];
+    int was = pk_key_fx(key), fx = (((was + (int)e) % FX_COUNT) + FX_COUNT) % FX_COUNT, i;
+    uint32_t f;
+    for (i = 0; i < 3; i++)
+        pk_ui.mem[was][i] = pv_val[P_KEYP(key, i)];
+    pk_ui.mem_ok[was] = 1;
+    for (i = 0; i < P_COUNT; i++)
+        v[i] = pv_val[i];
+    pv_key_set(v, key, fx);
+    if (pk_ui.mem_ok[fx])
+        for (i = 0; i < 3; i++)
+            v[P_KEYP(key, i)] = pk_ui.mem[fx][i];
+    pv_fix(v);
+    f = plat_lock();
+    for (i = 0; i < 4; i++)
+        pv_val[P_KEY(key) + i] = v[P_KEY(key) + i];
+    plat_unlock(f);
+    pk_dirty = 1;
+    app_say(pv_fx[fx].group, pv_fx[fx].name);
+}
+
+/* K4 with a black key held: right locks the key's effect on, left lets it go */
+static void pk_lock(int key, int on)
+{
+    int v = pv_val[P_LOCKS], bit = 1 << key;
+    pk_set(P_LOCKS, on ? v | bit : v & ~bit);
+    app_say(pv_fx[pk_key_fx(key)].name, on ? "LOCKED" : "FREE");
 }
 
 static void pk_scene(int n)              /* scene n: on the next bar while it plays, at once when stopped */
@@ -492,20 +551,21 @@ static void pk_act(int a, int on, uint32_t now)
     case A_TAP:
         pk_tap(now);
         break;
-    case A_LOCK:
-        pv_ev_lock();
+    case A_KEEP:
+        pv_ev_keep();
         break;
     case A_FILL:
         pv_ev_fill(on);
         if (on)
             app_say("FILL", "");
         break;
-    case A_LATCH:
-        pk_ui.fx = (uint8_t)on;
-        break;
-    case A_UNLATCH:
-        pv_ev_unlatch();
-        app_say("LATCHES", "OFF");
+    case A_UNLOCK:
+        if (pv_val[P_LOCKS]) {
+            pk_set(P_LOCKS, 0);
+            app_say("LOCKS", "ALL FREE");
+        } else {
+            app_say("NO KEY", "IS LOCKED");
+        }
         break;
     case A_RESET:
         pv_ev_reset(pk_s.scn[pk_s.cur]);
@@ -550,7 +610,7 @@ static void pk_act(int a, int on, uint32_t now)
 /* a knob moved e steps. fast: 0 slow, 1 quick, 2 quicker */
 static void pk_nudge(int id, int32_t e, int fast)
 {
-    int kind = pv_pinfo[id].kind, step = 1;
+    int kind = pv_info(id)->kind, step = 1;
     if (kind == PK_PCT || kind == PK_BI)
         step = fast == 2 ? 4 : fast == 1 ? 2 : 1;
     else if (kind == PK_BPM)
@@ -560,7 +620,7 @@ static void pk_nudge(int id, int32_t e, int fast)
 
 static void pk_turn(uint32_t ki, int32_t e, uint32_t now)
 {
-    int enc = PK_KNOB[ki].enc, id;
+    int enc = PK_KNOB[ki].enc, id, key = pk_k.pad;
     uint32_t dt = now - pk_ui.enc_t[enc];
     int fast = e > 1 || e < -1 || dt < 35u ? 2 : dt < 70u ? 1 : 0;
 #ifdef PLAT_HOST
@@ -577,16 +637,29 @@ static void pk_turn(uint32_t ki, int32_t e, uint32_t now)
     case KJ_SCENE:
         pk_scene((int)pk_s.cur + (int)e);
         break;
-    default:                                         /* KJ_SLOT: a knob of the page shown */
-        id = pv_param_at(pk_page(), PK_KNOB[ki].arg);
+    case KJ_PICK:                                    /* with a black key held: which effect it holds */
+        if (key >= 0) {
+            pk_pick(key, e);
+            break;
+        }
+        id = PK_KNOB[ki].arg;
+        pk_nudge(id, e, fast);
+        pk_say_val(id);
+        break;
+    default:                                         /* KJ_SLOT: a knob of the page shown, or of the key held */
+        id = pk_slot_id(key, PK_KNOB[ki].arg);
         if (id < 0)
             break;
-        pk_nudge(id, e, fast);
         pk_ui.lit_t[PK_KNOB[ki].arg & 3] = now | 1u;
+        if (id == P_LOCKS) {
+            pk_lock(key, e > 0);
+            break;
+        }
+        pk_nudge(id, e, fast);
         if (ann_on()) {
             pk_txt s, t;
             pk_t0(&s);
-            pk_ts(&s, pv_pinfo[id].name);
+            pk_ts(&s, pv_info(id)->name);
             pk_ts(&s, " ");
             pk_val_text(&t, id, pv_val[id]);
             pk_ts(&s, t.t);
@@ -606,26 +679,15 @@ static void pk_mark_now(void)            /* a key went to the engine: time how l
 }
 
 /* --------------------------------------------------------------- the hands --- */
-/* The keys are read here, in the 1 kHz timer interrupt, and not in the main loop: a slice or a pad is on its way to
- * the engine within a millisecond of the scan seeing it, whatever the main loop is busy with (a strip of the screen
- * going out to the LCD; the USB start the platform tries once a second, 25 ms long, while no cable is in). The
+/* The keys are read here, in the 1 kHz timer interrupt, and not in the main loop: a slice or an effect is on its way
+ * to the engine within a millisecond of the scan seeing it, whatever the main loop is busy with (a strip of the
+ * screen going out to the LCD; the USB start the platform tries once a second, 25 ms long, while no cable is in). The
  * key scan runs in this same interrupt just before, so nothing here can meet it half way. Whole numbers only, but
  * for the touch library's own pressure (which the scan's side of that library does in floating point too). */
-/* is the button down whose held job is act? The table says which button that is. The interrupt must know in the very
- * millisecond of a pad's key whether FX is held; every press and release is still pk_buttons' to dispatch. */
-static int pk_held_now(int act)
-{
-    uint32_t i;
-    for (i = 0; i < PK_NBTN; i++)
-        if (PK_BTN[i].held == act)
-            return (plat_buttons() >> PK_BTN[i].btn & 1u) != 0u;
-    return 0;
-}
-
-static void pk_pad_shown(void)           /* the pad whose page shows: another one still held, or none */
+static void pk_pad_shown(void)           /* the black key whose knobs show: another one still held, or none */
 {
     int p, shown = -1;
-    for (p = PV_NPADS - 1; p >= 0; p--)
+    for (p = PV_NKEYS - 1; p >= 0; p--)
         if (pk_k.pads >> p & 1u) {
             shown = p;
             break;
@@ -636,7 +698,7 @@ static void pk_pad_shown(void)           /* the pad whose page shows: another on
 void app_tick(void)
 {
     uint32_t keys, was, i;
-    int live, fx;
+    int live;
     if (!pk_k.on)
         return;
     live = touch_is_on();
@@ -648,8 +710,7 @@ void app_tick(void)
     }
     was = pk_k.keys;
     if (keys == was && !pk_k.pads)
-        return;                                      /* (nothing moved and no pad to weigh: most ticks) */
-    fx = pk_held_now(A_LATCH);
+        return;                                      /* (nothing moved and no key to weigh: most ticks) */
     for (i = 0; i < 16u; i++) {                      /* the white keys: the slices */
         uint32_t k = PK_WK[i], bit = 1u << k;
         if ((keys & bit) && !(was & bit)) {
@@ -660,59 +721,29 @@ void app_tick(void)
             pv_hand_key((int)i, 0, 0);
         }
     }
-    for (i = 0; i < PV_NPADS; i++) {                 /* the black keys: the pads */
+    for (i = 0; i < PV_NKEYS; i++) {                 /* the black keys: the effects */
         uint32_t k = PK_BK[i], bit = 1u << k;
-        int sensed = live && i < PV_PRESS_PADS;
+        int sensed = live && i < PV_PRESS_KEYS;
         if ((keys & bit) && !(was & bit)) {
-            if (fx) {                                /* with FX: the pad latches on or off */
-                if (pv_ui.pads_latched >> i & 1u)
-                    pk_k.say_off = (uint16_t)(pk_k.say_off | 1u << i);
-                else
-                    pk_k.say_on = (uint16_t)(pk_k.say_on | 1u << i);
-                pv_hand_latch((int)i);
-                pk_k.latch_keys = pk_k.latch_keys | bit;
-            } else {
-                pv_press[i] = (uint8_t)(sensed ? touch_pressure(k) : PV_NOPRESS);
-                pv_hand_pad((int)i, 1);
-                pk_mark_now();
-                pk_k.pads = (uint16_t)(pk_k.pads | 1u << i);
-                pk_k.pad = (int8_t)i;
-            }
+            pv_press[i] = (uint8_t)(sensed ? touch_pressure(k) : PV_NOPRESS);
+            pv_hand_pad((int)i, 1);
+            pk_mark_now();
+            pk_k.pads = (uint16_t)(pk_k.pads | 1u << i);
+            pk_k.pad = (int8_t)i;
         } else if (!(keys & bit) && (was & bit)) {
-            if (pk_k.latch_keys & bit) {
-                pk_k.latch_keys = pk_k.latch_keys & ~bit;
-            } else {
-                pv_hand_pad((int)i, 0);
-                pv_press[i] = PV_NOPRESS;
-                pk_k.pads = (uint16_t)(pk_k.pads & ~(1u << i));
-                if (pk_k.pad == (int8_t)i)
-                    pk_pad_shown();
-            }
-        } else if ((keys & bit) && sensed && !(pk_k.latch_keys & bit)) {
+            pv_hand_pad((int)i, 0);
+            pv_press[i] = PV_NOPRESS;
+            pk_k.pads = (uint16_t)(pk_k.pads & ~(1u << i));
+            if (pk_k.pad == (int8_t)i)
+                pk_pad_shown();
+        } else if ((keys & bit) && sensed) {
             pv_press[i] = touch_pressure(k);         /* how hard it is leant on */
         }
     }
     pk_k.keys = keys;
 }
 
-/* what the hands did that the main loop says: a pad latched, or let go */
-static void pk_hands(void)
-{
-    uint32_t f, on, off, i;
-    if (!(pk_k.say_on | pk_k.say_off))
-        return;
-    f = plat_lock();
-    on = pk_k.say_on;
-    off = pk_k.say_off;
-    pk_k.say_on = pk_k.say_off = 0;
-    plat_unlock(f);
-    pk_ui.bt_used[B_FX] = 1;                         /* (FX did something: letting it go is no tap) */
-    for (i = 0; i < PV_NPADS; i++)
-        if ((on | off) >> i & 1u)
-            app_say(pv_pad_name[i], (off >> i & 1u) ? "LET GO" : "LATCHED");
-}
-
-/* MIDI notes play it too: 36..51 (C1 up) the sixteen slices, 60..70 (C4 up) the eleven pads */
+/* MIDI notes play it too: 36..51 (C1 up) the sixteen slices, 60..70 (C4 up) the eleven black keys */
 static void pk_midi(void)
 {
     uint32_t pkt;
@@ -728,7 +759,7 @@ static void pk_midi(void)
             continue;
         if (d1 >= 36u && d1 < 52u) {
             pv_ev_key((int)d1 - 36, down, (int)d2);
-        } else if (d1 >= 60u && d1 < 60u + PV_NPADS) {
+        } else if (d1 >= 60u && d1 < 60u + PV_NKEYS) {
             uint32_t p = d1 - 60u;
             if (pk_k.pads >> p & 1u)
                 continue;                            /* (a finger holds it: the finger's) */
@@ -772,12 +803,12 @@ static void pk_buttons(uint32_t btn, uint32_t now)
 }
 
 /* the lights. Buttons: lit what is on, the rest glowing. White keys: the slice that sounds lit, where the break is
- * underneath at the middle level, the loop's other slices glowing. Black keys: a pad that is on lit (a latched one at
- * the middle level), the others glowing. */
+ * underneath at the middle level, the loop's other slices glowing. Black keys: an effect that is on lit (a locked one
+ * at the middle level), the others glowing. */
 static void pk_leds(uint32_t now)
 {
     uint32_t b = 0, kb = 0, km = 0, kd = 0, i, blink = (now >> 7) & 1u, all = (1u << NB) - 1u;
-    uint32_t on = pv_ui.pads_on, la = pv_ui.pads_latched, gh = pv_ui.pads_ghost, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
+    uint32_t on = pv_ui.pads_on, la = (uint32_t)pv_val[P_LOCKS], gh = pv_ui.pads_ghost, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
     int tape = pv_ui.tape, run = pv_ui.run, beat = run && pv_ui.beat, pitch = pv_val[P_PITCH];
     int start = clamp(pv_val[P_START], 1, 16) - 1, len = clamp(pv_val[P_LENGTH], 1, 16);
     int sl = pv_ui.slice, bs = pv_ui.base_slice;
@@ -785,11 +816,11 @@ static void pk_leds(uint32_t now)
         b |= LED_PLAY_GREEN | 1u << B_SEL;           /* the tempo, on PLAY and on the tap button */
     if (tape == PV_TAPE_PLAY || ((tape == PV_TAPE_WAIT || tape == PV_TAPE_ADD) && blink))
         b |= 1u << B_REC;
-    if (pv_ui.locked)
+    if (pv_ui.keep)
         b |= 1u << B_SEQ;
     if (pv_ui.fill)
         b |= 1u << B_ARP;
-    if (la || pk_ui.fx)
+    if (la)                                          /* a key is locked: FX frees them all */
         b |= 1u << B_FX;
     if (pk_page() == pk_ui.page)                     /* the page's own button (the table says which) */
         for (i = 0; i < PK_NBTN; i++)
@@ -808,7 +839,7 @@ static void pk_leds(uint32_t now)
         kb |= 1u << PK_WK[sl];
     if (run && bs >= 0 && bs < 16 && bs != sl)
         km |= 1u << PK_WK[bs];
-    for (i = 0; i < PV_NPADS; i++) {
+    for (i = 0; i < PV_NKEYS; i++) {
         uint32_t bit = 1u << PK_BK[i];
         if (!(on >> i & 1u))
             kd |= bit;
@@ -857,7 +888,6 @@ static void pk_input(uint32_t now)
     if (gap > pk_ui.gap_max)
         pk_ui.gap_max = gap;                         /* the longest the buttons and knobs went unread (the keys do
                                                       * not wait here: app_tick) */
-    pk_hands();                                      /* (first: a latch was made while FX was still down) */
     pk_buttons(plat_buttons(), now);
     pk_midi();
     for (i = 0; i < PK_NKNOB; i++)
@@ -869,11 +899,11 @@ static void pk_input(uint32_t now)
 
 void app_input_only(void) { pk_input(plat_ms()); }
 
-/* what the engine did that the player should hear about: a scene landed, the tape, the lock */
+/* what the engine did that the player should hear about: a scene landed, the tape, KEEP */
 static void pk_watch(uint32_t now)
 {
     uint16_t g = pv_ui.scene_gen;
-    int tape = pv_ui.tape, lock = pv_ui.locked;
+    int tape = pv_ui.tape, keep = pv_ui.keep;
     if (g != pk_ui.scene_gen) {                      /* the engine loaded a scene: the settings are the scene's */
         pk_ui.scene_gen = g;
         pk_dirty = 0;
@@ -890,9 +920,9 @@ static void pk_watch(uint32_t now)
             app_say("TAPE", pk_ui.tape_was == PV_TAPE_WAIT ? "OFF" : "WIPED");
         pk_ui.tape_was = (uint8_t)tape;
     }
-    if (lock != pk_ui.lock_was) {
-        app_say("LOCK", lock ? "ON" : "OFF");
-        pk_ui.lock_was = (uint8_t)lock;
+    if (keep != pk_ui.keep_was) {
+        app_say("KEEP", keep ? "THE LAST 2 BARS" : "OFF");
+        pk_ui.keep_was = (uint8_t)keep;
     }
     if (now - pk_ui.gap_t >= 1000u) {                /* the longest gap of the second gone, for the status line */
         pk_ui.gap_t = now;
@@ -909,9 +939,10 @@ static void pk_watch(uint32_t now)
  *       the grey one where the break is underneath; the slice that sounds is lit, white when a key plays it, pink
  *       when the ghost cut to it
  *   92  the two bars' sixteen steps: now, and what happened at each (pink the ghost, white you)
- *   106 the eleven pads: white held by you, pink by the ghost, amber latched; a bar for the pressure
- *   134 the pages, or the held pad's name and what it does
- *   150 the four knobs of the page
+ *   106 the eleven black keys, each with the effect it holds: white held by you, pink by the ghost, amber locked;
+ *       a bar for the pressure
+ *   134 the pages, or the held key's effect and what it does
+ *   150 the four knobs of the page, or of the held key: its effect's settings, and its lock
  *   182 the tape loop
  *   204 the break, the pitch, the scene
  *   222 a hint, and the load */
@@ -993,7 +1024,7 @@ static void pk_draw_wave(int all)
 
 static void pk_draw_steps(int all)
 {
-    int cur = pv_ui.run ? (int)(pv_ui.step & 15u) : -1, lock = pv_ui.locked, i;
+    int cur = pv_ui.run ? (int)(pv_ui.step & 15u) : -1, lock = pv_ui.keep, i;
     uint32_t h = pk_h(PK_H0, (uint32_t)(cur + 1));
     h = pk_h(h, (uint32_t)lock);
     for (i = 0; i < 16; i++)
@@ -1007,7 +1038,7 @@ static void pk_draw_steps(int all)
         uint16_t col = (k & 2) ? (on ? C_WHITE : C_GRAY) : (k & 1) ? (on ? PK_PINK : PK_PINK_DIM)
                      : on ? (lock ? PK_GREEN : C_HI) : lock ? PK_GREEN_DIM : C_LINE;
         cv_rect(x + 1, on ? 1 : 3, 13, on ? 9 : 5, col);
-        if (k & 12)                                  /* a pad was on at that step: yours, or the ghost's */
+        if (k & 12)                                  /* an effect key was held at that step: by you, or by the ghost */
             cv_rect(x + 1, 11, 13, 2, (k & 8) ? C_WHITE : PK_PINK);
     }
     cv_blit(0, 92);
@@ -1015,18 +1046,21 @@ static void pk_draw_steps(int all)
 
 static void pk_draw_pads(int all)
 {
-    uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost, la = pv_ui.pads_latched, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
+    uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost, la = (uint32_t)pv_val[P_LOCKS], mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
     uint32_t h = pk_h(pk_h(pk_h(pk_h(PK_H0, on), gh), la), mine);
     int p;
-    for (p = 0; p < PV_PRESS_PADS; p++)
+    for (p = 0; p < PV_NKEYS; p++)
+        h = pk_h(h, (uint32_t)pk_key_fx(p));
+    for (p = 0; p < PV_PRESS_KEYS; p++)
         h = pk_h(h, (mine >> p & 1u) && pv_press[p] != PV_NOPRESS ? (uint32_t)pv_press[p] >> 3 : 31u);
     if (!all && h == pk_ui.h_pads)
         return;
     pk_ui.h_pads = h;
     cv_begin(240, 28, C_BLACK);
-    for (p = 0; p < PV_NPADS; p++) {
+    for (p = 0; p < PV_NKEYS; p++) {
+        const char *tag = pv_fx[pk_key_fx(p)].tag;
         int x = 5 + p * 21, m = (int)(mine >> p & 1u), g = (int)(gh >> p & 1u), l = (int)(la >> p & 1u);
-        int lit = m || g || (l && (on >> p & 1u));
+        int lit = m || g || l;
         uint16_t fill = m ? C_WHITE : g ? PK_PINK : PK_AMBER;
         if (lit) {
             cv_rect(x, 2, 19, 24, fill);
@@ -1034,27 +1068,27 @@ static void pk_draw_pads(int all)
             cv_rect(x, 2, 19, 24, C_LINE);
             cv_rect(x + 1, 3, 17, 22, C_BLACK);
         }
-        cv_text(x + (19 - text_w(&FONT_T, PK_TAG[p])) / 2, 5, &FONT_T, PK_TAG[p], lit ? C_BLACK : C_GRAY);
-        if (m && p < PV_PRESS_PADS && pv_press[p] != PV_NOPRESS)     /* how hard it is leant on */
+        cv_text(x + (19 - text_w(&FONT_T, tag)) / 2, 5, &FONT_T, tag, lit ? C_BLACK : C_GRAY);
+        if (m && p < PV_PRESS_KEYS && pv_press[p] != PV_NOPRESS)     /* how hard it is leant on */
             cv_rect(x + 2, 19, 1 + ((int)pv_press[p] * 14 >> 7), 4, C_BLACK);
-        if (l && lit && (m || g))
-            cv_rect(x, 24, 19, 2, PK_AMBER);         /* latched under the finger or the ghost */
+        if (l && (m || g))
+            cv_rect(x, 24, 19, 2, PK_AMBER);         /* locked under the finger or the ghost */
     }
     cv_blit(0, 106);
 }
 
 static void pk_draw_tabs(int all)
 {
-    int held = pk_k.pad, pg = pk_page_for(held), pad = pg != pk_ui.page ? held : -1, i;
-    uint32_t h = pk_h(pk_h(PK_H0, (uint32_t)pg), (uint32_t)(pad + 1));
+    int key = pk_k.pad, pg = pk_page_for(key), fx = pg == PG_KEY ? pk_key_fx(key) : -1, i;
+    uint32_t h = pk_h(pk_h(PK_H0, (uint32_t)pg), (uint32_t)(fx + 1));
     if (!all && h == pk_ui.h_tabs)
         return;
     pk_ui.h_tabs = h;
     cv_begin(240, 16, C_BLACK);
     cv_rect(0, 0, 240, 1, C_LINE);
-    if (pad >= 0) {                                  /* a pad is held: its name and what it does */
-        int32_t x = cv_text(6, 2, &FONT_XS, pv_pad_name[pad], C_WHITE);
-        cv_text(x + 8, 2, &FONT_XS, PK_WHAT[pad], C_GRAY);
+    if (fx >= 0) {                                   /* a black key is held: its effect and what it does */
+        int32_t x = cv_text(6, 2, &FONT_XS, pv_fx[fx].name, C_WHITE);
+        cv_text(x + 8, 2, &FONT_XS, pv_fx[fx].what, C_GRAY);
     } else {
         for (i = PG_PLAY; i <= PG_TAPE; i++) {
             int x = (i - PG_PLAY) * 48, w = text_w(&FONT_XS, pv_page_name[i]);
@@ -1066,15 +1100,16 @@ static void pk_draw_tabs(int all)
     cv_blit(0, 134);
 }
 
-/* the four knobs: what each one turns on this page, its value (lit while it is turned) and a bar for where it is */
+/* the four knobs: what each one turns (the page's settings; with a black key held, its effect's and its lock), its
+ * value (lit while it is turned) and a bar for where it is */
 static void pk_draw_knobs(uint32_t now, int all)
 {
-    int pg = pk_page(), i, id[4];
-    uint32_t h = pk_h(PK_H0, (uint32_t)pg), lit[4];
+    int key = pk_k.pad, pg = pk_page_for(key), locked = pg == PG_KEY && (pv_val[P_LOCKS] >> key & 1), i, id[4];
+    uint32_t h = pk_h(pk_h(PK_H0, (uint32_t)pg), pg == PG_KEY ? (uint32_t)(key * 64 + pk_key_fx(key)) : 0u), lit[4];
     for (i = 0; i < 4; i++) {
-        id[i] = pv_param_at(pg, i);
+        id[i] = pk_slot_id(pg == PG_KEY ? key : -1, i);
         lit[i] = pk_ui.lit_t[i] && now - pk_ui.lit_t[i] < 700u;
-        h = pk_h(h, id[i] < 0 ? 0xFFFFu : (uint32_t)(uint16_t)pv_val[id[i]]);
+        h = pk_h(h, id[i] < 0 ? 0xFFFFu : id[i] == P_LOCKS ? (uint32_t)locked : (uint32_t)(uint16_t)pv_val[id[i]]);
         h = pk_h(h, lit[i]);
     }
     if (!all && h == pk_ui.h_knob)
@@ -1087,13 +1122,21 @@ static void pk_draw_knobs(uint32_t now, int all)
         pk_txt t;
         if (id[i] < 0)
             continue;
-        p = &pv_pinfo[id[i]];
+        if (id[i] == P_LOCKS) {                      /* the held key's lock: K4 right on, left off */
+            cv_text(x, 2, &FONT_XS, "LOCK", C_GRAY);
+            cv_text(x, 13, &FONT_B, locked ? "ON" : "OFF", locked ? PK_AMBER : lit[i] ? C_WHITE : C_HI);
+            cv_rect(x, 30, 50, 1, C_LINE);
+            if (locked)
+                cv_rect(x, 29, 50, 3, PK_AMBER);
+            continue;
+        }
+        p = pv_info(id[i]);
         v = pv_val[id[i]];
         pk_val_text(&t, id[i], v);
         cv_text(x, 2, &FONT_XS, p->name, C_GRAY);
         cv_text(x, 13, &FONT_B, t.t, lit[i] ? C_WHITE : C_HI);
         cv_rect(x, 30, 50, 1, C_LINE);
-        if (p->kind == PK_BI) {                      /* from the middle */
+        if (p->kind == PK_BI || p->kind == PK_ST) {  /* from the middle */
             w = v * 25 / (p->hi > 0 ? p->hi : 1);
             cv_rect(w < 0 ? x + 25 + w : x + 25, 29, w < 0 ? -w : w, 3, C_AMB);
             cv_rect(x + 25, 28, 1, 4, C_GRAY);
@@ -1149,7 +1192,7 @@ static void pk_draw_tape(int all)
 static void pk_draw_status(uint32_t now, int all)
 {
     uint32_t h, cpu = plat_cpu_pct(), over = pk_over_n, key10, gap10;
-    int brk = pv_val[P_BREAK], pitch = pv_val[P_PITCH];
+    int brk = pv_val[P_BREAK], pitch = pv_val[P_PITCH], key;
     const char *hint;
     pk_txt a, b, c;
     pk_t0(&a);
@@ -1176,12 +1219,16 @@ static void pk_draw_status(uint32_t now, int all)
         cv_text(234 - text_w(&FONT_XS, c.t), 4, &FONT_XS, c.t, pk_dirty ? C_WHITE : C_GRAY);
         cv_blit(0, 204);
     }
-    /* the second line: five times a second (the load's figure would flicker) */
-    if (!all && now - pk_ui.sta_t < 200u)
+    /* the second line: the hint at once when it changes, the figures five times a second (they would flicker) */
+    key = pk_k.pad;
+    hint = key >= 0 ? ((pv_val[P_LOCKS] >> key & 1) ? "K4 LEFT FREES IT" : "K4 LOCKS IT. SELECT: ANOTHER")
+         : pv_ui.fill ? "FILL" : pv_ui.keep ? "KEEP: SEQ FREES IT"
+         : pv_val[P_LOCKS] ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE BREAK"
+         : pk_dirty ? "HOLD SAVE: SAVE IT" : "HOLD HOME: RESET";
+    if (!all && hint == pk_ui.hint_was && now - pk_ui.sta_t < 200u)
         return;
+    pk_ui.hint_was = hint;
     pk_ui.sta_t = now;
-    hint = pv_ui.fill ? "FILL" : pv_ui.locked ? "LOCKED: SEQ FREES IT" : pv_ui.pads_latched ? "LATCHED: TAP FX TO CLEAR"
-         : !pv_ui.run ? "PLAY STARTS THE BREAK" : pk_dirty ? "HOLD SAVE: KEEP IT" : "HOLD HOME: RESET";
     /* a key's way to the converter, in tenths of a millisecond: its wait for its block, and the block itself */
     key10 = (pk_wait / PLAT_TICKS_PER_US + APP_BLOCK * 1000000u / 44118u + 50u) / 100u;
     gap10 = (pk_ui.gap_show / PLAT_TICKS_PER_US + 50u) / 100u;
@@ -1210,7 +1257,8 @@ static void pk_draw_status(uint32_t now, int all)
         cv_begin(240, 18, C_BLACK);
         int32_t rx = 234 - text_w(&FONT_T, c.t);
         if (12 + text_w(&FONT_XS, hint) <= rx)       /* (the hint gives way when the figures need the room) */
-            cv_text(6, 3, &FONT_XS, hint, pv_ui.fill ? PK_PINK : pv_ui.locked ? PK_GREEN : pv_ui.pads_latched ? PK_AMBER : C_DIM);
+            cv_text(6, 3, &FONT_XS, hint, key >= 0 ? C_HI : pv_ui.fill ? PK_PINK : pv_ui.keep ? PK_GREEN
+                    : pv_val[P_LOCKS] ? PK_AMBER : C_DIM);
         cv_text(rx, 5, &FONT_T, c.t, cpu > 85u || over ? PK_RED : C_DIM);
         cv_blit(0, 222);
     }
@@ -1258,8 +1306,8 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
 {
     memset(&pk_ui, 0, sizeof pk_ui);
     pk_k.on = 0;
-    pk_k.keys = pk_k.latch_keys = 0;
-    pk_k.pads = pk_k.say_on = pk_k.say_off = 0;
+    pk_k.keys = 0;
+    pk_k.pads = 0;
     pk_k.pad = -1;
     pk_dirty = 0;
     pk_gain = 0.0f;
@@ -1268,30 +1316,47 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
     pk_wait = 0;
 }
 
-/* expect NAME VALUE: the app's state by name, or a setting as v.NAME with pv_map.h's P_ name (v.GHOST, v.ROLL_RATE) */
-int app_expect(const char *what, int *got)
+/* a setting by its name in a script: pv_map.h's P_ name without the P_ (GHOST, TLEVEL), keyN for the effect on black
+ * key N (1 to 11, as its number in the library), keyN.M for that key's setting M (1 to 3), locks for the keys locked */
+static int pk_name_id(const char *s)
 {
-    static const char *const PNAME[P_COUNT] = {
+    static const char *const PNAME[P_NGLOBAL] = {
 #define X(id, page, slot, name, kind, lo, hi, def, list, help) #id,
         PV_PARAMS(X)
 #undef X
     };
     int i;
-    if (what[0] == 'v' && what[1] == '.') {
-        for (i = 0; i < P_COUNT; i++)
-            if (!strcmp(PNAME[i] + 2, what + 2)) {
-                *got = pv_val[i];
-                return 1;
-            }
-        return 0;
+    for (i = 0; i < P_NGLOBAL; i++)
+        if (!strcmp(PNAME[i] + 2, s))
+            return i;
+    if (!strcmp(s, "locks"))
+        return P_LOCKS;
+    if (s[0] == 'k' && s[1] == 'e' && s[2] == 'y' && s[3] >= '1' && s[3] <= '9') {
+        int k = s[3] - '0';
+        s += 4;
+        if (*s >= '0' && *s <= '9')
+            k = k * 10 + (*s++ - '0');
+        if (k > PV_NKEYS)
+            return -1;
+        if (!*s)
+            return P_KEY(k - 1);
+        if (s[0] == '.' && s[1] >= '1' && s[1] <= '3' && !s[2])
+            return P_KEYP(k - 1, s[1] - '1');
     }
-    if (what[0] == 's' && what[1] == '.') {          /* s.NAME: the setting in the scene as saved */
-        for (i = 0; i < P_COUNT; i++)
-            if (!strcmp(PNAME[i] + 2, what + 2)) {
-                *got = pk_s.scn[pk_s.cur][i];
-                return 1;
-            }
-        return 0;
+    return -1;
+}
+
+/* expect NAME VALUE: the app's state by name, or a setting as v.NAME (v.GHOST, v.key3, v.key3.1, v.locks), or as it
+ * is in the scene as saved, s.NAME */
+int app_expect(const char *what, int *got)
+{
+    int i;
+    if ((what[0] == 'v' || what[0] == 's') && what[1] == '.') {
+        i = pk_name_id(what + 2);
+        if (i < 0)
+            return 0;
+        *got = what[0] == 'v' ? pv_val[i] : pk_s.scn[pk_s.cur][i];
+        return 1;
     }
     if (!strcmp(what, "run"))
         *got = pv_ui.run;
@@ -1325,7 +1390,7 @@ int app_expect(const char *what, int *got)
         d = d < 0 ? -d : d;
         *got = d > 500 ? 1000 - d : d;
     } else if (!strcmp(what, "ghost_marks") || !strcmp(what, "my_marks")) {   /* steps of the last two bars at which
-                                                      * the ghost (or the lock) cut or held a pad; at which I did */
+                                                      * the ghost (or KEEP) cut or held a key; at which I did */
         int n = 0, m = what[0] == 'g' ? 5 : 10;
         for (i = 0; i < 16; i++)
             n += (pk_ui.st_kind[i] & m) != 0;
@@ -1335,10 +1400,8 @@ int app_expect(const char *what, int *got)
         *got = pv_ui.pads_on;
     else if (!strcmp(what, "pads_ghost"))
         *got = pv_ui.pads_ghost;
-    else if (!strcmp(what, "latched"))
-        *got = pv_ui.pads_latched;
-    else if (!strcmp(what, "locked"))
-        *got = pv_ui.locked;
+    else if (!strcmp(what, "keep"))
+        *got = pv_ui.keep;
     else if (!strcmp(what, "fill"))
         *got = pv_ui.fill;
     else if (!strcmp(what, "tape"))
@@ -1347,7 +1410,7 @@ int app_expect(const char *what, int *got)
         *got = (int)((uint32_t)pv_ui.tape_pos * 1000u >> 16);
     else if (!strcmp(what, "peak"))
         *got = pv_ui.peak;
-    else if (!strcmp(what, "press0"))                /* ROLL's pressure as the engine has it (255: not read) */
+    else if (!strcmp(what, "press0"))                /* the first black key's pressure as the engine has it (255: not read) */
         *got = pv_press[0];
     else if (!strcmp(what, "press1"))
         *got = pv_press[1];

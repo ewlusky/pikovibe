@@ -10,7 +10,13 @@
  *   PV_PAGES(X)     X(page, "NAME", "the button or key that shows it")
  *   PV_BUTTONS(X)   X(button, "NAME", press, while held, long hold, "what it does")     each an action of PV_ACTIONS
  *   PV_KNOBS(X)     X(knob, "NAME", kind of job, which, "what it does")
- *   PV_PADS(X)      X(pad, its page, "NAME", "TAG", "what it does", "what pressure adds")
+ *   PV_FX(X)        X(effect, "NAME", "TAG", "GROUP", family, ghost..., depth, floor, "what it does", "what pressure adds", "more")
+ *   PV_FXP(X)       X(effect, knob 0..2, "NAME", kind, lo, hi, default, "list|of|names", "what it does")
+ *   PV_KEYS(X)      X(black key 0..10, the effect it holds when nothing else is saved)
+ *
+ * The effects are a library, and the eleven black keys are places for them: a key holds one effect, that effect's
+ * three settings (its own: the same effect on two keys can be set two ways) and a lock. An effect has at most three
+ * settings, because the fourth knob is the lock on every key.
  *
  * The same check holds the buttons to it: every button and every knob is listed once, no action is on two buttons,
  * no button is idle, and app.c handles each action in exactly one place.
@@ -26,6 +32,7 @@
 #define PK_ST   5   /* semitones, signed */
 #define PK_NAME 6   /* a break's name, from the bank */
 #define PK_NOTE 7   /* a note, as a MIDI number */
+#define PK_FX   8   /* an effect of the library, by its name */
 
 #define PV_PAGES(X) \
     X(PG_TOP,     "ALWAYS",  "every page") \
@@ -34,17 +41,7 @@
     X(PG_FEEL,    "FEEL",    "ENV") \
     X(PG_SLICE,   "SLICE",   "EDIT") \
     X(PG_TAPE,    "TAPE",    "GLO") \
-    X(PG_ROLL,    "ROLL",    "pad 1 held") \
-    X(PG_DIVE,    "DIVE",    "pad 2 held") \
-    X(PG_STOP,    "STOP",    "pad 3 held") \
-    X(PG_SCRATCH, "SCRATCH", "pad 4 held") \
-    X(PG_STRETCH, "STRETCH", "pad 5 held") \
-    X(PG_FILTER,  "FILTER",  "pad 6 held") \
-    X(PG_CRUSH,   "CRUSH",   "pad 7 held") \
-    X(PG_COMB,    "COMB",    "pad 8 held") \
-    X(PG_ECHO,    "ECHO",    "pad 9 held") \
-    X(PG_VERB,    "VERB",    "pad 10 held") \
-    X(PG_REVERSE, "REVERSE", "pad 11 held")
+    X(PG_KEY,     "KEY",     "a black key held")
 
 /* PG_TOP's slots are the three named knobs and the octave buttons: 0 SELECT, 1 ALGORITHM, 2 OCT- / OCT+ */
 #define PV_PARAMS(X) \
@@ -52,15 +49,15 @@
     X(P_BREAK,      PG_TOP,     1, "BREAK",   PK_NAME,   0,  31,   0, "", "which break plays; a change lands on the next eighth note, with no gap") \
     X(P_PITCH,      PG_TOP,     2, "PITCH",   PK_ST,   -12,  12,   0, "", "the break's pitch in semitones") \
     \
-    X(P_GHOST,      PG_PLAY,    0, "GHOST",   PK_PCT,    0, 100,  25, "", "how much the ghost plays the slices and pads for you") \
+    X(P_GHOST,      PG_PLAY,    0, "GHOST",   PK_PCT,    0, 100,  25, "", "how much the ghost plays the slices and the black keys for you") \
     X(P_FILTER,     PG_PLAY,    1, "DJ FILTER", PK_BI, -50,  50,   0, "", "left: low-pass, middle: off, right: high-pass") \
     X(P_DRIVE,      PG_PLAY,    2, "DRIVE",   PK_PCT,    0, 100,  20, "", "clean, then saturated, then folded") \
     X(P_GATE,       PG_PLAY,    3, "GATE",    PK_PCT,    5, 100, 100, "", "how much of each slice sounds") \
     \
     X(P_CUTS,       PG_GHOST,   0, "CUTS",    PK_PCT,    0, 100,  60, "", "how often the ghost jumps to another slice") \
-    X(P_ROLLS,      PG_GHOST,   1, "ROLLS",   PK_PCT,    0, 100,  50, "", "how often it rolls") \
-    X(P_WARPS,      PG_GHOST,   2, "WARPS",   PK_PCT,    0, 100,  35, "", "how often it dives, stops, scratches, stretches or reverses the tape") \
-    X(P_COLORS,     PG_GHOST,   3, "COLORS",  PK_PCT,    0, 100,  35, "", "how often it reaches for filter, crush, comb, echo or reverb") \
+    X(P_ROLLS,      PG_GHOST,   1, "ROLLS",   PK_PCT,    0, 100,  50, "", "how often it reaches for the keys that repeat and rearrange: roll, bounce, triplet, shuffle, half") \
+    X(P_WARPS,      PG_GHOST,   2, "WARPS",   PK_PCT,    0, 100,  35, "", "how often it reaches for the keys that move the tape: bend, stop, scratch, stretch, reverse") \
+    X(P_COLORS,     PG_GHOST,   3, "COLORS",  PK_PCT,    0, 100,  35, "", "how often it reaches for the keys that colour the sound: filters, dirt, motion, level, space") \
     \
     X(P_SWING,      PG_FEEL,    0, "SWING",   PK_PCT,    0, 100,   0, "", "pushes every second eighth note late") \
     X(P_AGE,        PG_FEEL,    1, "AGE",     PK_PCT,    0, 100,  10, "", "tape wow, hiss and dullness") \
@@ -75,104 +72,202 @@
     X(P_BARS,       PG_TAPE,    0, "BARS",    PK_LIST,   0,   2,   1, "1|2|4", "how many bars REC grabs") \
     X(P_TLEVEL,     PG_TAPE,    1, "LEVEL",   PK_PCT,    0, 100,  80, "", "the tape loop's volume") \
     X(P_TSPEED,     PG_TAPE,    2, "SPEED",   PK_LIST,   0,   3,   1, "HALF|NORMAL|DOUBLE|REVERSE", "the tape loop's speed") \
-    X(P_TFADE,      PG_TAPE,    3, "FADE",    PK_PCT,    0, 100,   0, "", "how much the old layers fade when a new one is added") \
-    \
-    X(P_ROLL_RATE,  PG_ROLL,    0, "RATE",    PK_LIST,   0,   8,   2, "1/8|1/8T|1/16|1/16T|1/32|1/32T|1/64|1/64T|1/128", "how fast it repeats; pressure makes it faster") \
-    X(P_ROLL_BEND,  PG_ROLL,    1, "BEND",    PK_BI,   -50,  50,   0, "", "each repeat lower (left) or higher (right)") \
-    X(P_ROLL_RAMP,  PG_ROLL,    2, "RAMP",    PK_BI,   -50,  50,   0, "", "each repeat quieter (left) or a swell from quiet (right)") \
-    X(P_ROLL_SWEEP, PG_ROLL,    3, "SWEEP",   PK_PCT,    0, 100,   0, "", "each repeat duller") \
-    \
-    X(P_DIVE_DEPTH, PG_DIVE,    0, "DEPTH",   PK_NUM,    1,  24,  12, "", "how many semitones the tape drops at full pressure") \
-    X(P_DIVE_GLIDE, PG_DIVE,    1, "GLIDE",   PK_PCT,    0, 100,  30, "", "how slowly it gets there") \
-    \
-    X(P_STOP_BRAKE, PG_STOP,    0, "BRAKE",   PK_PCT,    0, 100,  40, "", "how long the tape takes to stop; pressure brakes harder") \
-    X(P_STOP_SPIN,  PG_STOP,    1, "SPIN-UP", PK_PCT,    0, 100,  20, "", "how long it takes to come back") \
-    \
-    X(P_SCR_RATE,   PG_SCRATCH, 0, "RATE",    PK_LIST,   0,   5,   1, "1/4|1/8|1/8T|1/16|1/16T|1/32", "one push and pull lasts this long; pressure makes it faster") \
-    X(P_SCR_REACH,  PG_SCRATCH, 1, "REACH",   PK_PCT,    0, 100,  50, "", "how far the record moves") \
-    X(P_SCR_EDGE,   PG_SCRATCH, 2, "EDGE",    PK_PCT,    0, 100,   0, "", "smooth, or chopped as with a crossfader") \
-    \
-    X(P_STR_AMOUNT, PG_STRETCH, 0, "AMOUNT",  PK_PCT,    0, 100,  50, "", "how slow; full pressure freezes") \
-    X(P_STR_GRAIN,  PG_STRETCH, 1, "GRAIN",   PK_PCT,    0, 100,  40, "", "the grains' size") \
-    X(P_STR_SPRAY,  PG_STRETCH, 2, "SPRAY",   PK_PCT,    0, 100,  10, "", "how far the grains scatter") \
-    \
-    X(P_FLT_TARGET, PG_FILTER,  0, "TARGET",  PK_BI,   -50,  50, -35, "", "where the sweep ends: low (left) or high (right)") \
-    X(P_FLT_PEAK,   PG_FILTER,  1, "PEAK",    PK_PCT,    0, 100,  60, "", "the resonance") \
-    \
-    X(P_CR_RATE,    PG_CRUSH,   0, "RATE",    PK_PCT,    0, 100,  60, "", "how far the sample rate falls") \
-    X(P_CR_BITS,    PG_CRUSH,   1, "BITS",    PK_PCT,    0, 100,  30, "", "how far the bit depth falls") \
-    \
-    X(P_CB_NOTE,    PG_COMB,    0, "NOTE",    PK_NOTE,  28,  76,  45, "", "the note it rings at") \
-    X(P_CB_RING,    PG_COMB,    1, "RING",    PK_PCT,    0, 100,  70, "", "how long it rings") \
-    X(P_CB_SPREAD,  PG_COMB,    2, "SPREAD",  PK_PCT,    0, 100,  30, "", "left and right tuned apart") \
-    \
-    X(P_EC_TIME,    PG_ECHO,    0, "TIME",    PK_LIST,   0,   4,   3, "1/16|1/8T|1/8|3/16|1/4", "the time between repeats") \
-    X(P_EC_REPEATS, PG_ECHO,    1, "REPEATS", PK_PCT,    0, 100,  55, "", "how long it goes on") \
-    X(P_EC_TONE,    PG_ECHO,    2, "TONE",    PK_BI,   -50,  50, -15, "", "each repeat darker (left) or thinner (right)") \
-    X(P_EC_WOBBLE,  PG_ECHO,    3, "WOBBLE",  PK_PCT,    0, 100,  20, "", "tape flutter on the repeats") \
-    \
-    X(P_VB_SIZE,    PG_VERB,    0, "SIZE",    PK_PCT,    0, 100,  55, "", "the room's size") \
-    X(P_VB_DAMP,    PG_VERB,    1, "DAMP",    PK_PCT,    0, 100,  50, "", "how fast the highs die") \
-    X(P_VB_GATED,   PG_VERB,    2, "GATED",   PK_LIST,   0,   1,   0, "OFF|ON", "the room is cut off after each hit")
+    X(P_TFADE,      PG_TAPE,    3, "FADE",    PK_PCT,    0, 100,   0, "", "how much the old layers fade when a new one is added")
 
 /* What a button can do. A button is in PV_BUTTONS once; an action is on one button only. */
 #define PV_ACTIONS(X) \
-    X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_LOCK) X(A_FILL) X(A_LATCH) X(A_UNLATCH) X(A_RESET) X(A_SAVE) \
+    X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_KEEP) X(A_FILL) X(A_UNLOCK) X(A_RESET) X(A_SAVE) \
     X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_PITCH_DN) X(A_PITCH_UP)
 
 /* The fourteen buttons (plat.h's B_*): what a press does, what holds for as long as the button is down, what a long
  * hold does (PV_HOLD_MS). A button with a "while held" job does its press job on release, and only when nothing was
- * done with it meanwhile (FX alone lets the latches go; FX with a pad latches the pad). */
+ * done with it meanwhile. */
 #define PV_HOLD_MS 600
 #define PV_BUTTONS(X) \
     X(B_PLAY,  "PLAY",  A_PLAY,     A_NONE,  A_NONE,  "Start and stop. Every start rolls new dice for the ghost") \
     X(B_REC,   "REC",   A_TAPE,     A_NONE,  A_WIPE,  "Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop") \
     X(B_SEL,   "SEL",   A_TAP,      A_NONE,  A_NONE,  "Tap tempo") \
-    X(B_SEQ,   "SEQ",   A_LOCK,     A_NONE,  A_NONE,  "LOCK: the last two bars of cuts, the ghost's and yours, loop. Again: free") \
+    X(B_SEQ,   "SEQ",   A_KEEP,     A_NONE,  A_NONE,  "KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free") \
     X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the ghost goes all in for as long as it is held") \
-    X(B_FX,    "FX",    A_UNLATCH,  A_LATCH, A_NONE,  "Held, a pad's key latches that pad on or off. Tapped alone, every latch lets go") \
-    X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: latches, lock, the ghost and every tail cleared, the bar starts again") \
+    X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_NONE,  "Every locked effect lets go") \
+    X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again") \
     X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page") \
     X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \
     X(B_EDIT,  "EDIT",  A_PG_SLICE, A_NONE,  A_NONE,  "SLICE page") \
     X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_NONE,  "TAPE page") \
-    X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene (the sound stops for a moment while the flash is written)") \
+    X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written)") \
     X(B_OCTDN, "OCT-",  A_PITCH_DN, A_NONE,  A_NONE,  "PITCH down a semitone. With OCT+: back to 0") \
     X(B_OCTUP, "OCT+",  A_PITCH_UP, A_NONE,  A_NONE,  "PITCH up a semitone. With OCT-: back to 0")
 
-/* The seven knobs (plat.h's EN_*): a PG_TOP setting, the scene, or one of the four settings of the page shown. */
+/* The seven knobs (plat.h's EN_*). While a black key is held the panel is that key's: K1 to K3 are its effect's
+ * settings, K4 is its lock and SELECT is which effect it holds. Otherwise a knob is a PG_TOP setting, the scene, or
+ * one of the four settings of the page shown. */
 #define KJ_PARAM 0     /* the setting named */
 #define KJ_SCENE 1
-#define KJ_SLOT  2     /* slot N of the page shown */
+#define KJ_SLOT  2     /* slot N of the page shown; of the key held: its setting N, and slot 3 its lock */
+#define KJ_PICK  3     /* the setting named; with a key held: that key's effect, from the library */
 #define PV_KNOBS(X) \
-    X(EN_SELECT, "SELECT",    KJ_PARAM, P_TEMPO, "TEMPO") \
+    X(EN_SELECT, "SELECT",    KJ_PICK,  P_TEMPO, "TEMPO. With a black key held: the effect on that key, through the whole library") \
     X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_BREAK, "BREAK: a change lands on the next eighth note") \
     X(EN_PRESET, "PRESETS",   KJ_SCENE, 0,       "SCENE 1 to 16: loads on the next bar, at once when stopped") \
-    X(EN_K1,     "K1",        KJ_SLOT,  0,       "the first setting of the page shown") \
+    X(EN_K1,     "K1",        KJ_SLOT,  0,       "the first setting of the page shown, or of the key held") \
     X(EN_K2,     "K2",        KJ_SLOT,  1,       "the second") \
     X(EN_K3,     "K3",        KJ_SLOT,  2,       "the third") \
-    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth")
+    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth setting of the page shown. With a black key held: right locks its effect on, left lets it go")
 
 /* the rest of the panel, for the manual */
 #define PV_PANEL(X) \
     X("White keys (16)",  "Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the break carries on where it would have been") \
-    X("Black keys (11)",  "The punch-in pads, for as long as they are held; the first eight answer pressure. Hold one and turn K1 to K4 to tune it") \
+    X("Black keys (11)",  "The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it, SELECT gives the key another effect") \
     X("MASTER",           "Volume")
 
-/* the pads, left to right on the black keys; the first PV_PRESS_PADS are on keys that read pressure */
-#define PV_PADS(X) \
-    X(PAD_ROLL,    PG_ROLL,    "ROLL",    "ROL", "the current slice repeats",                          "faster") \
-    X(PAD_DIVE,    PG_DIVE,    "DIVE",    "DIV", "the tape's pitch drops, still in time",              "deeper") \
-    X(PAD_STOP,    PG_STOP,    "STOP",    "STP", "tape brake; lets go with a spin-up",                 "a harder brake") \
-    X(PAD_SCRATCH, PG_SCRATCH, "SCRATCH", "SCR", "the record is pushed and pulled",                    "faster") \
-    X(PAD_STRETCH, PG_STRETCH, "STRETCH", "STR", "grainy slow motion, down to a freeze",               "slower") \
-    X(PAD_FILTER,  PG_FILTER,  "FILTER",  "FLT", "a resonant sweep",                                   "further") \
-    X(PAD_CRUSH,   PG_CRUSH,   "CRUSH",   "CRU", "sample rate and bit depth fall",                     "lower") \
-    X(PAD_COMB,    PG_COMB,    "COMB",    "CMB", "a tuned metallic ring",                              "more ring") \
-    X(PAD_ECHO,    PG_ECHO,    "ECHO",    "ECH", "a throw into a tape echo that rings on",              "") \
-    X(PAD_VERB,    PG_VERB,    "VERB",    "VRB", "a throw into a room",                                "") \
-    X(PAD_REVERSE, PG_REVERSE, "REVERSE", "REV", "plays backwards, in time",                           "")
-#define PV_PRESS_PADS 8
+/* ---------------------------------------------------------------- the effects ----------------------------------- */
+#define PV_NKEYS 11        /* the black keys, left to right */
+#define PV_PRESS_KEYS 8    /* the first eight read pressure */
+
+/* which of the GHOST page's knobs throws it */
+#define FAM_ROLL  0
+#define FAM_WARP  1
+#define FAM_COLOR 2
+#define FAM_NONE  3        /* the ghost leaves it alone */
+/* how the ghost holds it */
+#define GH_FLAT 0          /* at some depth */
+#define GH_RISE 1          /* from nothing to everything, or back */
+#define GH_FULL 2          /* all of it */
+#define GH_END  3          /* only into the end of a bar, so that letting go lands on the one */
+#define GH_HIT  4          /* one step, on a snare when there is one */
+#define GH_ROLL 5          /* lightly, sometimes pressing harder as it goes */
+
+/* The library, in SELECT's order.
+ *   X(effect, "NAME", "TAG", "GROUP", family, the ghost's weight, shortest, longest (steps), how it holds,
+ *     depth when no pressure is read (0..100), floor (1: the lightest touch is already a quarter of the way),
+ *     "what it does" (short: the screen shows it beside the name), "what pressure adds", "more, for the manual") */
+#define PV_FX(X) \
+    X(FX_ROLL,    "ROLL",    "ROL", "CUT",    FAM_ROLL,  4, 1, 4, GH_ROLL,   0, 0, "the slice that sounds repeats", "faster", "The repeats keep to the bar's grid, so 3/16 or a triplet rate lands back on the one.") \
+    X(FX_BOUNCE,  "BOUNCE",  "BNC", "CUT",    FAM_ROLL,  1, 4, 8, GH_FULL, 100, 0, "repeats like a bouncing ball", "", "They speed up over the first half of OVER and slow down over the second, quieter in the middle, as the Pocket Operator's bouncing ball.") \
+    X(FX_BUILD,   "BUILD",   "BLD", "CUT",    FAM_NONE,  0, 0, 0, GH_FULL, 100, 0, "a riser: repeats double, the lows drain", "", "Quarters, eighths, sixteenths, thirty-seconds over OVER while a high-pass climbs. Let go on the one. The ghost leaves this one to you.") \
+    X(FX_TRIPLET, "TRIPLET", "TRP", "CUT",    FAM_ROLL,  1, 2, 4, GH_FULL, 100, 0, "the beat in triplets", "", "Three of every four sixteenths, evenly spaced across the beat (the Pocket Operator's 6/8).") \
+    X(FX_SHUFFLE, "SHUFFLE", "SHF", "CUT",    FAM_ROLL,  2, 2, 6, GH_FLAT, 100, 1, "the steps trade places", "more of them", "A pattern, not noise: DICE and the step decide, so the same number is always the same shuffle.") \
+    X(FX_HALF,    "HALF",    "HLF", "CUT",    FAM_ROLL,  1, 4, 8, GH_FULL, 100, 0, "half time, an octave down", "", "The break at half speed; at the start of every window it catches up with the bar.") \
+    X(FX_BEND,    "BEND",    "BND", "TAPE",   FAM_WARP,  3, 2, 4, GH_FLAT, 100, 1, "the pitch falls or climbs, in time", "further", "The tape's speed, so the break still lands on the beat. At GLIDE 0 with its lock on it is a transpose.") \
+    X(FX_STOP,    "STOP",    "STP", "TAPE",   FAM_WARP,  2, 2, 4, GH_END,    0, 0, "tape brake; lets go with a spin-up", "a harder brake", "") \
+    X(FX_SCRATCH, "SCRATCH", "SCR", "TAPE",   FAM_WARP,  2, 1, 2, GH_FLAT,   0, 0, "the record is pushed and pulled", "faster", "") \
+    X(FX_STRETCH, "STRETCH", "STR", "TAPE",   FAM_WARP,  2, 2, 4, GH_FLAT,  50, 0, "grainy slow motion, down to a freeze", "slower", "") \
+    X(FX_REVERSE, "REVERSE", "REV", "TAPE",   FAM_WARP,  3, 1, 2, GH_FULL, 100, 0, "plays backwards, in time", "", "") \
+    X(FX_SWEEP,   "SWEEP",   "SWP", "FILTER", FAM_COLOR, 3, 4, 8, GH_RISE, 100, 1, "a resonant filter sweep, down or up", "further", "With TIME it sweeps by itself over that long each time the key goes down.") \
+    X(FX_WAH,     "WAH",     "WAH", "FILTER", FAM_COLOR, 1, 2, 4, GH_FLAT, 100, 1, "a filter that swings in time", "deeper", "") \
+    X(FX_VOWEL,   "VOWEL",   "VOW", "FILTER", FAM_COLOR, 1, 2, 4, GH_FLAT, 100, 1, "a mouth: the beat says A, E, I, O, U", "more of it", "") \
+    X(FX_KILL,    "KILL",    "KIL", "FILTER", FAM_COLOR, 1, 1, 1, GH_FULL, 100, 0, "lows, highs or everything drops out", "", "A kill switch: echoes and the room ring on through the gap.") \
+    X(FX_RADIO,   "RADIO",   "RAD", "FILTER", FAM_COLOR, 1, 2, 4, GH_FLAT, 100, 1, "a small speaker, with grit", "narrower", "") \
+    X(FX_FUZZ,    "FUZZ",    "FUZ", "DIRT",   FAM_COLOR, 1, 1, 2, GH_FLAT, 100, 1, "hard distortion", "more", "") \
+    X(FX_CRUSH,   "CRUSH",   "CRU", "DIRT",   FAM_COLOR, 2, 1, 4, GH_FLAT, 100, 1, "sample rate and bit depth fall", "lower", "") \
+    X(FX_RING,    "RING",    "RNG", "DIRT",   FAM_COLOR, 1, 1, 2, GH_FLAT, 100, 1, "a ring modulator: bells, metal, robots", "more", "") \
+    X(FX_COMB,    "COMB",    "CMB", "DIRT",   FAM_COLOR, 2, 1, 2, GH_FLAT, 100, 1, "a tuned metallic ring", "more ring", "What goes in while the key is down rings on after it.") \
+    X(FX_FLANGE,  "FLANGE",  "FLG", "MOTION", FAM_COLOR, 1, 4, 8, GH_FULL, 100, 1, "a jet passing over", "deeper", "") \
+    X(FX_PHASE,   "PHASE",   "PHS", "MOTION", FAM_COLOR, 1, 4, 8, GH_FULL, 100, 1, "a slow swirl", "deeper", "") \
+    X(FX_WOW,     "WOW",     "WOW", "MOTION", FAM_COLOR, 1, 1, 2, GH_FLAT, 100, 1, "the pitch wobbles in time", "deeper", "") \
+    X(FX_FM,      "FM",      "FM",  "MOTION", FAM_COLOR, 1, 1, 1, GH_FLAT, 100, 1, "the pitch wobbles at a note's speed", "deeper", "Growls at low notes, bells at high ones.") \
+    X(FX_UNISON,  "UNISON",  "UNI", "MOTION", FAM_COLOR, 1, 2, 4, GH_FULL, 100, 1, "two more of it, detuned and wide", "more", "") \
+    X(FX_OCTAVE,  "OCTAVE",  "OCT", "MOTION", FAM_COLOR, 1, 1, 2, GH_FULL, 100, 1, "a second voice, above or below", "more of it", "A fourth, a fifth or an octave away, still in time.") \
+    X(FX_CHOP,    "CHOP",    "CHP", "LEVEL",  FAM_COLOR, 2, 2, 4, GH_FULL, 100, 1, "a trance gate: cut up in time", "deeper", "") \
+    X(FX_PUMP,    "PUMP",    "PMP", "LEVEL",  FAM_COLOR, 1, 4, 8, GH_FULL, 100, 1, "ducks on every beat, as under a kick", "deeper", "") \
+    X(FX_PAN,     "PAN",     "PAN", "LEVEL",  FAM_COLOR, 1, 2, 4, GH_FULL, 100, 1, "left and right, in time", "wider", "") \
+    X(FX_NOISE,   "NOISE",   "NOI", "LEVEL",  FAM_COLOR, 1, 1, 2, GH_FLAT, 100, 1, "noise that rides the drums", "louder", "") \
+    X(FX_ECHO,    "ECHO",    "ECH", "SPACE",  FAM_COLOR, 3, 1, 1, GH_HIT,  100, 0, "a throw into a tape echo that rings on", "", "Only what plays while the key is down goes in; the repeats carry on after it.") \
+    X(FX_VERB,    "VERB",    "VRB", "SPACE",  FAM_COLOR, 2, 1, 1, GH_HIT,  100, 0, "a throw into a room", "", "Only what plays while the key is down goes in; the tail carries on after it.")
+
+/* The effects' settings: at most three each, on K1 to K3 while the key is held. */
+#define PV_BARS6 "8 BARS|4 BARS|2 BARS|1 BAR|1/2|1/4"
+#define PV_FXP(X) \
+    X(FX_ROLL,    0, "RATE",     PK_LIST,   0,  12,   6, "1/2|3/8|1/4|3/16|1/8|1/8T|1/16|1/16T|1/32|1/32T|1/64|1/64T|1/128", "how often it repeats; pressure makes it faster") \
+    X(FX_ROLL,    1, "BEND",     PK_BI,   -50,  50,   0, "", "each repeat lower (left) or higher (right)") \
+    X(FX_ROLL,    2, "RAMP",     PK_BI,   -50,  50,   0, "", "each repeat quieter (left) or a swell from quiet (right)") \
+    X(FX_BOUNCE,  0, "OVER",     PK_LIST,   0,   2,   1, "1/2|1 BAR|2 BARS", "it speeds up over the first half of this and slows down over the second") \
+    X(FX_BOUNCE,  1, "TOP",      PK_LIST,   0,   3,   2, "1/16|1/32|1/64|1/128", "the fastest it gets") \
+    X(FX_BOUNCE,  2, "BEND",     PK_BI,   -50,  50,   0, "", "the pitch falls (left) or climbs (right) with the speed") \
+    X(FX_BUILD,   0, "OVER",     PK_LIST,   0,   3,   1, "1 BAR|2 BARS|4 BARS|8 BARS", "how long the build takes to reach the top") \
+    X(FX_BUILD,   1, "LIFT",     PK_PCT,    0, 100,  70, "", "how far the lows drain away on the way up") \
+    X(FX_BUILD,   2, "RISE",     PK_PCT,    0, 100,  30, "", "how far the pitch climbs") \
+    X(FX_TRIPLET, 0, "PICK",     PK_LIST,   0,   3,   0, "1 2 3|1 2 4|1 3 4|2 3 4", "which three of a beat's four sixteenths play") \
+    X(FX_SHUFFLE, 0, "AMOUNT",   PK_PCT,    0, 100,  60, "", "how many steps trade places") \
+    X(FX_SHUFFLE, 1, "REACH",    PK_LIST,   0,   2,   1, "BEAT|BAR|ANY", "how far away a step's stand-in comes from") \
+    X(FX_SHUFFLE, 2, "DICE",     PK_NUM,    1,  16,   1, "", "which shuffle: a number is always the same one") \
+    X(FX_HALF,    0, "WINDOW",   PK_LIST,   0,   2,   1, "1/4|1/2|1 BAR", "the first half of every window is what plays") \
+    X(FX_BEND,    0, "DEPTH",    PK_ST,   -24,  24, -12, "", "how many semitones the tape falls (left) or climbs (right) at full pressure") \
+    X(FX_BEND,    1, "GLIDE",    PK_PCT,    0, 100,  30, "", "how slowly it gets there") \
+    X(FX_STOP,    0, "BRAKE",    PK_PCT,    0, 100,  40, "", "how long the tape takes to stop; pressure brakes harder") \
+    X(FX_STOP,    1, "SPIN-UP",  PK_PCT,    0, 100,  20, "", "how long it takes to come back") \
+    X(FX_SCRATCH, 0, "RATE",     PK_LIST,   0,   5,   1, "1/4|1/8|1/8T|1/16|1/16T|1/32", "one push and pull lasts this long; pressure makes it faster") \
+    X(FX_SCRATCH, 1, "REACH",    PK_PCT,    0, 100,  50, "", "how far the record moves") \
+    X(FX_SCRATCH, 2, "EDGE",     PK_PCT,    0, 100,   0, "", "smooth, or chopped as with a crossfader") \
+    X(FX_STRETCH, 0, "AMOUNT",   PK_PCT,    0, 100,  50, "", "how slow; full pressure freezes") \
+    X(FX_STRETCH, 1, "GRAIN",    PK_PCT,    0, 100,  40, "", "the grains' size") \
+    X(FX_STRETCH, 2, "SPRAY",    PK_PCT,    0, 100,  10, "", "how far the grains scatter") \
+    X(FX_SWEEP,   0, "TARGET",   PK_BI,   -50,  50, -35, "", "where the sweep ends: low (left) or high (right)") \
+    X(FX_SWEEP,   1, "PEAK",     PK_PCT,    0, 100,  60, "", "the resonance") \
+    X(FX_SWEEP,   2, "TIME",     PK_LIST,   0,   5,   0, "NOW|1/4|1/2|1 BAR|2 BARS|4 BARS", "how long the sweep takes by itself. NOW: as fast as the key") \
+    X(FX_WAH,     0, "RATE",     PK_LIST,   0,   6,   3, "2 BARS|1 BAR|1/2|1/4|1/8|1/8T|1/16", "one swing there and back lasts this long") \
+    X(FX_WAH,     1, "DEPTH",    PK_PCT,    0, 100,  70, "", "how far it swings") \
+    X(FX_WAH,     2, "PEAK",     PK_PCT,    0, 100,  55, "", "the resonance") \
+    X(FX_VOWEL,   0, "VOWEL",    PK_PCT,    0, 100,  20, "", "A, E, I, O, U and everything between") \
+    X(FX_VOWEL,   1, "TALK",     PK_LIST,   0,   5,   0, "STILL|2 BARS|1 BAR|1/2|1/4|1/8", "the mouth moves in time, from VOWEL on") \
+    X(FX_VOWEL,   2, "PEAK",     PK_PCT,    0, 100,  60, "", "how sharp the vowel is") \
+    X(FX_KILL,    0, "BAND",     PK_LIST,   0,   2,   1, "LOWS|ALL|HIGHS", "what drops out") \
+    X(FX_KILL,    1, "FADE",     PK_PCT,    0, 100,  10, "", "how slowly it goes and comes back") \
+    X(FX_RADIO,   0, "TUNE",     PK_PCT,    0, 100,  50, "", "where the band sits, low to high") \
+    X(FX_RADIO,   1, "NARROW",   PK_PCT,    0, 100,  60, "", "how narrow the band is") \
+    X(FX_RADIO,   2, "GRIT",     PK_PCT,    0, 100,  40, "", "how hard the little speaker is driven") \
+    X(FX_FUZZ,    0, "GAIN",     PK_PCT,    0, 100,  60, "", "how hard") \
+    X(FX_FUZZ,    1, "BAND",     PK_BI,   -50,  50,   0, "", "only the lows are distorted (left), everything (middle), only the highs (right)") \
+    X(FX_FUZZ,    2, "OCTAVE",   PK_PCT,    0, 100,   0, "", "an octave above, as from an octave fuzz") \
+    X(FX_CRUSH,   0, "RATE",     PK_PCT,    0, 100,  60, "", "how far the sample rate falls") \
+    X(FX_CRUSH,   1, "BITS",     PK_PCT,    0, 100,  30, "", "how far the bit depth falls") \
+    X(FX_CRUSH,   2, "MASH",     PK_PCT,    0, 100,   0, "", "bits flipped against their neighbours: digital dirt") \
+    X(FX_RING,    0, "NOTE",     PK_NOTE,  28,  88,  57, "", "the note it is multiplied by") \
+    X(FX_RING,    1, "MIX",      PK_PCT,    0, 100, 100, "", "how much of it") \
+    X(FX_RING,    2, "DRIFT",    PK_PCT,    0, 100,   0, "", "the note wanders") \
+    X(FX_COMB,    0, "NOTE",     PK_NOTE,  28,  76,  45, "", "the note it rings at") \
+    X(FX_COMB,    1, "RING",     PK_PCT,    0, 100,  70, "", "how long it rings") \
+    X(FX_COMB,    2, "SPREAD",   PK_PCT,    0, 100,  30, "", "left and right tuned apart") \
+    X(FX_FLANGE,  0, "RATE",     PK_LIST,   0,   5,   2, PV_BARS6, "one sweep there and back lasts this long") \
+    X(FX_FLANGE,  1, "DEPTH",    PK_PCT,    0, 100,  70, "", "how far it sweeps") \
+    X(FX_FLANGE,  2, "FEEDBACK", PK_BI,   -50,  50,  30, "", "the jet's whistle: hollow (left) or sharp (right)") \
+    X(FX_PHASE,   0, "RATE",     PK_LIST,   0,   5,   3, PV_BARS6, "one swirl there and back lasts this long") \
+    X(FX_PHASE,   1, "DEPTH",    PK_PCT,    0, 100,  70, "", "how far it swirls") \
+    X(FX_PHASE,   2, "FEEDBACK", PK_PCT,    0, 100,  50, "", "how strongly it sings") \
+    X(FX_WOW,     0, "RATE",     PK_LIST,   0,   6,   3, "1 BAR|1/2|1/4|1/8|1/8T|1/16|1/32", "one wobble lasts this long") \
+    X(FX_WOW,     1, "DEPTH",    PK_PCT,    0, 100,  40, "", "how far the pitch moves") \
+    X(FX_WOW,     2, "SHAPE",    PK_LIST,   0,   2,   0, "SINE|TRILL|DRUNK", "smooth, between two pitches, or wherever it likes") \
+    X(FX_FM,      0, "NOTE",     PK_NOTE,  28,  88,  45, "", "how fast the wobble is, as a note") \
+    X(FX_FM,      1, "DEPTH",    PK_PCT,    0, 100,  40, "", "how far the pitch moves") \
+    X(FX_UNISON,  0, "DETUNE",   PK_PCT,    0, 100,  40, "", "how far apart the copies are tuned") \
+    X(FX_UNISON,  1, "MIX",      PK_PCT,    0, 100,  70, "", "how loud the copies are") \
+    X(FX_OCTAVE,  0, "SHIFT",    PK_LIST,   0,   5,   5, "-12|-7|-5|+5|+7|+12", "the second voice's interval in semitones") \
+    X(FX_OCTAVE,  1, "MIX",      PK_PCT,    0, 100,  60, "", "a hint of it, half and half, or only the second voice") \
+    X(FX_CHOP,    0, "RATE",     PK_LIST,   0,   5,   3, "1/4|1/8|1/8T|1/16|1/16T|1/32", "how often it chops") \
+    X(FX_CHOP,    1, "LENGTH",   PK_PCT,    5,  95,  50, "", "how much of each piece sounds") \
+    X(FX_CHOP,    2, "SOFT",     PK_PCT,    0, 100,   0, "", "hard edges, or a tremolo") \
+    X(FX_PUMP,    0, "RATE",     PK_LIST,   0,   2,   1, "1/2|1/4|1/8", "how often it ducks") \
+    X(FX_PUMP,    1, "DEPTH",    PK_PCT,    0, 100,  80, "", "how far it ducks") \
+    X(FX_PUMP,    2, "CURVE",    PK_PCT,    0, 100,  50, "", "how slowly it comes back") \
+    X(FX_PAN,     0, "RATE",     PK_LIST,   0,   4,   3, "1 BAR|1/2|1/4|1/8|1/16", "one trip there and back lasts this long") \
+    X(FX_PAN,     1, "DEPTH",    PK_PCT,    0, 100, 100, "", "how far to the sides") \
+    X(FX_PAN,     2, "SHAPE",    PK_LIST,   0,   1,   0, "SMOOTH|HARD", "gliding, or jumping from side to side") \
+    X(FX_NOISE,   0, "LEVEL",    PK_PCT,    0, 100,  50, "", "how loud") \
+    X(FX_NOISE,   1, "COLOR",    PK_BI,   -50,  50,  20, "", "dark (left) or bright (right)") \
+    X(FX_NOISE,   2, "RIDE",     PK_PCT,    0, 100, 100, "", "steady (0), or only where the drums are (100)") \
+    X(FX_ECHO,    0, "TIME",     PK_LIST,   0,   4,   3, "1/16|1/8T|1/8|3/16|1/4", "the time between repeats") \
+    X(FX_ECHO,    1, "REPEATS",  PK_PCT,    0, 100,  55, "", "how long it goes on") \
+    X(FX_ECHO,    2, "TONE",     PK_BI,   -50,  50, -15, "", "each repeat darker (left) or thinner (right)") \
+    X(FX_VERB,    0, "SIZE",     PK_PCT,    0, 100,  55, "", "the room's size") \
+    X(FX_VERB,    1, "DAMP",     PK_PCT,    0, 100,  50, "", "how fast the highs die") \
+    X(FX_VERB,    2, "GATED",    PK_LIST,   0,   1,   0, "OFF|ON", "the room is cut off after each hit")
+
+/* What the black keys hold until a scene says otherwise: the tape and the cuts under the eight keys that feel
+ * pressure, the throws and the switch on the three that do not. */
+#define PV_KEYS(X) \
+    X(0, FX_ROLL) X(1, FX_BEND) X(2, FX_STOP) X(3, FX_SCRATCH) X(4, FX_STRETCH) X(5, FX_SWEEP) X(6, FX_CRUSH) \
+    X(7, FX_COMB) X(8, FX_ECHO) X(9, FX_VERB) X(10, FX_REVERSE)
 
 enum {
 #define X(id, name, button) id,
@@ -184,13 +279,13 @@ enum {
 #define X(id, page, slot, name, kind, lo, hi, def, list, help) id,
     PV_PARAMS(X)
 #undef X
-    P_COUNT
+    P_NGLOBAL
 };
 enum {
-#define X(id, page, name, tag, what, press) id,
-    PV_PADS(X)
+#define X(id, name, tag, group, fam, gw, glo, ghi, gsh, x0, floor, what, press, more) id,
+    PV_FX(X)
 #undef X
-    PV_NPADS
+    FX_COUNT
 };
 enum {
 #define X(id) id,
@@ -198,3 +293,10 @@ enum {
 #undef X
     A_COUNT
 };
+
+/* A scene's numbers: the settings above, then four a key (its effect and that effect's three settings), then the
+ * locks, a bit a key. They are settings like the others: SAVE keeps them, a scene brings them, RESET puts them back. */
+#define P_KEY(k)     (P_NGLOBAL + 4 * (k))          /* key k's effect, 0..FX_COUNT-1 */
+#define P_KEYP(k, i) (P_NGLOBAL + 4 * (k) + 1 + (i))   /* its setting i, 0..2 */
+#define P_LOCKS      (P_NGLOBAL + 4 * PV_NKEYS)
+#define P_COUNT      (P_LOCKS + 1)
