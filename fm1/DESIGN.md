@@ -185,11 +185,13 @@ work on.
 | The keys' own queue does what the main loop's does | the same playing sent both ways gives the same samples; a burst from both in one block loses nothing |
 | The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, K4's lock, SELECT's swap, FX, scenes with their keys and locks, a restart |
 
-In the FM-1 emulator (fm1-emu 0.5.1, the 3.0 package as built, an emulated 240 MHz): it starts and plays; scene 1
-with the ghost at 25 shows 11 % load and measures -15.2 dBFS with peaks at -3.6 and no gaps; a held key shows its
-page, KNOB 4 locks it, SELECT gives it the next effect and FX frees every lock; with STRETCH, OCTAVE, COMB, NOISE and
-VOWEL all locked the load is 25 % and nothing clips. The table below was measured on 2.0; 3.0's plain break and
-ghost are the same code.
+In the FM-1 emulator (fm1-emu 0.5.1, the 3.1 package as built, an emulated 240 MHz): it starts from the larger app
+area and plays; scene 1 with the ghost at 25 shows 11 % load and measures -15.6 dBFS with peaks at -4.7 and no gaps;
+OCT+ goes round the Amen's A, B and C, and both buttons together give A; ARP tapped plays the fill to the bar line
+and the groove is back, held it plays on; with ALGORITHM at NEON, the kit with no fill, ARP held is the ghost all in
+(15 % load); scene 12, PUNK's one-bar D at 180 with the ghost at 85, shows 14 %. The effects are 3.0's code: there,
+with STRETCH, OCTAVE, COMB, NOISE and VOWEL all locked, the load was 25 % and nothing clipped. The table below was
+measured on 2.0; the plain groove and the ghost are the same code.
 
 ### Beside CHOPPAH
 
