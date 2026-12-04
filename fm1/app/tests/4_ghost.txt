@@ -1,0 +1,82 @@
+# PIKOVIBE FM-1 in the host simulator: the ghost, FILL, LOCK and RESET; a scene lands on the bar.
+wait 700
+master 4096
+# scene 16 has no ghost: two bars, and nothing happened
+turn PRESET 15 20
+tap PLAY
+wait 3200
+expect ghost_marks 0
+expect my_marks 0
+expect pads_ghost 0
+# LOCK: one slice played by hand, locked: it comes round again with no hands, until SEQ frees it
+tapkey w7 110
+wait 400
+expect my_marks >0
+tap SEQ
+wait 40
+expect locked 1
+shot locked.png
+wait 3300
+expect my_marks 0
+expect ghost_marks >0
+tap SEQ
+wait 40
+expect locked 0
+wait 3300
+expect ghost_marks 0
+# FILL: ARP held, the ghost is all in; let go, it is gone again
+wav fill.wav
+press ARP
+wait 20
+expect fill 1
+wait 3000
+expect ghost_marks >3
+shot fill.png
+release ARP
+wait 40
+expect fill 0
+wait 5000
+wavstop
+expect ghost_marks 0
+expect pads_ghost 0
+# scene 12 (MASH): asked for while it plays, it is the scene at once and its settings land on the bar
+turn PRESET -4 20
+expect scene 12
+wait 1700
+expect v.GHOST 85
+expect v.TEMPO 180
+expect dirty 0
+wav mash.wav
+wait 6000
+wavstop
+expect ghost_marks >4
+shot mash.png
+# everything on: a latch, the lock, a knob moved. Hold HOME: all of it back as saved, the bar from its start
+press FX
+tapkey b5
+release FX
+tap SEQ
+turn K1 -20
+wait 40
+expect latched 32
+expect locked 1
+expect v.GHOST 65
+expect dirty 1
+press HOME
+wait 700
+expect steps <2
+release HOME
+wait 40
+expect locked 0
+expect latched 0
+expect v.GHOST 85
+expect dirty 0
+expect run 1
+wait 3000
+expect ghost_marks >4
+# PLAY stops it: nothing left on
+tap PLAY
+wait 200
+expect run 0
+expect pads_ghost 0
+expect cuts 0

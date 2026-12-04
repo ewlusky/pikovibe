@@ -1,0 +1,86 @@
+# PIKOVIBE FM-1 in the host simulator: the tape loop. REC grabs the bars just heard, REC again adds a layer, a hold
+# wipes it; and the picture for the page (docs/screen.png).
+wait 700
+master 4096
+# scene 2 (JUNGLE at 172, the ghost at 40): two bars are 2791 ms
+turn PRESET 1
+tap PLAY
+wait 3300
+expect tape 0
+tap REC
+wait 300
+expect tape 2
+shot loop.png
+wait 700
+expect tape_pos >0
+# a layer: REC again; once round, it is on by itself
+tap REC
+wait 40
+expect tape 3
+shot layer.png
+wait 3100
+expect tape 2
+# REC during a layer ends it there
+tap REC
+wait 40
+expect tape 3
+tap REC
+wait 40
+expect tape 2
+# the TAPE page: the loop at double speed, quieter
+tap GLO
+expect page 5
+turn K3 1
+expect v.TSPEED 2
+turn K2 -10
+expect v.TLEVEL 70
+# another break over the loop, a pad latched, a slice under a finger: the picture for the page
+turn ALGO 2
+press FX
+tapkey b7
+release FX
+tap HOME
+wait 1400
+key w9 down 115
+wait 60
+expect tape 2
+expect latched 128
+expect key_slice 9
+shot screen.png
+key w9 up
+# and with ROLL leant on: its own page under the pads
+key b0 down 100 70
+wait 500
+expect page 6
+shot screen_pad.png
+key b0 up
+tap FX
+wait 60
+expect latched 0
+# a hold wipes the loop
+press REC
+wait 700
+release REC
+wait 40
+expect tape 0
+shot wiped.png
+# REC before two bars are there since the wipe: armed; REC again takes it back
+tap REC
+wait 40
+expect tape 1
+tap REC
+wait 40
+expect tape 0
+# armed and left alone: the loop is on as soon as the bars are there
+tap REC
+wait 3200
+expect tape 2
+# stopped and started again: the loop is still there
+tap PLAY
+wait 300
+expect run 0
+tap PLAY
+wait 600
+expect run 1
+expect tape 2
+expect cuts 0

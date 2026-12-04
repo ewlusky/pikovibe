@@ -1,0 +1,160 @@
+# PIKOVIBE FM-1 in the host simulator: the eleven pads on the black keys. A pad is on while its key is held; the
+# first eight read how hard the key is leant on; a held pad's page shows and K1 to K4 tune it; FX latches.
+wait 700
+master 4096
+turn PRESET 15 20
+expect scene 16
+tap PLAY
+wait 400
+# ROLL, lightly: on, its page shown, no lean yet
+key b0 down 100 0
+wait 60
+expect pads_on 1
+expect page 6
+expect press0 <12
+expect my_marks >0
+shot roll.png
+# leant on: the pressure reaches the engine
+key b0 down 100 90
+wait 600
+expect press0 >95
+shot roll_hard.png
+# held, K1 and K2 are ROLL's own RATE and BEND, not the page's GHOST and DJ FILTER
+turn K1 2
+expect v.ROLL_RATE 4
+expect v.GHOST 0
+turn K2 -10
+expect v.ROLL_BEND -10
+expect v.FILTER 0
+key b0 up
+wait 60
+expect pads_on 0
+expect page 1
+expect press0 255
+wait 200
+expect apart <12
+# every pad in turn, three steps each, for the recording; its bit is on while it is held and off after
+wav pads.wav
+key b1 down 100 60
+wait 540
+expect pads_on 2
+expect page 7
+key b1 up
+wait 380
+expect pads_on 0
+key b2 down 100 60
+wait 540
+expect pads_on 4
+expect page 8
+expect apart >20
+shot stop.png
+key b2 up
+wait 380
+expect pads_on 0
+key b3 down 100 60
+wait 540
+expect pads_on 8
+key b3 up
+wait 380
+key b4 down 100 60
+wait 540
+expect pads_on 16
+key b4 up
+wait 380
+key b5 down 100 60
+wait 540
+expect pads_on 32
+key b5 up
+wait 380
+key b6 down 100 60
+wait 540
+expect pads_on 64
+key b6 up
+wait 380
+key b7 down 100 60
+wait 540
+expect pads_on 128
+expect press1 255
+key b7 up
+wait 380
+# the three on the top row: no pressure there
+key b8 down
+wait 540
+expect pads_on 256
+expect page 14
+key b8 up
+wait 380
+key b9 down
+wait 540
+expect pads_on 512
+key b9 up
+wait 380
+key b10 down
+wait 540
+expect pads_on 1024
+expect page 1
+shot reverse.png
+key b10 up
+wait 380
+expect pads_on 0
+expect apart <12
+wavstop
+# FX held and a pad: latched, on with nobody holding it
+press FX
+key b5 down
+wait 40
+key b5 up
+wait 40
+release FX
+wait 40
+expect latched 32
+expect pads_on 32
+shot latched.png
+leds
+# FX and the pad again: let go
+press FX
+tapkey b5
+release FX
+wait 40
+expect latched 0
+expect pads_on 0
+# two latched; FX tapped by itself lets both go
+press FX
+tapkey b6
+tapkey b7
+release FX
+wait 40
+expect latched 192
+tap FX
+wait 40
+expect latched 0
+expect pads_on 0
+# TOUCH OFF: the keys are plain switches, a pad has no pressure, a slice plays at one loudness
+tap ENV
+turn K4 -2
+expect v.TOUCH 0
+expect touch 0
+key b0 down
+wait 20
+expect pads_on 1
+expect press0 255
+key b0 up
+wait 20
+expect pads_on 0
+key w2 down
+wait 20
+expect key_slice 2
+key w2 up
+wait 20
+expect key_slice -1
+turn K4 2
+expect v.TOUCH 2
+expect touch 1
+key b0 down 100 80
+wait 600
+expect pads_on 1
+expect press0 >80
+key b0 up
+wait 60
+expect pads_on 0
+expect cuts 0

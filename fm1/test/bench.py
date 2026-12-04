@@ -1,0 +1,127 @@
+"""PIKOVIBE for the FM-1 - what the tests share: the bank read independently of the engine, and the bench host run.
+SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky)."""
+import os
+import struct
+import subprocess
+import tempfile
+import wave
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FM1 = os.path.dirname(HERE)
+BANK = os.path.join(FM1, "bank", "bank.bin")
+RATE = 44117.647
+BUILD = os.environ.get("PV_BUILD", os.path.join(tempfile.gettempdir(), "pikovibe-bench"))
+HOST = os.path.join(BUILD, "pvhost")
+
+STEPT = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+         107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
+         876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428,
+         4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385,
+         24623, 27086, 29794, 32767]
+IDXT = [-1, -1, -1, -1, 2, 4, 6, 8]
+
+
+class Break:
+    def __init__(self, blob, off):
+        (name, self.adpcm_off, self.len, self.ck_off, self.rate, self.bpm10, self.nck, self.beats,
+         self.flags) = struct.unpack_from("<12sIIIHHHBB", blob, off)
+        self.name = name.split(b"\0")[0].decode()
+        self.hit = struct.unpack_from("<16I", blob, off + 32)
+        self.kind = list(blob[off + 96:off + 112])
+        self.weight = list(blob[off + 112:off + 128])
+        self.env = list(blob[off + 128:off + 248])
+        self._blob = blob
+        self._pcm = None
+
+    def pcm(self):
+        """The whole break, decoded from the bank's start with no help from the marks (a check on them too)."""
+        if self._pcm is None:
+            d = self._blob[self.adpcm_off:self.adpcm_off + (self.len + 1) // 2]
+            pred, idx = struct.unpack_from("<hB", self._blob, self.ck_off)
+            out = np.zeros(self.len, dtype=np.float64)
+            for i in range(self.len):
+                code = (d[i >> 1] >> 4) if (i & 1) else (d[i >> 1] & 15)
+                step = STEPT[idx]
+                diff = step >> 3
+                if code & 4:
+                    diff += step
+                if code & 2:
+                    diff += step >> 1
+                if code & 1:
+                    diff += step >> 2
+                pred += -diff if (code & 8) else diff
+                pred = max(-32768, min(32767, pred))
+                idx = max(0, min(88, idx + IDXT[code & 7]))
+                out[i] = pred
+            self._pcm = out / 32768.0
+        return self._pcm
+
+
+def load_bank(path=BANK):
+    blob = open(path, "rb").read()
+    magic, nb, ck, size, _ = struct.unpack_from("<4sHHII", blob, 0)
+    assert magic == b"PVB1" and ck == 10 and size == len(blob), "not a PIKOVIBE bank"
+    return [Break(blob, 16 + 256 * i) for i in range(nb)]
+
+
+def build():
+    os.makedirs(BUILD, exist_ok=True)
+    src = [os.path.join(HERE, "pvhost.c"), os.path.join(FM1, "app", "pv_engine.c")]
+    if os.path.exists(HOST) and all(os.path.getmtime(HOST) > os.path.getmtime(s) for s in
+                                    src + [os.path.join(FM1, "app", h) for h in ("pv_engine.h", "pv_map.h", "pv_bank.h")]):
+        return
+    cc = os.environ.get("CC", "cc")
+    subprocess.run([cc, "-std=c99", "-D_POSIX_C_SOURCE=199309L", "-O2", "-Wall", "-Wextra", "-Werror", "-Wdouble-promotion",
+                    "-Wfloat-conversion", "-o", HOST] + src, check=True)
+
+
+class Run:
+    """One script played: .x the sound (frames x 2), .t the trace's columns, .marks {text: frame}."""
+
+    def __init__(self, script, block=256, keep=None):
+        build()
+        with tempfile.TemporaryDirectory() as d:
+            wavp, trp = os.path.join(d, "o.wav"), os.path.join(d, "t.csv")
+            p = subprocess.run([HOST, BANK, "-", "-o", wavp, "-t", trp, "-b", str(block), "-q"], input=script.encode(),
+                               capture_output=True)
+            if p.returncode:
+                raise RuntimeError(p.stderr.decode())
+            w = wave.open(wavp)
+            self.x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").reshape(-1, 2) / 32768.0
+            w.close()
+            if keep:
+                os.replace(wavp, keep)
+            rows, self.marks = [], {}
+            with open(trp) as f:
+                cols = f.readline().strip().split(",")
+                for line in f:
+                    if line.startswith("#"):
+                        _, fr, text = line.split(None, 2) if len(line.split()) > 2 else (line.split() + [""])[:3]
+                        self.marks[text.strip()] = int(fr)
+                    else:
+                        rows.append([int(v) for v in line.split(",")])
+            a = np.array(rows, dtype=np.int64).reshape(-1, len(cols))
+            self.t = {c: a[:, i] for i, c in enumerate(cols)}
+        self.block = block
+        self.mono = self.x.mean(axis=1)
+
+
+def resample(pcm, pos):
+    """pcm read at the places pos (source samples, any real numbers), the loop wrapped: four-point, as the engine."""
+    n = len(pcm)
+    i = np.floor(pos).astype(np.int64)
+    f = pos - i
+    ym, y0, y1, y2 = pcm[(i - 1) % n], pcm[i % n], pcm[(i + 1) % n], pcm[(i + 2) % n]
+    c1 = 0.5 * (y1 - ym)
+    c2 = ym - 2.5 * y0 + 2.0 * y1 - 0.5 * y2
+    c3 = 0.5 * (y2 - ym) + 1.5 * (y0 - y1)
+    return ((c3 * f + c2) * f + c1) * f + y0
+
+
+def corr(a, b):
+    a = a - a.mean()
+    b = b - b.mean()
+    d = np.sqrt((a * a).sum() * (b * b).sum())
+    return float((a * b).sum() / d) if d > 1e-12 else 0.0

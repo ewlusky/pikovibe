@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "pikovibe",
+  "name": "PIKOVIBE",
+  "author": "Evan (ewlusky)",
+  "license": "MIT",
+  "tagline": "breaks, cut live",
+  "description": "A break chopper in the spirit of the Pikocore. Ten breaks are cut into sixteen slices on the white keys; the black keys are eleven punch-in pads (roll, dive, tape stop, scratch, stretch, filter, crush, comb, echo, reverb, reverse), eight of them answering key pressure. A ghost plays the same slices and pads for you, as much as you ask; LOCK loops what it just did, FILL sends it all in, RESET clears it at once. A tape loop grabs the last bars and takes layers. The playhead on the screen is where the sound is read from, whatever you do to it.",
+  "tags": ["sampler", "drum-machine", "groovebox", "generative"],
+  "install": "https://evanlusky.com/fm1/native/",
+  "site": "https://github.com/ewlusky/pikovibe",
+  "source": "https://github.com/ewlusky/pikovibe",
+  "screenshot": "docs/screen.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["usb-audio-in", "second-core", "velocity", "pressure", "screen-reader"]
+  },
+  "credits": "Built on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita (MPL-2.0). After the Pikocore by Zack Scholl (infinite digits)."
+}

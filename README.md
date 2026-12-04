@@ -422,5 +422,6 @@ session. Reports are welcome.
 MIT, see `LICENSE`. The engine follows pikocore (MIT, © 2023 Zack Scholl). The VIBE FM SDK is Apache-2.0.
 
 `fm1/` holds a separate firmware, the FM-1 edition: PIKOVIBE written again for the FM-1's own chip, so it runs inside
-an FM-1 without a computer. It is built on Dinghy and is GPL-3.0-only (`fm1/LICENSE`, `fm1/README.md`). Nothing of
-it is in the Vibe, and nothing of the Vibe's build uses it.
+an FM-1 without a computer (`fm1/README.md`). It is MIT too, and is built on fm1-base and felucca-bsp (MPL-2.0), which
+are fetched when it is built and not copied here. The breaks it carries are their makers' (`fm1/bank/SOURCES.md`).
+Nothing of it is in the Vibe, and nothing of the Vibe's build uses it.
