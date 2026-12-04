@@ -149,7 +149,7 @@ What it says:
 - **Level:** at the same MASTER, PIKOVIBE is 3.8 dB louder with peaks 1.9 dB lower. Neither clips.
 - **The hits are flatter:** 9.9 dB of peak over level against 15.6. Part is the recording (Cyberworm's Amen is 13.6 as
   it lies in the bank; CHOPPAH's is the record), part is DRIVE, which starts at 20: at 0 the bench gives 12.0. It is
-  a choice (the Pikocore's own sound is a saturated one) and a knob, and the one figure here that ears should settle.
+  a choice and a knob, and the one figure here that ears should settle.
 - **Width:** CHOPPAH is mono to the last bit; PIKOVIBE is stereo, wider as the ghost plays more.
 - **How much happens:** CHOPPAH's generator rearranges the break: as many hits, bars less alike. The ghost reaches
   further both ways: at 0 the break is the break (0.94), all the way up almost nothing comes back (0.15) and there
