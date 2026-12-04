@@ -11,6 +11,9 @@
 #define APP_BLOCK 128u                   /* frames per audio block: 2.9 ms at 44.1 kHz. Half the platform's usual 256,
                                           * so a key is heard a block sooner (felucca-bsp's USB audio takes 128 too) */
 #define APP_TOUCH                        /* velocity and pressure from the keys */
+#define APP_TICK                         /* the keys are read 1,000 times a second in the timer interrupt, so the
+                                          * screen and the main loop can never hold up a slice or a pad */
+void app_tick(void);
 #define APP_CANVAS_PX (240u * 64u)       /* the screen is drawn in strips of at most this many pixels (the splash: 64 rows) */
 #define APP_BIG_FONT FONT_M              /* the splash's name in the middle face: 20 KB of flash for the breaks */
 #define APP_OVERLOAD                     /* a block that took too long is counted and shown */

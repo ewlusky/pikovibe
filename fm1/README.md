@@ -50,9 +50,10 @@ finger, pink under the ghost's, amber when latched, with a bar for the pressure.
 knobs with their values, the tape loop, and at the foot the break, the pitch, the scene and a hint for the way back.
 
 The last line also carries three figures of the machine itself. **KEY** is how long a key press waits for sound, in
-milliseconds: the wait for the next block of audio plus the block (2.9 ms). **CPU** is the load in percent. **LAG**
-appears only when the panel went unread for 4 ms or more, and **OVER** counts blocks that took too long; neither
-should show.
+milliseconds: the wait for the next block of audio plus the block (2.9 ms). The keys are read a thousand times a
+second by a timer of their own, so the screen can never make one late. **CPU** is the load in percent. **LAG**
+appears only when the buttons and knobs went unread for 40 ms or more, and **OVER** counts blocks that took too
+long; neither should show.
 
 ## Every control
 

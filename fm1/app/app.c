@@ -5,10 +5,12 @@
  * the screen reader (announce.c) and the keys' touch (lib/touch.c) are in scope. The engine (pv_engine.c) and the
  * break bank (pv_bank_data.c) are units of their own.
  *
- * Who does what: the audio interrupt runs the engine (app_render) and nothing else. The main loop reads the panel and
- * hands it to the engine as events (pv_ev_*: it is their one writer), writes the settings (pv_val), keeps the scenes
- * and draws. What each control does is pv_map.h's: the buttons' table (PV_BUTTONS) sends every press through pk_act,
- * the one place an action is done, and the knobs' table (PV_KNOBS) through pk_turn. */
+ * Who does what: the audio interrupt runs the engine (app_render) and nothing else. The 1 kHz timer interrupt reads
+ * the keys and sends the slices and the pads to the engine (app_tick, pv_hand_*: their one writer), so a key never
+ * waits for the screen. The main loop reads the buttons and the knobs and hands them to the engine as events
+ * (pv_ev_*: it is their one writer), writes the settings (pv_val), keeps the scenes and draws. What each control does
+ * is pv_map.h's: the buttons' table (PV_BUTTONS) sends every press through pk_act, the one place an action is done,
+ * and the knobs' table (PV_KNOBS) through pk_turn. */
 #include "pv_engine.h"
 
 /* ----------------------------------------------------------------- scenes --- */
@@ -183,14 +185,11 @@ static void pk_val_text(pk_txt *o, int id, int v)
 static struct {
     char msg[2][24];                     /* a short message over the header */
     uint32_t msg_until;
-    uint32_t keys, btn;                  /* held at the last input */
-    uint32_t latch_keys;                 /* black keys pressed with FX held: they latched, their release is nothing */
+    uint32_t btn;                        /* the buttons held at the last input */
     uint32_t bt_t[NB];                   /* when each button went down */
     uint8_t bt_used[NB], bt_long[NB];    /* something was done with it while held; its long hold has fired */
-    uint16_t pads_mine;                  /* the pads my fingers hold (not latched, not the ghost's) */
-    uint16_t pads_midi;                  /* and those held by MIDI notes */
+    uint16_t pads_midi;                  /* the pads held by MIDI notes */
     uint8_t page;                        /* PG_PLAY .. PG_TAPE */
-    int8_t pad;                          /* the pad held last: its page shows; -1 none */
     uint8_t fx;                          /* FX is down */
     uint8_t run;                         /* PLAY, as the app asked for it */
     uint8_t touch;                       /* TOUCH as applied, +1 (0: not yet) */
@@ -209,6 +208,17 @@ static struct {
     uint32_t sta_t, poll_t24, gap_max, gap_t, gap_show;
     uint32_t h_head, h_cell[16], h_steps, h_pads, h_tabs, h_knob, h_tape, h_sta, h_stb;
 } pk_ui;
+
+/* The keys are the hands' (app_tick, below): read in the 1 kHz timer interrupt, which owns this. The main loop reads
+ * it to show it, and writes it only while the interrupt stands down (on = 0). */
+static struct {
+    volatile uint32_t keys;              /* held at the last tick */
+    volatile uint32_t latch_keys;        /* black keys pressed with FX held: they latched, their release is nothing */
+    volatile uint16_t pads;              /* the pads my fingers hold (not latched, not the ghost's) */
+    volatile uint16_t say_on, say_off;   /* pads a key latched / let go: the main loop says so, and clears them */
+    volatile int8_t pad;                 /* the pad held last: its page shows; -1 none */
+    volatile uint8_t on;                 /* the interrupt reads the keys (0: it stands down) */
+} pk_k;
 
 static const uint8_t PK_WK[16] = PLAT_WHITE_KEYS, PK_BK[PV_NPADS] = PLAT_BLACK_KEYS;
 static const char *const PK_TAG[PV_NPADS] = {
@@ -245,7 +255,7 @@ static float pk_gain;                    /* glides to MASTER: no step at a block
 static uint8_t pk_two;                   /* the second core runs: the room is its job */
 static volatile uint8_t pk_quiet;        /* app_panic: silence */
 static volatile uint32_t pk_over_n;      /* blocks that took too long */
-static volatile uint32_t pk_mark_t;      /* when the main loop sent a key (plat_ticks24) ... */
+static volatile uint32_t pk_mark_t;      /* when a key was sent to the engine (plat_ticks24) ... */
 static volatile uint8_t pk_mark;
 static volatile uint32_t pk_wait;        /* ... and how long it waited for its block, in ticks */
 
@@ -289,7 +299,7 @@ void app_init(void)
     pk_load();
     for (i = 0; i < P_COUNT; i++)
         pv_val[i] = pk_s.scn[pk_s.cur][i];
-    pk_ui.pad = -1;
+    pk_k.pad = -1;
     pk_ui.page = PG_PLAY;                            /* (the page a fresh start shows) */
     pk_quiet = 0;
     if (plat_cpu2_set(1) == 0)
@@ -356,12 +366,13 @@ static void pk_speak(uint32_t now)
 }
 
 /* --------------------------------------------------------------- settings --- */
-static int pk_page(void)                 /* the page the four knobs turn: a held pad's, else the one picked */
+static int pk_page_for(int pad)          /* the page the four knobs turn: a held pad's, else the one picked */
 {
-    if (pk_ui.pad >= 0 && pv_param_at(pv_pad_page[pk_ui.pad], 0) >= 0)
-        return pv_pad_page[pk_ui.pad];
+    if (pad >= 0 && pad < PV_NPADS && pv_param_at(pv_pad_page[pad], 0) >= 0)
+        return pv_pad_page[pad];
     return pk_ui.page;
 }
+static int pk_page(void) { return pk_page_for(pk_k.pad); }
 
 static void pk_touch_apply(void)         /* TOUCH: how the keys are read. It is the panel's, the same in every scene */
 {
@@ -373,23 +384,26 @@ static void pk_touch_apply(void)         /* TOUCH: how the keys are read. It is 
     for (i = 0; i < PV_SCENES; i++)
         pk_s.scn[i][P_TOUCH] = (int16_t)t;
     if ((pk_ui.touch == 1u) != (t == 0) || !pk_ui.touch) {   /* the keys change hands: every one let go first */
+        pk_k.on = 0;                                 /* (the interrupt stands down: an interrupt runs whole, so from
+                                                      * this store on its state and its queue are the main loop's) */
         for (k = 0; k < 16u; k++)
-            if (pk_ui.keys >> PK_WK[k] & 1u)
-                pv_ev_key((int)k, 0, 0);
+            if (pk_k.keys >> PK_WK[k] & 1u)
+                pv_hand_key((int)k, 0, 0);
         for (k = 0; k < PV_NPADS; k++)
-            if (pk_ui.pads_mine >> k & 1u) {
-                pv_ev_pad((int)k, 0);
+            if (pk_k.pads >> k & 1u) {
+                pv_hand_pad((int)k, 0);
                 pv_press[k] = PV_NOPRESS;
             }
-        pk_ui.keys = 0;
-        pk_ui.latch_keys = 0;
-        pk_ui.pads_mine = 0;
-        pk_ui.pad = -1;
+        pk_k.keys = 0;
+        pk_k.latch_keys = 0;
+        pk_k.pads = 0;
+        pk_k.pad = -1;
         touch_on(t != 0);
     }
     touch_sens(SENS[t]);
     touch_curve(CURVE[t]);
     pk_ui.touch = (uint8_t)(t + 1);
+    pk_k.on = 1;
 }
 
 static void pk_set(int id, int v)        /* a setting to v, within its range */
@@ -591,62 +605,111 @@ static void pk_mark_now(void)            /* a key went to the engine: time how l
     }
 }
 
-static void pk_pad_shown(void)           /* the pad whose page shows: another one still held, or none */
+/* --------------------------------------------------------------- the hands --- */
+/* The keys are read here, in the 1 kHz timer interrupt, and not in the main loop: a slice or a pad is on its way to
+ * the engine within a millisecond of the scan seeing it, whatever the main loop is busy with (a strip of the screen
+ * going out to the LCD; the USB start the platform tries once a second, 25 ms long, while no cable is in). The
+ * key scan runs in this same interrupt just before, so nothing here can meet it half way. Whole numbers only, but
+ * for the touch library's own pressure (which the scan's side of that library does in floating point too). */
+/* is the button down whose held job is act? The table says which button that is. The interrupt must know in the very
+ * millisecond of a pad's key whether FX is held; every press and release is still pk_buttons' to dispatch. */
+static int pk_held_now(int act)
 {
-    int p;
-    pk_ui.pad = -1;
-    for (p = PV_NPADS - 1; p >= 0; p--)
-        if (pk_ui.pads_mine >> p & 1u) {
-            pk_ui.pad = (int8_t)p;
-            break;
-        }
+    uint32_t i;
+    for (i = 0; i < PK_NBTN; i++)
+        if (PK_BTN[i].held == act)
+            return (plat_buttons() >> PK_BTN[i].btn & 1u) != 0u;
+    return 0;
 }
 
-static void pk_keys(uint32_t keys)
+static void pk_pad_shown(void)           /* the pad whose page shows: another one still held, or none */
 {
-    int live = touch_is_on();
-    uint32_t i;
+    int p, shown = -1;
+    for (p = PV_NPADS - 1; p >= 0; p--)
+        if (pk_k.pads >> p & 1u) {
+            shown = p;
+            break;
+        }
+    pk_k.pad = (int8_t)shown;
+}
+
+void app_tick(void)
+{
+    uint32_t keys, was, i;
+    int live, fx;
+    if (!pk_k.on)
+        return;
+    live = touch_is_on();
+    if (live) {
+        touch_poll();                                /* the sensed keys' presses, velocities and pressure */
+        keys = touch_keys();
+    } else {
+        keys = plat_keys();
+    }
+    was = pk_k.keys;
+    if (keys == was && !pk_k.pads)
+        return;                                      /* (nothing moved and no pad to weigh: most ticks) */
+    fx = pk_held_now(A_LATCH);
     for (i = 0; i < 16u; i++) {                      /* the white keys: the slices */
         uint32_t k = PK_WK[i], bit = 1u << k;
-        if ((keys & bit) && !(pk_ui.keys & bit)) {
+        if ((keys & bit) && !(was & bit)) {
             uint32_t v = live ? touch_vel(k) : 100u;
-            pv_ev_key((int)i, 1, (int)(v < 1u ? 1u : v > 127u ? 127u : v));
+            pv_hand_key((int)i, 1, (int)(v < 1u ? 1u : v > 127u ? 127u : v));
             pk_mark_now();
-        } else if (!(keys & bit) && (pk_ui.keys & bit)) {
-            pv_ev_key((int)i, 0, 0);
+        } else if (!(keys & bit) && (was & bit)) {
+            pv_hand_key((int)i, 0, 0);
         }
     }
     for (i = 0; i < PV_NPADS; i++) {                 /* the black keys: the pads */
         uint32_t k = PK_BK[i], bit = 1u << k;
         int sensed = live && i < PV_PRESS_PADS;
-        if ((keys & bit) && !(pk_ui.keys & bit)) {
-            if (pk_ui.fx) {                          /* with FX: the pad latches on or off */
-                pv_ev_latch((int)i);
-                pk_ui.latch_keys |= bit;
-                pk_ui.bt_used[B_FX] = 1;
-                app_say(pv_pad_name[i], (pv_ui.pads_latched >> i & 1u) ? "LET GO" : "LATCHED");
+        if ((keys & bit) && !(was & bit)) {
+            if (fx) {                                /* with FX: the pad latches on or off */
+                if (pv_ui.pads_latched >> i & 1u)
+                    pk_k.say_off = (uint16_t)(pk_k.say_off | 1u << i);
+                else
+                    pk_k.say_on = (uint16_t)(pk_k.say_on | 1u << i);
+                pv_hand_latch((int)i);
+                pk_k.latch_keys = pk_k.latch_keys | bit;
             } else {
                 pv_press[i] = (uint8_t)(sensed ? touch_pressure(k) : PV_NOPRESS);
-                pv_ev_pad((int)i, 1);
+                pv_hand_pad((int)i, 1);
                 pk_mark_now();
-                pk_ui.pads_mine |= (uint16_t)(1u << i);
-                pk_ui.pad = (int8_t)i;
+                pk_k.pads = (uint16_t)(pk_k.pads | 1u << i);
+                pk_k.pad = (int8_t)i;
             }
-        } else if (!(keys & bit) && (pk_ui.keys & bit)) {
-            if (pk_ui.latch_keys & bit) {
-                pk_ui.latch_keys &= ~bit;
+        } else if (!(keys & bit) && (was & bit)) {
+            if (pk_k.latch_keys & bit) {
+                pk_k.latch_keys = pk_k.latch_keys & ~bit;
             } else {
-                pv_ev_pad((int)i, 0);
+                pv_hand_pad((int)i, 0);
                 pv_press[i] = PV_NOPRESS;
-                pk_ui.pads_mine &= (uint16_t)~(1u << i);
-                if (pk_ui.pad == (int8_t)i)
+                pk_k.pads = (uint16_t)(pk_k.pads & ~(1u << i));
+                if (pk_k.pad == (int8_t)i)
                     pk_pad_shown();
             }
-        } else if ((keys & bit) && sensed && !(pk_ui.latch_keys & bit)) {
+        } else if ((keys & bit) && sensed && !(pk_k.latch_keys & bit)) {
             pv_press[i] = touch_pressure(k);         /* how hard it is leant on */
         }
     }
-    pk_ui.keys = keys;
+    pk_k.keys = keys;
+}
+
+/* what the hands did that the main loop says: a pad latched, or let go */
+static void pk_hands(void)
+{
+    uint32_t f, on, off, i;
+    if (!(pk_k.say_on | pk_k.say_off))
+        return;
+    f = plat_lock();
+    on = pk_k.say_on;
+    off = pk_k.say_off;
+    pk_k.say_on = pk_k.say_off = 0;
+    plat_unlock(f);
+    pk_ui.bt_used[B_FX] = 1;                         /* (FX did something: letting it go is no tap) */
+    for (i = 0; i < PV_NPADS; i++)
+        if ((on | off) >> i & 1u)
+            app_say(pv_pad_name[i], (off >> i & 1u) ? "LET GO" : "LATCHED");
 }
 
 /* MIDI notes play it too: 36..51 (C1 up) the sixteen slices, 60..70 (C4 up) the eleven pads */
@@ -667,7 +730,7 @@ static void pk_midi(void)
             pv_ev_key((int)d1 - 36, down, (int)d2);
         } else if (d1 >= 60u && d1 < 60u + PV_NPADS) {
             uint32_t p = d1 - 60u;
-            if (pk_ui.pads_mine >> p & 1u)
+            if (pk_k.pads >> p & 1u)
                 continue;                            /* (a finger holds it: the finger's) */
             pv_press[p] = PV_NOPRESS;
             pv_ev_pad((int)p, down);
@@ -714,7 +777,7 @@ static void pk_buttons(uint32_t btn, uint32_t now)
 static void pk_leds(uint32_t now)
 {
     uint32_t b = 0, kb = 0, km = 0, kd = 0, i, blink = (now >> 7) & 1u, all = (1u << NB) - 1u;
-    uint32_t on = pv_ui.pads_on, la = pv_ui.pads_latched, gh = pv_ui.pads_ghost, mine = pk_ui.pads_mine | pk_ui.pads_midi;
+    uint32_t on = pv_ui.pads_on, la = pv_ui.pads_latched, gh = pv_ui.pads_ghost, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
     int tape = pv_ui.tape, run = pv_ui.run, beat = run && pv_ui.beat, pitch = pv_val[P_PITCH];
     int start = clamp(pv_val[P_START], 1, 16) - 1, len = clamp(pv_val[P_LENGTH], 1, 16);
     int sl = pv_ui.slice, bs = pv_ui.base_slice;
@@ -781,26 +844,21 @@ static void pk_track(void)
         k |= 2u;
     if (pv_ui.pads_ghost)
         k |= 4u;
-    if (pk_ui.pads_mine | pk_ui.pads_midi)
+    if (pk_k.pads | pk_ui.pads_midi)
         k |= 8u;
     pk_ui.st_kind[st] = (uint8_t)k;
 }
 
 static void pk_input(uint32_t now)
 {
-    uint32_t keys, t24 = plat_ticks24(), gap = t24 - pk_ui.poll_t24, i;
+    uint32_t t24 = plat_ticks24(), gap = t24 - pk_ui.poll_t24, i;
     int32_t e;
     pk_ui.poll_t24 = t24;
     if (gap > pk_ui.gap_max)
-        pk_ui.gap_max = gap;                         /* the longest the panel went unread (a strip being drawn) */
-    if (touch_is_on()) {
-        touch_poll();                                /* the sensed keys' presses, velocities and pressure */
-        keys = touch_keys();
-    } else {
-        keys = plat_keys();
-    }
-    pk_buttons(plat_buttons(), now);                 /* (first: FX is down before the pad it latches) */
-    pk_keys(keys);
+        pk_ui.gap_max = gap;                         /* the longest the buttons and knobs went unread (the keys do
+                                                      * not wait here: app_tick) */
+    pk_hands();                                      /* (first: a latch was made while FX was still down) */
+    pk_buttons(plat_buttons(), now);
     pk_midi();
     for (i = 0; i < PK_NKNOB; i++)
         if ((e = plat_enc(PK_KNOB[i].enc)) != 0)
@@ -957,7 +1015,7 @@ static void pk_draw_steps(int all)
 
 static void pk_draw_pads(int all)
 {
-    uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost, la = pv_ui.pads_latched, mine = pk_ui.pads_mine | pk_ui.pads_midi;
+    uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost, la = pv_ui.pads_latched, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
     uint32_t h = pk_h(pk_h(pk_h(pk_h(PK_H0, on), gh), la), mine);
     int p;
     for (p = 0; p < PV_PRESS_PADS; p++)
@@ -987,7 +1045,7 @@ static void pk_draw_pads(int all)
 
 static void pk_draw_tabs(int all)
 {
-    int pg = pk_page(), pad = pg != pk_ui.page ? pk_ui.pad : -1, i;
+    int held = pk_k.pad, pg = pk_page_for(held), pad = pg != pk_ui.page ? held : -1, i;
     uint32_t h = pk_h(pk_h(PK_H0, (uint32_t)pg), (uint32_t)(pad + 1));
     if (!all && h == pk_ui.h_tabs)
         return;
@@ -1133,7 +1191,9 @@ static void pk_draw_status(uint32_t now, int all)
         pk_ti(&c, (int32_t)over);
         pk_ts(&c, "  ");
     }
-    if (gap10 >= 40u) {                              /* the panel went unread for 4 ms or more */
+    if (gap10 >= 400u) {                             /* the buttons and knobs went unread for 40 ms or more (a strip
+                                                      * of the screen, and the platform's USB start once a second
+                                                      * while no cable is in, stay under it; the keys never wait) */
         pk_ts(&c, "LAG ");
         pk_ti(&c, (int32_t)(gap10 / 10u));
         pk_ts(&c, "  ");
@@ -1197,6 +1257,10 @@ void app_frame(void)
 void app_host_reboot(void)               /* the script's "reboot": what the panel and the screen kept in RAM is forgotten */
 {
     memset(&pk_ui, 0, sizeof pk_ui);
+    pk_k.on = 0;
+    pk_k.keys = pk_k.latch_keys = 0;
+    pk_k.pads = pk_k.say_on = pk_k.say_off = 0;
+    pk_k.pad = -1;
     pk_dirty = 0;
     pk_gain = 0.0f;
     pk_over_n = 0;

@@ -43,8 +43,9 @@ player has. Those two are PIKOVIBE's own ground.
 
 Plain C in floating point with nothing of the FM-1 in it: no `double`, no maths library, no 64-bit division. It is
 told the sample rate and the block size. The audio side calls `pv_begin`, `pv_main`, `pv_verb`, `pv_end` once a block;
-the main loop writes the settings (`pv_val`), sends events (`pv_ev_*`: one writer, one reader, no lock) and reads what
-to show (`pv_ui`).
+the main loop writes the settings (`pv_val`), sends events (`pv_ev_*`) and reads what to show (`pv_ui`); the keys
+have a sender of their own (`pv_hand_*`) with its own queue, so each queue has one writer and one reader and there is
+no lock anywhere.
 
 - **The clock** counts eighth-note steps, sixteen to the two bars, with swing. At each step the break moves on a
   slice and one thing decides what sounds: a held white key, the locked pattern, the ghost's cut, or the break.
@@ -73,10 +74,16 @@ to show (`pv_ui`).
   breaks each rule on purpose in a copy and makes sure it would have noticed.
 - **The audio interrupt** runs the engine and nothing else. The reverb goes to the second core only while there is
   sound in the room.
-- **The main loop** reads the panel, then draws. The screen is drawn in strips, each only when what it shows has
-  changed, and the panel is read again between strips, so drawing never holds up a key.
+- **The keys are read in the 1 kHz timer interrupt** (`app_tick`), right after the key scan in that same interrupt,
+  and sent to the engine from there. A slice or a pad is in the engine's queue within a millisecond, whatever the
+  main loop is doing. That matters twice on an FM-1: a strip of the screen takes milliseconds to reach the LCD, and
+  while no USB cable is in the platform tries to start USB once a second, which holds the main loop for 25 ms (the
+  FM-1 emulator showed it: 28 ms once a second). A firmware that reads its keys in the main loop is late by up to
+  that much, once a second, on battery.
+- **The main loop** reads the buttons and the knobs, then draws. The screen is drawn in strips, each only when what
+  it shows has changed, and the panel is read again between strips.
 - **What it measures of itself**, on the last line of the screen: how long a key waited for its block of audio, the
-  load, the longest the panel went unread, and blocks that took too long.
+  load, the longest the buttons and knobs went unread (when over 40 ms), and blocks that took too long.
 
 ## The chip
 
@@ -85,6 +92,7 @@ JieLi AC791N: two pi32v2 cores at 360 MHz, a single-precision float unit, 1 MiB 
 | | |
 |---|---|
 | Audio blocks | 128 frames (2.9 ms), half fm1-base's usual. A key waits at most one block for its sound to start being made |
+| Timer | the 1 kHz tick reads the keys and sends them to the engine: at most 1 ms from the scan to the queue, and nothing in the main loop can add to it |
 | Second core | the reverb, when the room is not empty; a unit whose second core fails plays on with one |
 | Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed; the eight leftmost black keys carry the pads that want pressure, the three on the top row the pads that do not |
 | Flash | the bank is 386 KB and stays in the flash; the app's area is the default one |
@@ -104,7 +112,11 @@ coming in over USB as something for the pads and the tape to work on.
 | RESET is complete | after anything, the next bars are the same samples as a fresh start |
 | Every setting does something, and no two the same thing | each setting is moved by itself and the change in the sound measured; no two changes are alike |
 | The tape loop stays on the beat | measured over tempo changes |
+| The keys' own queue does what the main loop's does | the same playing sent both ways gives the same samples; a burst from both in one block loses nothing |
 | The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, scenes, a restart |
+
+In the FM-1 emulator (fm1-emu 0.5.1, the package as built): it starts, plays and shows 12 % load at an emulated
+240 MHz with the ghost at 25.
 
 Waiting for a real FM-1: the load and the key-to-sound time on the unit, the feel of the pressure, and ears.
 

@@ -1091,25 +1091,30 @@ static void pads_update(void)
 /* ================================================================ events ========================================= */
 enum { EV_PLAY, EV_KEY, EV_PAD, EV_LATCH, EV_UNLATCH, EV_LOCK, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET };
 #define EVQ 64u
-static volatile uint32_t evq[EVQ];
-static volatile uint32_t ev_w, ev_r;
-static void ev_put(uint32_t type, uint32_t a, uint32_t b, uint32_t c)
+/* Two writers, a queue each, so neither waits for the other and there is no lock: [0] the main loop's, [1] the hands'
+ * (pv_hand_*: the keys, read in a timer interrupt). The one reader, events() at the start of a block, takes both. */
+static volatile uint32_t evq[2][EVQ];
+static volatile uint32_t ev_w[2], ev_r[2];
+static void ev_put(int q, uint32_t type, uint32_t a, uint32_t b, uint32_t c)
 {
-    uint32_t w = ev_w, nx = (w + 1u) & (EVQ - 1u);
-    if (nx == ev_r)
+    uint32_t w = ev_w[q], nx = (w + 1u) & (EVQ - 1u);
+    if (nx == ev_r[q])
         return;                                            /* full: the newest is dropped */
-    evq[w] = type << 24 | (a & 255u) << 16 | (b & 255u) << 8 | (c & 255u);
-    ev_w = nx;
+    evq[q][w] = type << 24 | (a & 255u) << 16 | (b & 255u) << 8 | (c & 255u);
+    ev_w[q] = nx;
 }
-void pv_ev_play(int on) { ev_put(EV_PLAY, (uint32_t)on, 0, 0); }
-void pv_ev_key(int slice, int down, int vel) { ev_put(EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
-void pv_ev_pad(int pad, int down) { ev_put(EV_PAD, (uint32_t)pad, (uint32_t)down, 0); }
-void pv_ev_latch(int pad) { ev_put(EV_LATCH, (uint32_t)pad, 0, 0); }
-void pv_ev_unlatch(void) { ev_put(EV_UNLATCH, 0, 0, 0); }
-void pv_ev_lock(void) { ev_put(EV_LOCK, 0, 0, 0); }
-void pv_ev_fill(int on) { ev_put(EV_FILL, (uint32_t)on, 0, 0); }
-void pv_ev_tape(void) { ev_put(EV_TAPE, 0, 0, 0); }
-void pv_ev_wipe(void) { ev_put(EV_WIPE, 0, 0, 0); }
+void pv_ev_play(int on) { ev_put(0, EV_PLAY, (uint32_t)on, 0, 0); }
+void pv_ev_key(int slice, int down, int vel) { ev_put(0, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
+void pv_ev_pad(int pad, int down) { ev_put(0, EV_PAD, (uint32_t)pad, (uint32_t)down, 0); }
+void pv_ev_latch(int pad) { ev_put(0, EV_LATCH, (uint32_t)pad, 0, 0); }
+void pv_ev_unlatch(void) { ev_put(0, EV_UNLATCH, 0, 0, 0); }
+void pv_ev_lock(void) { ev_put(0, EV_LOCK, 0, 0, 0); }
+void pv_ev_fill(int on) { ev_put(0, EV_FILL, (uint32_t)on, 0, 0); }
+void pv_ev_tape(void) { ev_put(0, EV_TAPE, 0, 0, 0); }
+void pv_ev_wipe(void) { ev_put(0, EV_WIPE, 0, 0, 0); }
+void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
+void pv_hand_pad(int pad, int down) { ev_put(1, EV_PAD, (uint32_t)pad, (uint32_t)down, 0); }
+void pv_hand_latch(int pad) { ev_put(1, EV_LATCH, (uint32_t)pad, 0, 0); }
 void pv_ev_scene(const int16_t *v, int now)
 {
     scene_ptr = v;
@@ -1125,7 +1130,7 @@ void pv_ev_scene(const int16_t *v, int now)
 void pv_ev_reset(const int16_t *v)
 {
     scene_ptr = v;
-    ev_put(EV_RESET, 0, 0, 0);
+    ev_put(0, EV_RESET, 0, 0, 0);
 }
 void pv_seed(uint32_t s) { rng = rng_seed = s ? s : 1u; }
 
@@ -1213,10 +1218,22 @@ static void tape_tap(void)
 }
 static void events(void)
 {
-    while (ev_r != ev_w) {
-        uint32_t e = evq[ev_r], type = e >> 24, a = (e >> 16) & 255u, b = (e >> 8) & 255u, c = e & 255u;
+    int q = 1;                                             /* (the hands' first) */
+    for (;;) {
+        uint32_t e, type, a, b, c;
         int i;
-        ev_r = (ev_r + 1u) & (EVQ - 1u);
+        if (ev_r[q] == ev_w[q]) {
+            if (q == 0)
+                break;
+            q = 0;
+            continue;
+        }
+        e = evq[q][ev_r[q]];
+        type = e >> 24;
+        a = (e >> 16) & 255u;
+        b = (e >> 8) & 255u;
+        c = e & 255u;
+        ev_r[q] = (ev_r[q] + 1u) & (EVQ - 1u);
         switch (type) {
         case EV_PLAY:
             if (a && !run) {
@@ -2018,7 +2035,7 @@ void pv_init(const uint8_t *bank, float sr)
                                                             * the simulator starts the engine again in one process) */
     nheld = cyc = 0;
     carry_slice = -1;
-    ev_w = ev_r = 0;
+    ev_w[0] = ev_r[0] = ev_w[1] = ev_r[1] = 0;
     cur_brk = 0;
     scene_ptr = 0;
     memset(pad_held, 0, sizeof pad_held);

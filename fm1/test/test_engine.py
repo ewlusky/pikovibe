@@ -367,8 +367,27 @@ def test_idle():
     say("idle", float(np.abs(tail).max()) == 0.0, f"stopped, the tails die away to exact silence (peak {np.abs(tail).max():g} after 30 s)")
 
 
+# ---------------------------------------------------------------- the hands' queue
+def test_hands():
+    """The firmware's keys come by a queue of their own (the timer interrupt writes it). They must do exactly what
+    the main loop's events do, and the two queues together must lose nothing."""
+    play = ("wait 2b\nkey 5 down 110\nwait 1b\nkey 9 down 60\nwait 2e\nkey 5 up\nkey 9 up\nwait 1b\n"
+            "pad ROLL down 40\nwait 1b\npress ROLL 120\nwait 1b\npad ROLL up\nlatch COMB\nwait 2b\nkey 2 down\n"
+            "pad DIVE down 90\nwait 3e\nkey 2 up\npad DIVE up\nlatch COMB\nwait 2b\n")
+    a = Run(start(0, "set GHOST 35\nseed 5\n") + play, block=128).x
+    b = Run(start(0, "set GHOST 35\nseed 5\n") + "hands on\n" + play, block=128).x
+    same = len(a) == len(b) and bool((a == b).all())
+    # a burst: 40 keys from the hands and a lock, a fill and a tape grab from the main loop inside one block
+    burst = "".join("key %d down\nkey %d up\n" % (1 + k % 16, 1 + k % 16) for k in range(20))
+    r = Run(start(0) + "wait 4b\nhands on\n" + burst + "key 7 down\nlock\nfill on\ntape\nwait 1k\nmark after\nwait 2b\n", block=128)
+    k = int(np.searchsorted(r.t["frame"], r.marks["after"]))
+    took = r.t["key_slice"][k] == 6 and r.t["locked"][k] == 1 and r.t["fill"][k] == 1 and r.t["tape"][k] != 0
+    say("hands", same and bool(took), f"keys, pads and latches sent by the hands' queue make the same samples as the main loop's "
+        f"({len(a)} frames, {'identical' if same else 'DIFFERENT'}); 41 key events and three of the main loop's in one block all land")
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_lock,
-         test_controls, test_levels, test_tape, test_scene, test_blocks, test_idle]
+         test_controls, test_levels, test_tape, test_scene, test_blocks, test_idle, test_hands]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

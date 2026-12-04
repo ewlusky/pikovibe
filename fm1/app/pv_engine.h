@@ -6,6 +6,8 @@
  * so the VIBE FM edition can take it whole. Two sides use it:
  *
  *   the main loop   writes settings (pv_val, in the units pv_map.h lists), sends events (pv_ev_*) and reads pv_ui
+ *   the hands       a second sender (pv_hand_*) with a queue of its own, for keys read where nothing can hold them
+ *                   up (on the FM-1: the 1 kHz timer interrupt). One writer a queue, one reader, no lock
  *   the audio side  pv_begin, pv_main, pv_verb, pv_end, once a block and in that order. pv_verb touches only the
  *                   reverb's own memory (its input is the block before's send), so a second core may run it while
  *                   the first runs pv_main. */
@@ -55,6 +57,10 @@ void pv_ev_tape(void);                   /* REC: grab, or add a layer */
 void pv_ev_wipe(void);
 void pv_ev_scene(const int16_t *v, int now);   /* v[P_COUNT] stays valid; loads on the next bar, or at once */
 void pv_ev_reset(const int16_t *v);      /* back to v at once: latches, lock, ghost, tails and all */
+/* the same three from the hands: they do what pv_ev_key, pv_ev_pad and pv_ev_latch do */
+void pv_hand_key(int slice, int down, int vel);
+void pv_hand_pad(int pad, int down);
+void pv_hand_latch(int pad);
 
 /* the audio side */
 void pv_begin(int n);

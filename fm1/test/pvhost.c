@@ -13,6 +13,8 @@
  *   key N down [VEL] | key N up        a white key, 1..16
  *   pad NAME down [PRESSURE] | pad NAME up | press NAME PRESSURE     a black key by its pad's name; pressure 0..127
  *   latch NAME | unlatch | lock | fill on | fill off | tape | wipe
+ *   hands [on|off]          keys, pads and latches go by the hands' queue (pv_hand_*) from here on, as the firmware
+ *                           sends its own keys
  *   wait X                  let time pass: 2.5s seconds, 4b beats at the tempo now, 16e eighth notes, 10k blocks
  *   mark TEXT               a line in the trace
  * The trace has one row a block: what pv_ui said after it. */
@@ -31,7 +33,7 @@ static const char *const PNAME[P_COUNT] = {
 static int16_t scene[P_COUNT];
 static FILE *wav, *trace;
 static uint32_t frames;
-static int block = 256, quiet;
+static int block = 256, quiet, hands;
 static float rate = 44117.647f;
 static double spent;
 static uint32_t blocks;
@@ -171,17 +173,19 @@ int main(int argc, char **argv)
             pv_ev_play(1);
         else if (!strcmp(w[0], "stop"))
             pv_ev_play(0);
+        else if (!strcmp(w[0], "hands"))                 /* keys, pads and latches from here on by the hands' queue */
+            hands = nw < 2 || !strcmp(w[1], "on");
         else if (!strcmp(w[0], "key") && nw > 2) {
             int down = !strcmp(w[2], "down");
-            pv_ev_key(atoi(w[1]) - 1, down, nw > 3 ? atoi(w[3]) : 100);
+            (hands ? pv_hand_key : pv_ev_key)(atoi(w[1]) - 1, down, nw > 3 ? atoi(w[3]) : 100);
         } else if (!strcmp(w[0], "pad") && nw > 2) {
             int id = pad(w[1]), down = !strcmp(w[2], "down");
             pv_press[id] = (uint8_t)(down && nw > 3 ? atoi(w[3]) : PV_NOPRESS);
-            pv_ev_pad(id, down);
+            (hands ? pv_hand_pad : pv_ev_pad)(id, down);
         } else if (!strcmp(w[0], "press") && nw > 2)
             pv_press[pad(w[1])] = (uint8_t)atoi(w[2]);
         else if (!strcmp(w[0], "latch") && nw > 1)
-            pv_ev_latch(pad(w[1]));
+            (hands ? pv_hand_latch : pv_ev_latch)(pad(w[1]));
         else if (!strcmp(w[0], "unlatch"))
             pv_ev_unlatch();
         else if (!strcmp(w[0], "lock"))

@@ -189,8 +189,19 @@ def check(text, app, engine, doc):
     for a in set(re.findall(r"\bcase (A_\w+):", app)):
         if a not in actions:
             bad("app.c handles %s, which is not in PV_ACTIONS" % a)
-    if len(re.findall(r"\bplat_buttons\(", app)) != 1:
-        bad("app.c reads the buttons in more than one place")
+    # the buttons are read in pk_input, which dispatches every press by the table, and once more in pk_held_now, by
+    # which the timer interrupt asks whether one held job's button is down (the table says which button)
+    def body(name):
+        m = re.search(r"^[\w \*]*\b%s\([^)]*\)\n\{\n.*?^\}" % name, app, re.S | re.M)
+        return m.group(0) if m else ""
+    reads = len(re.findall(r"\bplat_buttons\(", app))
+    if reads != 2 or len(re.findall(r"\bplat_buttons\(", body("pk_input"))) != 1 or \
+            len(re.findall(r"\bplat_buttons\(", body("pk_held_now"))) != 1:
+        bad("app.c reads the buttons in more than one place (pk_input dispatches them by the table; pk_held_now asks "
+            "whether one held job's button is down)")
+    for a in re.findall(r"\bpk_held_now\((\w+)\)", app):
+        if a != "act" and a not in [x["held"] for x in buttons if x["held"] != "A_NONE"]:
+            bad("pk_held_now asks for %s, which is no button's held job" % a)
     if len(re.findall(r"\bplat_enc\(", app)) != 1:
         bad("app.c reads the knobs in more than one place")
     for pg in pages:                                           # a front page's button is the one the table gives it
@@ -319,6 +330,8 @@ BREAKS = [
     ("a job the firmware never does", "app", "    case A_TAP:\n", "    case A_NONE:\n", "app.c handles A_TAP in 0 places"),
     ("the buttons read behind the table's back", "app", "void app_input_only(void) {",
      "static uint32_t pk_extra(void) { return plat_buttons(); }\nvoid app_input_only(void) {", "reads the buttons in more than one place"),
+    ("a held job asked for that no button has", "app", "pk_held_now(A_LATCH)", "pk_held_now(A_PLAY)",
+     "pk_held_now asks for A_PLAY, which is no button's held job"),
     ("a knob read behind the table's back", "app", "void app_input_only(void) {",
      "static int32_t pk_extra(void) { return plat_enc(EN_K1); }\nvoid app_input_only(void) {", "reads the knobs in more than one place"),
     ("a page's button that is another's", "map", 'X(PG_GHOST,   "GHOST",   "LFO")', 'X(PG_GHOST,   "GHOST",   "ENV")',
