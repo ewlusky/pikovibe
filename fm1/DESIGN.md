@@ -131,8 +131,8 @@ JieLi AC791N: two pi32v2 cores at 360 MHz, a single-precision float unit, 1 MiB 
 | Timer | the 1 kHz tick reads the keys and sends them to the engine: at most 1 ms from the scan to the queue, and nothing in the main loop can add to it |
 | Second core | the reverb, when the room is not empty; a unit whose second core fails plays on with one |
 | Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed, the eight leftmost black keys among them; the three black keys on the top row are switches, so the factory scenes put ECHO, VERB and REVERSE or KILL there |
-| Flash | the bank is 386 KB and stays in the flash; the app's area is the default one |
-| Memory | the engine keeps about 325 KB of the 464: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
+| Flash | the bank is 386 KB and stays in the flash; the whole image is 507 KB of the default area's 581 |
+| Memory | 388 KB of the 475 KB are in use and 87 KB free; the engine keeps about 325 KB of it: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
 | Load | on a desk computer the engine takes about 680 instructions a sample playing plainly; an effect adds from nothing (the repeaters) to about 210 (STRETCH), most of them 30 to 130; the eleven dearest locked at once with the ghost all in and the tape running come to about 1,900. One core of the FM-1 has about 8,160 cycles a sample. The FM-1's own figure is the CPU number on its screen |
 
 Held back for later: a larger app area for more breaks (`app_end`, up to about 820 KB), the 396 MHz clock, and sound
@@ -155,9 +155,11 @@ coming in over USB as something for the effect keys and the tape to work on.
 | The keys' own queue does what the main loop's does | the same playing sent both ways gives the same samples; a burst from both in one block loses nothing |
 | The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, K4's lock, SELECT's swap, FX, scenes with their keys and locks, a restart |
 
-In the FM-1 emulator (fm1-emu 0.5.1, the 2.0 package as built): it starts, plays and shows 12 % load at an emulated
-240 MHz with the ghost at 25. The figures below are 2.0's as well; 3.0's plain break and ghost are the same code
-paths, a few per cent dearer for the library's tests.
+In the FM-1 emulator (fm1-emu 0.5.1, the 3.0 package as built, an emulated 240 MHz): it starts and plays; scene 1
+with the ghost at 25 shows 11 % load and measures -15.2 dBFS with peaks at -3.6 and no gaps; a held key shows its
+page, KNOB 4 locks it, SELECT gives it the next effect and FX frees every lock; with STRETCH, OCTAVE, COMB, NOISE and
+VOWEL all locked the load is 25 % and nothing clips. The table below was measured on 2.0; 3.0's plain break and
+ghost are the same code.
 
 ### Beside CHOPPAH
 
