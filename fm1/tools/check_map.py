@@ -17,7 +17,8 @@ Everything a control does is written once, in app/pv_map.h. This script reads th
   - a black key holds nothing or two things, no knob picks a held key's effect, or the firmware sets a key's lock or
     its effect anywhere but in the one place (K4 and FX; SELECT);
   - a factory scene puts an effect on a key that is not in the library, or sets a number that key's effect does not
-    have, or one out of its range;
+    have, or one out of its range, or asks for a kit the bank (bank/bank.json) has not got or a groove its kit has
+    not got;
   - the manual's tables (README.md, between the map:begin and map:end marks) are not the ones this file gives.
 That each setting changes the sound, and no two in the same way, is measured by test/test_engine.py ("controls",
 "library").
@@ -25,6 +26,7 @@ That each setting changes the sound, and no two in the same way, is measured by 
     check_map.py           check; exit 1 and say why when something is wrong
     check_map.py --write   write the manual's tables into README.md first
 After a clean check it checks itself: it breaks each rule in a copy of the files and makes sure that it would say so."""
+import json
 import os
 import re
 import sys
@@ -41,6 +43,7 @@ FRONT = ["PG_TOP", "PG_PLAY", "PG_GHOST", "PG_FEEL", "PG_SLICE", "PG_TAPE"]
 FAMS = {"FAM_ROLL": "ROLLS", "FAM_WARP": "WARPS", "FAM_COLOR": "COLORS", "FAM_NONE": ""}
 LINE = 44                                                      # an effect's name and what it does, on the screen's line
 CELL = 8                                                       # a setting's name over its knob
+KITS = json.load(open(os.path.join(FM1, "bank", "bank.json")))["kits"]   # the bank as tools/prep_bank.py made it
 
 errors = []
 
@@ -107,7 +110,7 @@ def range_text(p):
     if p["kind"] == "PK_LIST":
         return ", ".join(p["list"].split("|"))
     if p["kind"] == "PK_NAME":
-        return "the breaks"
+        return "the kits"
     return "%s to %s" % (value_text(p, p["lo"]), value_text(p, p["hi"]))
 
 
@@ -247,7 +250,7 @@ def check(text, app, engine, doc):
     for p in params:
         if p["page"] == "PG_TOP":
             by_knob = ("KJ_PARAM", p["id"]) in jobs or ("KJ_PICK", p["id"]) in jobs
-            by_btn = p["id"] == "P_PITCH" and "A_PITCH_DN" in cells and "A_PITCH_UP" in cells
+            by_btn = p["id"] == "P_SECT" and "A_SECT_DN" in cells and "A_SECT_UP" in cells
             if by_knob == by_btn:
                 bad("%s: on a knob and on buttons, or on neither" % p["id"])
 
@@ -341,6 +344,7 @@ def check(text, app, engine, doc):
                 bad("scene %d: %s is not in the library" % (i + 1, x))
     fact = re.search(r"PK_FACTORY\[\] = \{(.*?)\n\};", app, re.S)
     by_param = {p["id"]: p for p in params}
+    picked = {}
     for sc, what, v in re.findall(r"\{(\d+), (P_\w+(?:\(\d+, \d\))?), (-?\d+)\}", fact.group(1) if fact else ""):
         sc, v = int(sc), int(v)
         m = re.match(r"P_KEYP\((\d+), (\d)\)", what)
@@ -356,6 +360,14 @@ def check(text, app, engine, doc):
             bad("scene %d sets %s, which is no setting" % (sc + 1, what))
         elif not by_param[what]["lo"] <= v <= by_param[what]["hi"]:
             bad("scene %d: %s at %d is outside %d..%d" % (sc + 1, what, v, by_param[what]["lo"], by_param[what]["hi"]))
+        elif what in ("P_KIT", "P_SECT"):
+            picked.setdefault(sc, {})[what] = v
+    for sc in range(len(scenes)):                            # each scene's kit is in the bank, and its groove in the kit
+        kit, sect = picked.get(sc, {}).get("P_KIT", 0), picked.get(sc, {}).get("P_SECT", 0)
+        if kit >= len(KITS):
+            bad("scene %d: the bank has no kit %d" % (sc + 1, kit + 1))
+        elif sect >= len(KITS[kit]["sections"]):
+            bad("scene %d: %s has no groove %s" % (sc + 1, KITS[kit]["name"], "ABCD"[sect]))
 
     # ---- the manual's tables
     by_page = {}
@@ -444,10 +456,13 @@ BREAKS = [
     ("a knob left out", "map", '    X(EN_K3,     "K3",        KJ_SLOT,  2,       "the third") \\\n', '', "EN_K3 is in PV_KNOBS 0 times"),
     ("two knobs with one job", "map", 'X(EN_K2,     "K2",        KJ_SLOT,  1,', 'X(EN_K2,     "K2",        KJ_SLOT,  0,',
      "two knobs do the same thing"),
-    ("a setting on a knob and on buttons", "map", 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_BREAK,', 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_PITCH,',
-     "P_PITCH: on a knob and on buttons"),
-    ("a top-row setting on nothing", "map", 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_BREAK,', 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_PITCH,',
-     "P_BREAK: on a knob and on buttons, or on neither"),
+    ("a setting on a knob and on buttons", "map", 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_KIT, ', 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_SECT,',
+     "P_SECT: on a knob and on buttons"),
+    ("a top-row setting on nothing", "map", 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_KIT, ', 'X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_SECT,',
+     "P_KIT: on a knob and on buttons, or on neither"),
+    ("a factory scene with a kit the bank has not got", "app", "{5, P_KIT, 5}", "{5, P_KIT, 6}", "scene 6: the bank has no kit 7"),
+    ("a factory scene with a groove its kit has not got", "app", "{9, P_KIT, 5}, {9, P_SECT, 1}", "{9, P_KIT, 5}, {9, P_SECT, 2}",
+     "scene 10: DRAMA has no groove C"),
     ("a setting and an effect with one name", "map", '"GATE",    PK_PCT,    5, 100, 100', '"ROLL",    PK_PCT,    5, 100, 100',
      "and the effect ROLL share a name"),
     ("two effects with one name", "map", 'X(FX_BOUNCE,  "BOUNCE",', 'X(FX_BOUNCE,  "ROLL",', "two effects share the name ROLL"),
@@ -473,8 +488,8 @@ BREAKS = [
      "static void pk_extra(void) { pv_key_set(pk_s.scn[0], 0, 1); }\nvoid app_input_only(void) {", "gives a key its effect in more than one place"),
     ("a factory scene with an effect that is not there", "app", "PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET,", "PK_K(ROLL, BOUNCE, BEND, STOP, NOTHING,",
      "scene 2: NOTHING is not in the library"),
-    ("a factory scene's number for a setting its key has not got", "app", "{3, P_KEYP(1, 0), 7}", "{3, P_KEYP(3, 2), 7}",
-     "scene 4: key 4 (TRIPLET) has no setting 3"),
+    ("a factory scene's number for a setting its key has not got", "app", "{6, P_KEYP(1, 0), 7}", "{6, P_KEYP(3, 2), 7}",
+     "scene 7: key 4 (TRIPLET) has no setting 3"),
     ("a factory scene's number out of range", "app", "{10, P_KEYP(8, 1), 75}", "{10, P_KEYP(8, 1), 175}", "is outside 0..100"),
     ("the manual out of step", "doc", "| PLAY | Start and stop.", "| PLAY | Stop and start.", "README.md's tables are not pv_map.h's"),
 ]

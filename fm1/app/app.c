@@ -14,7 +14,9 @@
 #include "pv_engine.h"
 
 /* ----------------------------------------------------------------- scenes --- */
-#define PK_MAGIC (0x504B5600u + (uint32_t)P_COUNT)   /* another count of settings: the factory scenes again */
+/* what marks the saved scenes as this version's. Another count of settings, or another meaning for one (3.1: the
+ * kit and its section, where 3.0 had the break and the pitch, so 0x..56.. became 0x..57..): the factory scenes again */
+#define PK_MAGIC (0x504B5700u + (uint32_t)P_COUNT)
 typedef struct {
     uint32_t magic;
     uint8_t cur, rsv[3];
@@ -30,14 +32,14 @@ static uint8_t pk_dirty;                 /* the settings differ from the scene a
 static const uint8_t PK_LAYOUT[PV_SCENES][PV_NKEYS] = {
     /*  1 AMEN    */ PK_K(ROLL, BEND, STOP, SCRATCH, STRETCH, SWEEP, CRUSH, COMB, ECHO, VERB, REVERSE),
     /*  2 JUNGLE  */ PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET, SWEEP, PHASE, COMB, ECHO, VERB, REVERSE),
-    /*  3 ROLLER  */ PK_K(ROLL, HALF, BEND, STOP, SHUFFLE, SWEEP, FUZZ, PUMP, ECHO, VERB, KILL),
-    /*  4 DIGISCAT */ PK_K(ROLL, ROLL, BOUNCE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
-    /*  5 IDM     */ PK_K(ROLL, SHUFFLE, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
-    /*  6 TWOSTEP */ PK_K(ROLL, TRIPLET, BEND, STOP, WAH, SWEEP, UNISON, PUMP, ECHO, VERB, HALF),
-    /*  7 JAZZ    */ PK_K(ROLL, HALF, BEND, STOP, WOW, WAH, PHASE, PAN, ECHO, VERB, REVERSE),
-    /*  8 FUNK    */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, FUZZ, ECHO, VERB, KILL),
-    /*  9 DRAMA   */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
-    /* 10 VINYL   */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, RADIO, WOW, NOISE, ECHO, VERB, REVERSE),
+    /*  3 PUNK    */ PK_K(ROLL, HALF, BEND, STOP, SHUFFLE, SWEEP, FUZZ, PUMP, ECHO, VERB, KILL),
+    /*  4 FUNK    */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, FUZZ, ECHO, VERB, KILL),
+    /*  5 NEON    */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, RADIO, WOW, NOISE, ECHO, VERB, REVERSE),
+    /*  6 DRAMA   */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
+    /*  7 RUSH    */ PK_K(ROLL, ROLL, BOUNCE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
+    /*  8 WARP    */ PK_K(ROLL, SHUFFLE, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
+    /*  9 SWUNG   */ PK_K(ROLL, TRIPLET, BEND, STOP, WAH, SWEEP, UNISON, PUMP, ECHO, VERB, HALF),
+    /* 10 WIDE    */ PK_K(ROLL, HALF, BEND, STOP, WOW, WAH, PHASE, PAN, ECHO, VERB, REVERSE),
     /* 11 DUB     */ PK_K(ROLL, HALF, BEND, STOP, SWEEP, PHASE, FLANGE, COMB, ECHO, VERB, KILL),
     /* 12 MASH    */ PK_K(ROLL, BOUNCE, SHUFFLE, SCRATCH, STRETCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
     /* 13 TAPE    */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, STRETCH, WOW, FLANGE, ECHO, VERB, REVERSE),
@@ -50,39 +52,41 @@ static const struct {
     uint8_t scene, id;
     int16_t v;
 } PK_FACTORY[] = {
+    /* The kits, in the bank's order: 0 AMEN, 1 JUNGLE, 2 PUNK, 3 FUNK, 4 NEON, 5 DRAMA. P_SECT 0 is groove A. */
     /* 1 AMEN: the defaults */
     /* 2 JUNGLE */
-    {1, P_BREAK, 1}, {1, P_TEMPO, 172}, {1, P_GHOST, 40}, {1, P_CUTS, 70}, {1, P_ROLLS, 60}, {1, P_COLORS, 25},
-    /* 3 ROLLER, driven */
-    {2, P_BREAK, 2}, {2, P_TEMPO, 174}, {2, P_GHOST, 30}, {2, P_DRIVE, 35}, {2, P_WARPS, 20}, {2, P_ROLLS, 35},
-    /* 4 DIGISCAT: fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second */
-    {3, P_BREAK, 3}, {3, P_TEMPO, 174}, {3, P_GHOST, 50}, {3, P_CUTS, 50}, {3, P_ROLLS, 80}, {3, P_COLORS, 45},
-    {3, P_KEYP(0, 0), 6}, {3, P_KEYP(1, 0), 7},
-    /* 5 IDM: warps and colours */
-    {4, P_BREAK, 4}, {4, P_TEMPO, 155}, {4, P_GHOST, 65}, {4, P_WARPS, 60}, {4, P_COLORS, 55}, {4, P_KEYP(6, 0), 75},
-    {4, P_KEYP(2, 0), 70},
-    /* 6 TWOSTEP, swung: the echo in eighths */
-    {5, P_BREAK, 5}, {5, P_TEMPO, 135}, {5, P_GHOST, 25}, {5, P_SWING, 25}, {5, P_WARPS, 25}, {5, P_KEYP(8, 0), 2},
-    /* 7 JAZZ: wide and worn */
-    {6, P_BREAK, 6}, {6, P_TEMPO, 132}, {6, P_GHOST, 20}, {6, P_SWING, 15}, {6, P_AGE, 35}, {6, P_WIDTH, 70},
-    {6, P_COLORS, 20},
-    /* 8 FUNK */
-    {7, P_BREAK, 7}, {7, P_TEMPO, 122}, {7, P_GHOST, 20}, {7, P_AGE, 30}, {7, P_DRIVE, 30},
-    /* 9 DRAMA: a big room */
-    {8, P_BREAK, 8}, {8, P_TEMPO, 92}, {8, P_GHOST, 35}, {8, P_CUTS, 40}, {8, P_COLORS, 60}, {8, P_KEYP(9, 0), 80},
-    /* 10 VINYL: dusty */
-    {9, P_BREAK, 9}, {9, P_TEMPO, 88}, {9, P_GHOST, 15}, {9, P_AGE, 55}, {9, P_DRIVE, 25}, {9, P_SWING, 20},
+    {1, P_KIT, 1}, {1, P_TEMPO, 175}, {1, P_GHOST, 40}, {1, P_CUTS, 70}, {1, P_ROLLS, 60}, {1, P_COLORS, 25},
+    /* 3 PUNK: a live kit, driven */
+    {2, P_KIT, 2}, {2, P_TEMPO, 166}, {2, P_GHOST, 30}, {2, P_DRIVE, 35}, {2, P_WARPS, 20}, {2, P_ROLLS, 35},
+    /* 4 FUNK */
+    {3, P_KIT, 3}, {3, P_TEMPO, 124}, {3, P_GHOST, 20}, {3, P_AGE, 30}, {3, P_DRIVE, 30},
+    /* 5 NEON: machine drums, clean */
+    {4, P_KIT, 4}, {4, P_TEMPO, 110}, {4, P_GHOST, 20}, {4, P_AGE, 0}, {4, P_DRIVE, 25}, {4, P_COLORS, 45},
+    /* 6 DRAMA: a big room */
+    {5, P_KIT, 5}, {5, P_TEMPO, 92}, {5, P_GHOST, 35}, {5, P_CUTS, 40}, {5, P_COLORS, 60}, {5, P_KEYP(9, 0), 80},
+    /* 7 RUSH: the Amen's B, fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second */
+    {6, P_SECT, 1}, {6, P_TEMPO, 174}, {6, P_GHOST, 50}, {6, P_CUTS, 50}, {6, P_ROLLS, 80}, {6, P_COLORS, 45},
+    {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7},
+    /* 8 WARP: the jungle kit's C, warps and colours */
+    {7, P_KIT, 1}, {7, P_SECT, 2}, {7, P_TEMPO, 160}, {7, P_GHOST, 65}, {7, P_WARPS, 60}, {7, P_COLORS, 55},
+    {7, P_KEYP(6, 0), 75}, {7, P_KEYP(2, 0), 70},
+    /* 9 SWUNG: the funk kit's B with swing, the echo in eighths */
+    {8, P_KIT, 3}, {8, P_SECT, 1}, {8, P_TEMPO, 130}, {8, P_GHOST, 25}, {8, P_SWING, 25}, {8, P_WARPS, 25},
+    {8, P_KEYP(8, 0), 2},
+    /* 10 WIDE: DRAMA's B, wide and worn */
+    {9, P_KIT, 5}, {9, P_SECT, 1}, {9, P_TEMPO, 100}, {9, P_GHOST, 20}, {9, P_SWING, 15}, {9, P_AGE, 35},
+    {9, P_WIDTH, 70}, {9, P_COLORS, 20},
     /* 11 DUB: the amen in echoes */
     {10, P_TEMPO, 140}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
     {10, P_KEYP(8, 0), 3}, {10, P_KEYP(8, 1), 75}, {10, P_KEYP(8, 2), -30}, {10, P_KEYP(9, 0), 75},
-    /* 12 MASH: the ghost nearly all in */
-    {11, P_BREAK, 1}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70}, {11, P_WARPS, 50},
-    {11, P_COLORS, 40},
-    /* 13 TAPE: bends, brakes and scratches */
-    {12, P_BREAK, 2}, {12, P_TEMPO, 165}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20}, {12, P_WARPS, 90},
-    {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55},
-    /* 14 GLITCH: grains, crushed rolls */
-    {13, P_BREAK, 4}, {13, P_TEMPO, 160}, {13, P_GHOST, 90}, {13, P_CUTS, 70}, {13, P_ROLLS, 90}, {13, P_COLORS, 80},
+    /* 12 MASH: the punk kit's blast beat, the ghost nearly all in */
+    {11, P_KIT, 2}, {11, P_SECT, 3}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70},
+    {11, P_WARPS, 50}, {11, P_COLORS, 40},
+    /* 13 TAPE: the jungle kit's B, bends, brakes and scratches */
+    {12, P_KIT, 1}, {12, P_SECT, 1}, {12, P_TEMPO, 165}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20},
+    {12, P_WARPS, 90}, {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55},
+    /* 14 GLITCH: the Amen's C in grains, crushed rolls */
+    {13, P_SECT, 2}, {13, P_TEMPO, 160}, {13, P_GHOST, 90}, {13, P_CUTS, 70}, {13, P_ROLLS, 90}, {13, P_COLORS, 80},
     {13, P_KEYP(0, 0), 7}, {13, P_KEYP(0, 1), -20}, {13, P_KEYP(4, 1), 55}, {13, P_TIME, 1},
     /* 15 HALF: the amen at half speed, an octave down */
     {14, P_TEMPO, 84}, {14, P_GHOST, 30}, {14, P_DRIVE, 45}, {14, P_FILTER, -15}, {14, P_AGE, 30},
@@ -194,7 +198,7 @@ static void pk_val_text(pk_txt *o, int id, int v)
         break;
     }
     case PK_NAME:
-        pk_tn(o, pv_break(v)->name, 12);
+        pk_tn(o, pv_kit(v)->name, 12);
         break;
     case PK_NOTE:
         pk_ts(o, NOTE[(uint32_t)v % 12u]);
@@ -365,6 +369,13 @@ static void pk_say_val(int id)                       /* a setting's name and its
     app_say(pv_info(id)->name, t.t);
 }
 
+static void pk_val_text_add(pk_txt *o, int id)   /* the setting's value, added to what o holds */
+{
+    pk_txt v;
+    pk_val_text(&v, id, pv_val[id]);
+    pk_ts(o, v.t);
+}
+
 /* a screen reader that has just started listening (or asks) hears where things stand */
 static void pk_speak(uint32_t now)
 {
@@ -373,8 +384,10 @@ static void pk_speak(uint32_t now)
         pk_t0(&t);
         pk_ts(&t, APP_NAME ". SCENE ");
         pk_ti(&t, pk_s.cur + 1);
-        pk_ts(&t, ". BREAK ");
-        pk_tn(&t, pv_break(pv_val[P_BREAK])->name, 12);
+        pk_ts(&t, ". KIT ");
+        pk_tn(&t, pv_kit(pv_val[P_KIT])->name, 12);
+        pk_ts(&t, ". SECTION ");
+        pk_val_text_add(&t, P_SECT);
         pk_ts(&t, ". ");
         pk_ts(&t, pv_page_name[pk_ui.page]);
         pk_ts(&t, " PAGE. ");
@@ -440,6 +453,8 @@ static void pk_set(int id, int v)        /* a setting to v, within its range */
     pk_dirty = 1;
     if (id == P_TOUCH)
         pk_touch_apply();
+    if (id == P_KIT)                                 /* a kit with fewer grooves: its last, not one it does not have */
+        pv_val[P_SECT] = (int16_t)pv_clamp(P_SECT, pv_val[P_SECT]);
 }
 
 /* SELECT with a black key held: the key takes the next effect of the library, or the one before; past the last comes
@@ -594,14 +609,13 @@ static void pk_act(int a, int on, uint32_t now)
         pk_ui.page = PG_TAPE;
         app_say("TAPE", "PAGE");
         break;
-    case A_PITCH_DN:
-        pk_set(P_PITCH, (pk_ui.btn >> B_OCTUP & 1u) ? 0 : pv_val[P_PITCH] - 1);
-        pk_say_val(P_PITCH);
+    case A_SECT_DN:                                  /* round the kit's grooves; both buttons: A */
+    case A_SECT_UP: {
+        int n = pv_kit(pv_val[P_KIT])->nsec, other = a == A_SECT_DN ? B_OCTUP : B_OCTDN;
+        pk_set(P_SECT, (pk_ui.btn >> other & 1u) ? 0 : (pv_val[P_SECT] + (a == A_SECT_DN ? n - 1 : 1)) % n);
+        pk_say_val(P_SECT);
         break;
-    case A_PITCH_UP:
-        pk_set(P_PITCH, (pk_ui.btn >> B_OCTDN & 1u) ? 0 : pv_val[P_PITCH] + 1);
-        pk_say_val(P_PITCH);
-        break;
+    }
     default:
         break;
     }
@@ -809,7 +823,7 @@ static void pk_leds(uint32_t now)
 {
     uint32_t b = 0, kb = 0, km = 0, kd = 0, i, blink = (now >> 7) & 1u, all = (1u << NB) - 1u;
     uint32_t on = pv_ui.pads_on, la = (uint32_t)pv_val[P_LOCKS], gh = pv_ui.pads_ghost, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
-    int tape = pv_ui.tape, run = pv_ui.run, beat = run && pv_ui.beat, pitch = pv_val[P_PITCH];
+    int tape = pv_ui.tape, run = pv_ui.run, beat = run && pv_ui.beat, sect = pv_val[P_SECT];
     int start = clamp(pv_val[P_START], 1, 16) - 1, len = clamp(pv_val[P_LENGTH], 1, 16);
     int sl = pv_ui.slice, bs = pv_ui.base_slice;
     if (beat)
@@ -828,10 +842,10 @@ static void pk_leds(uint32_t now)
                 b |= 1u << PK_BTN[i].btn;
     if (pk_dirty)
         b |= 1u << B_SAVE;
-    if (pitch < 0)
-        b |= 1u << B_OCTDN;
-    if (pitch > 0)
+    if (sect & 1)                                    /* the groove: A neither, B OCT+, C OCT-, D both */
         b |= 1u << B_OCTUP;
+    if (sect & 2)
+        b |= 1u << B_OCTDN;
     for (i = 0; i < 16u; i++)
         if (((i + 16u - (uint32_t)start) & 15u) < (uint32_t)len)
             kd |= 1u << PK_WK[i];
@@ -944,7 +958,7 @@ static void pk_watch(uint32_t now)
  *   134 the pages, or the held key's effect and what it does
  *   150 the four knobs of the page, or of the held key: its effect's settings, and its lock
  *   182 the tape loop
- *   204 the break, the pitch, the scene
+ *   204 the kit, its grooves (the one that plays lit), the scene
  *   222 a hint, and the load */
 #define PK_PINK RGB(255, 96, 150)
 #define PK_PINK_DIM RGB(120, 44, 72)
@@ -1007,7 +1021,10 @@ static void pk_draw_wave(int all)
         pk_ui.h_cell[s] = h;
         cv_begin(15, 64, C_BLACK);
         for (x = 0; x < 15; x++) {
-            int c = (x0 + x) >> 1, hh = 1 + ((int)b->env[c < PV_ENV_N ? c : PV_ENV_N - 1] * 28 >> 8);
+            int c = (x0 + x) >> 1, hh;
+            if (b->beats == 4)                       /* one bar: it is there twice */
+                c = c * 2 % PV_ENV_N;
+            hh = 1 + ((int)b->env[c < PV_ENV_N ? c : PV_ENV_N - 1] * 28 >> 8);
             cv_rect(x, 32 - hh, 1, 2 * hh, col);
         }
         cv_rect(0, 0, 1, 4, C_DIM);                  /* the slice's edge */
@@ -1188,34 +1205,34 @@ static void pk_draw_tape(int all)
     cv_blit(0, 182);
 }
 
-/* the two lines at the foot: the break, the pitch and the scene; then a hint for what is on, and the load */
+/* the two lines at the foot: the kit, its grooves (the one that plays lit; FILL while a fill does) and the scene; then
+ * a hint for what is on, and the load */
 static void pk_draw_status(uint32_t now, int all)
 {
     uint32_t h, cpu = plat_cpu_pct(), over = pk_over_n, key10, gap10;
-    int brk = pv_val[P_BREAK], pitch = pv_val[P_PITCH], key;
+    int kit = pv_val[P_KIT], sect = pv_val[P_SECT], nsec = pv_kit(kit)->nsec, fill = pv_ui.fill, key, i;
     const char *hint;
-    pk_txt a, b, c;
+    pk_txt a, c;
     pk_t0(&a);
-    pk_ti(&a, brk + 1);
+    pk_ti(&a, kit + 1);
     pk_ts(&a, " ");
-    pk_tn(&a, pv_break(brk)->name, 12);
-    pk_t0(&b);
-    if (pitch) {
-        pk_ts(&b, "PITCH ");
-        pk_tsigned(&b, pitch);
-    }
+    pk_tn(&a, pv_kit(kit)->name, 12);
     pk_t0(&c);
     pk_ts(&c, "SCENE ");
     pk_ti(&c, pk_s.cur + 1);
     if (pk_dirty)
         pk_ts(&c, "*");
-    h = pk_hs(pk_hs(pk_hs(PK_H0, a.t), b.t), c.t);
+    h = pk_h(pk_hs(pk_hs(PK_H0, a.t), c.t), (uint32_t)(sect | nsec << 2 | fill << 5));
     if (all || h != pk_ui.h_sta) {
+        static const char *const L[PV_KIT_NSEC] = {"A", "B", "C", "D"};
         pk_ui.h_sta = h;
         cv_begin(240, 18, C_BLACK);
         cv_rect(0, 0, 240, 1, C_LINE);
         cv_text(6, 4, &FONT_XS, a.t, C_HI);
-        cv_text(104, 4, &FONT_XS, b.t, C_AMB);
+        for (i = 0; i < nsec && i < PV_KIT_NSEC; i++)
+            cv_text(96 + 13 * i, 4, &FONT_XS, L[i], i == sect && !fill ? C_WHITE : C_DIM);
+        if (fill)
+            cv_text(96 + 13 * i + 2, 4, &FONT_XS, "FILL", PK_PINK);
         cv_text(234 - text_w(&FONT_XS, c.t), 4, &FONT_XS, c.t, pk_dirty ? C_WHITE : C_GRAY);
         cv_blit(0, 204);
     }
@@ -1223,7 +1240,7 @@ static void pk_draw_status(uint32_t now, int all)
     key = pk_k.pad;
     hint = key >= 0 ? ((pv_val[P_LOCKS] >> key & 1) ? "K4 LEFT FREES IT" : "K4 LOCKS IT. SELECT: ANOTHER")
          : pv_ui.fill ? "FILL" : pv_ui.keep ? "KEEP: SEQ FREES IT"
-         : pv_val[P_LOCKS] ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE BREAK"
+         : pv_val[P_LOCKS] ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE KIT"
          : pk_dirty ? "HOLD SAVE: SAVE IT" : "HOLD HOME: RESET";
     if (!all && hint == pk_ui.hint_was && now - pk_ui.sta_t < 200u)
         return;
@@ -1368,6 +1385,10 @@ int app_expect(const char *what, int *got)
         *got = pk_dirty;
     else if (!strcmp(what, "brk"))
         *got = pv_ui.brk;
+    else if (!strcmp(what, "kit"))
+        *got = pv_ui.kit;
+    else if (!strcmp(what, "sect"))
+        *got = pv_ui.sect;
     else if (!strcmp(what, "step"))
         *got = pv_ui.step;
     else if (!strcmp(what, "steps"))

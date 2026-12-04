@@ -36,7 +36,7 @@ class Break:
         self._pcm = None
 
     def pcm(self):
-        """The whole break, decoded from the bank's start with no help from the marks (a check on them too)."""
+        """The whole section, decoded from its start with no help from the marks (a check on them too)."""
         if self._pcm is None:
             d = self._blob[self.adpcm_off:self.adpcm_off + (self.len + 1) // 2]
             pred, idx = struct.unpack_from("<hB", self._blob, self.ck_off)
@@ -59,11 +59,30 @@ class Break:
         return self._pcm
 
 
+class Kit:
+    def __init__(self, blob, off, index):
+        name, self.nsec, self.nfill = struct.unpack_from("<12sBB", blob, off)
+        self.name = name.split(b"\0")[0].decode()
+        self.index = index
+        self.sec = list(blob[off + 14:off + 14 + self.nsec])
+        self.fill = list(blob[off + 18:off + 18 + self.nfill])
+        self.bpm10 = struct.unpack_from("<H", blob, off + 20)[0]
+
+
 def load_bank(path=BANK):
+    """-> (the sections, the kits). A section knows its kit (.kit) and which of the kit's grooves it is (.sect), or
+    which of its fills (.fill); the other of the two is -1."""
     blob = open(path, "rb").read()
-    magic, nb, ck, size, _ = struct.unpack_from("<4sHHII", blob, 0)
-    assert magic == b"PVB1" and ck == 10 and size == len(blob), "not a PIKOVIBE bank"
-    return [Break(blob, 16 + 256 * i) for i in range(nb)]
+    magic, nb, ck, size, nk, _ = struct.unpack_from("<4sHHIHH", blob, 0)
+    assert magic == b"PVB2" and ck == 10 and size == len(blob), "not a PIKOVIBE bank"
+    brs = [Break(blob, 16 + 256 * i) for i in range(nb)]
+    kits = [Kit(blob, 16 + 256 * nb + 24 * i, i) for i in range(nk)]
+    for k in kits:
+        for j, bi in enumerate(k.sec):
+            brs[bi].kit, brs[bi].sect, brs[bi].fill = k.index, j, -1
+        for j, bi in enumerate(k.fill):
+            brs[bi].kit, brs[bi].sect, brs[bi].fill = k.index, -1, j
+    return brs, kits
 
 
 def build():
@@ -80,12 +99,15 @@ def build():
 class Run:
     """One script played: .x the sound (frames x 2), .t the trace's columns, .marks {text: frame}."""
 
-    def __init__(self, script, block=256, keep=None):
+    def __init__(self, script, block=256, keep=None, bank=None):
         build()
         with tempfile.TemporaryDirectory() as d:
             wavp, trp = os.path.join(d, "o.wav"), os.path.join(d, "t.csv")
-            p = subprocess.run([HOST, BANK, "-", "-o", wavp, "-t", trp, "-b", str(block), "-q"], input=script.encode(),
-                               capture_output=True)
+            if bank is not None:                             # a bank of the test's own making (bytes)
+                with open(os.path.join(d, "bank.bin"), "wb") as f:
+                    f.write(bank)
+            p = subprocess.run([HOST, BANK if bank is None else os.path.join(d, "bank.bin"), "-", "-o", wavp, "-t", trp,
+                                "-b", str(block), "-q"], input=script.encode(), capture_output=True)
             if p.returncode:
                 raise RuntimeError(p.stderr.decode())
             w = wave.open(wavp)

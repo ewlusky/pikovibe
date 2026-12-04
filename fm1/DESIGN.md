@@ -22,6 +22,32 @@ One effect can sit on several keys with different settings ("repeat 8" beside "r
 latch, and the two-bar pattern loop on SEQ, which 2.0 called LOCK, is now KEEP, so that "lock" means one thing.
 Two 2.0 settings went with the fourth knob: ROLL's SWEEP and ECHO's WOBBLE.
 
+## What 3.1 changed, and why
+
+Evan's brief again: "it'd be really fun if you could quickly switch between a main beat and a fill or version B or C
+of that beat. Same kit just like, chorus verse bridge kind of stuff." The ten breaks of 3.0 were ten drummers in ten
+rooms, so a change of break was a change of band. 3.1 carries six **kits** instead. A kit is one set of drums at one
+tempo: two to four grooves, A to D, and for most a recorded fill.
+
+- **OCT- and OCT+ are the SECTION**, round the kit's grooves, both together for A. They were the pitch; a BEND key
+  with GLIDE at 0 and its lock on is a transpose, so the pitch needed no control of its own, and no setting is on two
+  controls.
+- **ARP is FILL.** In 3.0 it sent the ghost all in. Now it plays the kit's own fill: tapped, from the next eighth
+  note to the bar line; held, bar after bar. A kit with no fill keeps 3.0's way.
+- **Everything lands on the next eighth note, in place.** The step clock already decided at every eighth note what
+  sounds; a new section is one more thing it reads there, and the new section starts at the bar's own step, not at
+  its first. A section asked for during a fill comes in at the bar line the fill ends on, so ARP and then OCT+ is a
+  fill into the chorus.
+- **A groove of one bar** is kept once and played twice in the two bars; a fill is one bar. That is half the flash
+  for those.
+- **The ghost stays in the kit.** Its jump into another sample (the Pikocore's tunnel) picks another of the kit's
+  sections now, so it never brings in another drummer.
+- **The flash.** Six kits are 729 KB, which is why the app area is the largest fm1-base gives (`app_end = 0xDC000`).
+  An install therefore writes over whatever another firmware kept between 0x97000 and 0xDC000 on that FM-1.
+
+The Drum Pad Machine, which Evan pointed at, works the same way round: a pack is one kit in one key and tempo, and its
+pads are that kit's parts. Its record, loop and layer side is the next step (3.2).
+
 ## What the sources showed
 
 | Read | What it does well | What PIKOVIBE takes |
@@ -131,20 +157,24 @@ JieLi AC791N: two pi32v2 cores at 360 MHz, a single-precision float unit, 1 MiB 
 | Timer | the 1 kHz tick reads the keys and sends them to the engine: at most 1 ms from the scan to the queue, and nothing in the main loop can add to it |
 | Second core | the reverb, when the room is not empty; a unit whose second core fails plays on with one |
 | Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed, the eight leftmost black keys among them; the three black keys on the top row are switches, so the factory scenes put ECHO, VERB and REVERSE or KILL there |
-| Flash | the bank is 386 KB and stays in the flash; the whole image is 507 KB of the default area's 581 |
+| Flash | the bank is 729 KB and stays in the flash; with it the image needs the largest app area fm1-base gives, up to the panel calibration's place (`app_end = 0xDC000`: 880 KB) |
 | Memory | 388 KB of the 475 KB are in use and 87 KB free; the engine keeps about 325 KB of it: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
 | Load | on a desk computer the engine takes about 680 instructions a sample playing plainly; an effect adds from nothing (the repeaters) to about 210 (STRETCH), most of them 30 to 130; the eleven dearest locked at once with the ghost all in and the tape running come to about 1,900. One core of the FM-1 has about 8,160 cycles a sample. The FM-1's own figure is the CPU number on its screen |
 
-Held back for later: a larger app area for more breaks (`app_end`, up to about 820 KB), the 396 MHz clock, and sound
-coming in over USB as something for the effect keys and the tape to work on.
+Held back for later: the 396 MHz clock, and sound coming in over USB as something for the effect keys and the tape to
+work on.
 
 ## What is proven, and how
 
 | Claim | Proof |
 |---|---|
 | One job a control, nothing idle | `tools/check_map.py`, at every build, with its own self-test |
-| The playhead is where the sound is | `test/test_engine.py`: the output is compared with the break read at the reported position, in 3 ms windows: plain, played by hand, and with the ghost all in |
-| The break never loses its place | the same tests: after slices, effects and the ghost, the break is where a plain run is |
+| The playhead is where the sound is | `test/test_engine.py`: the output is compared with the section read at the reported position, in 3 ms windows: every groove of every kit plain, then played by hand, and with the ghost all in. (Where the limiter flattens a loud kick's crest the comparison is with the flattened crest.) |
+| The groove never loses its place | the same tests: after slices, effects and the ghost, the groove is where a plain run is |
+| A section, a kit and the fill land on the next eighth note, in place | asked for in the middle of a step, each is there at the next one with no step lost and the bar's own step playing; a kit with fewer grooves takes its last; a tapped fill ends on the bar line, a held one on the bar line after the hand lets go, two fills take turns, and a section asked for meanwhile comes in at that bar line |
+| A one-bar groove fills two bars | its second bar is its first again, and the playhead crosses the screen once in the two |
+| The ghost stays in the kit | all in for 128 beats, every section it reads is one of the kit's own |
+| No kit is louder than another | every groove through the engine: its loud parts lie within 2.4 dB of each other |
 | RESET is complete | after anything, the next bars are the same samples as a fresh start |
 | Every setting does something, and no two the same thing | each setting is moved by itself and the change in the sound measured; no two changes are alike |
 | Every effect of the library works, at a level that fits the others | each of the thirty-two is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the eighty-three settings changes its effect's sound and no two of an effect's in the same way |
@@ -155,11 +185,13 @@ coming in over USB as something for the effect keys and the tape to work on.
 | The keys' own queue does what the main loop's does | the same playing sent both ways gives the same samples; a burst from both in one block loses nothing |
 | The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, K4's lock, SELECT's swap, FX, scenes with their keys and locks, a restart |
 
-In the FM-1 emulator (fm1-emu 0.5.1, the 3.0 package as built, an emulated 240 MHz): it starts and plays; scene 1
-with the ghost at 25 shows 11 % load and measures -15.2 dBFS with peaks at -3.6 and no gaps; a held key shows its
-page, KNOB 4 locks it, SELECT gives it the next effect and FX frees every lock; with STRETCH, OCTAVE, COMB, NOISE and
-VOWEL all locked the load is 25 % and nothing clips. The table below was measured on 2.0; 3.0's plain break and
-ghost are the same code.
+In the FM-1 emulator (fm1-emu 0.5.1, the 3.1 package as built, an emulated 240 MHz): it starts from the larger app
+area and plays; scene 1 with the ghost at 25 shows 11 % load and measures -15.6 dBFS with peaks at -4.7 and no gaps;
+OCT+ goes round the Amen's A, B and C, and both buttons together give A; ARP tapped plays the fill to the bar line
+and the groove is back, held it plays on; with ALGORITHM at NEON, the kit with no fill, ARP held is the ghost all in
+(15 % load); scene 12, PUNK's one-bar D at 180 with the ghost at 85, shows 14 %. The effects are 3.0's code: there,
+with STRETCH, OCTAVE, COMB, NOISE and VOWEL all locked, the load was 25 % and nothing clipped. The table below was
+measured on 2.0; the plain groove and the ghost are the same code.
 
 ### Beside CHOPPAH
 
@@ -212,7 +244,7 @@ The engine goes over whole. What differs:
 
 | Part | Here | On the VIBE |
 |---|---|---|
-| Breaks | carried in the flash, prepared on a computer (`tools/prep_bank.py`: two bars, loudness, hits, kick / snare / hat) | loaded from the host as WAV (the challenge allows no samples in a firmware), so that preparation has to run inside the firmware when a file arrives; the heads then read PCM and need no cache |
+| Kits | carried in the flash, prepared on a computer (`tools/prep_bank.py`: a kit's grooves and fill, loudness, hits, kick / snare / hat) | loaded from the host as WAV (the challenge allows no samples in a firmware), so that preparation has to run inside the firmware when a file arrives, and a kit is the files that arrive together (A, B, C, D, FILL); the heads then read PCM and need no cache |
 | Keys | sixteen white, eleven black, pressure on eight | the same notes this edition takes over MIDI (36 to 51 the slices, 60 to 70 the effect keys), which is how an FM-1 under VIBE FM Link plays it; pressure from aftertouch where it is sent, the effect's usual depth where it is not |
 | The library | `PV_FX` and `PV_FXP` in `pv_map.h`, the engine's `fx_on`, `fx_x` and `fx_p` | the same tables and the same engine; hold a key, three knobs, a lock and a picker go to whatever the VIBE has four knobs and an encoder for. The same slot idea (an effect, three settings, a lock, SELECT to swap) fits FMLOOP's and FINGERPAINT's punch-in keys: the table and `colours()` have nothing of the break in them |
 | Pages and knobs | five buttons, K1 to K4 | the VIBE's page control with the same table of settings |

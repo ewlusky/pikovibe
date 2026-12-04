@@ -30,7 +30,7 @@
 #define PK_LIST 3   /* one of the names */
 #define PK_BPM  4
 #define PK_ST   5   /* semitones, signed */
-#define PK_NAME 6   /* a break's name, from the bank */
+#define PK_NAME 6   /* a kit's name, from the bank */
 #define PK_NOTE 7   /* a note, as a MIDI number */
 #define PK_FX   8   /* an effect of the library, by its name */
 
@@ -43,11 +43,11 @@
     X(PG_TAPE,    "TAPE",    "GLO") \
     X(PG_KEY,     "KEY",     "a black key held")
 
-/* PG_TOP's slots are the three named knobs and the octave buttons: 0 SELECT, 1 ALGORITHM, 2 OCT- / OCT+ */
+/* PG_TOP's slots are the two named knobs and the octave buttons: 0 SELECT, 1 ALGORITHM, 2 OCT- / OCT+ */
 #define PV_PARAMS(X) \
     X(P_TEMPO,      PG_TOP,     0, "TEMPO",   PK_BPM,   60, 300, 165, "", "beats a minute") \
-    X(P_BREAK,      PG_TOP,     1, "BREAK",   PK_NAME,   0,  31,   0, "", "which break plays; a change lands on the next eighth note, with no gap") \
-    X(P_PITCH,      PG_TOP,     2, "PITCH",   PK_ST,   -12,  12,   0, "", "the break's pitch in semitones") \
+    X(P_KIT,        PG_TOP,     1, "KIT",     PK_NAME,   0,  31,   0, "", "which kit plays: one set of drums, its grooves and its fill; a change lands on the next eighth note, with no gap") \
+    X(P_SECT,       PG_TOP,     2, "SECTION", PK_LIST,   0,   3,   0, "A|B|C|D", "which of the kit's grooves plays (a kit has two to four); a change lands on the next eighth note, in place") \
     \
     X(P_GHOST,      PG_PLAY,    0, "GHOST",   PK_PCT,    0, 100,  25, "", "how much the ghost plays the slices and the black keys for you") \
     X(P_FILTER,     PG_PLAY,    1, "DJ FILTER", PK_BI, -50,  50,   0, "", "left: low-pass, middle: off, right: high-pass") \
@@ -65,7 +65,7 @@
     X(P_TOUCH,      PG_FEEL,    3, "TOUCH",   PK_LIST,   0,   3,   2, "OFF|LIGHT|NORMAL|FIRM", "how the keys answer velocity and pressure") \
     \
     X(P_START,      PG_SLICE,   0, "START",   PK_NUM,    1,  16,   1, "", "which slice is step 1") \
-    X(P_LENGTH,     PG_SLICE,   1, "LENGTH",  PK_NUM,    1,  16,  16, "", "how many steps the break loops over") \
+    X(P_LENGTH,     PG_SLICE,   1, "LENGTH",  PK_NUM,    1,  16,  16, "", "how many steps the groove loops over") \
     X(P_SNAP,       PG_SLICE,   2, "SNAP",    PK_PCT,    0, 100, 100, "", "slices start on the even grid (0) or on the drum hits (100)") \
     X(P_TIME,       PG_SLICE,   3, "TIME",    PK_LIST,   0,   1,   0, "TAPE|GRAIN", "TAPE: pitch follows tempo. GRAIN: pitch stays") \
     \
@@ -77,7 +77,7 @@
 /* What a button can do. A button is in PV_BUTTONS once; an action is on one button only. */
 #define PV_ACTIONS(X) \
     X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_KEEP) X(A_FILL) X(A_UNLOCK) X(A_RESET) X(A_SAVE) \
-    X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_PITCH_DN) X(A_PITCH_UP)
+    X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_SECT_DN) X(A_SECT_UP)
 
 /* The fourteen buttons (plat.h's B_*): what a press does, what holds for as long as the button is down, what a long
  * hold does (PV_HOLD_MS). A button with a "while held" job does its press job on release, and only when nothing was
@@ -88,7 +88,7 @@
     X(B_REC,   "REC",   A_TAPE,     A_NONE,  A_WIPE,  "Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop") \
     X(B_SEL,   "SEL",   A_TAP,      A_NONE,  A_NONE,  "Tap tempo") \
     X(B_SEQ,   "SEQ",   A_KEEP,     A_NONE,  A_NONE,  "KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free") \
-    X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the ghost goes all in for as long as it is held") \
+    X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead") \
     X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_NONE,  "Every locked effect lets go") \
     X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again") \
     X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page") \
@@ -96,8 +96,8 @@
     X(B_EDIT,  "EDIT",  A_PG_SLICE, A_NONE,  A_NONE,  "SLICE page") \
     X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_NONE,  "TAPE page") \
     X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written)") \
-    X(B_OCTDN, "OCT-",  A_PITCH_DN, A_NONE,  A_NONE,  "PITCH down a semitone. With OCT+: back to 0") \
-    X(B_OCTUP, "OCT+",  A_PITCH_UP, A_NONE,  A_NONE,  "PITCH up a semitone. With OCT-: back to 0")
+    X(B_OCTDN, "OCT-",  A_SECT_DN,  A_NONE,  A_NONE,  "SECTION: the kit's groove before this one, round to the last. With OCT+: back to A") \
+    X(B_OCTUP, "OCT+",  A_SECT_UP,  A_NONE,  A_NONE,  "SECTION: the kit's next groove, round to A. With OCT-: back to A")
 
 /* The seven knobs (plat.h's EN_*). While a black key is held the panel is that key's: K1 to K3 are its effect's
  * settings, K4 is its lock and SELECT is which effect it holds. Otherwise a knob is a PG_TOP setting, the scene, or
@@ -108,7 +108,7 @@
 #define KJ_PICK  3     /* the setting named; with a key held: that key's effect, from the library */
 #define PV_KNOBS(X) \
     X(EN_SELECT, "SELECT",    KJ_PICK,  P_TEMPO, "TEMPO. With a black key held: the effect on that key, through the whole library") \
-    X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_BREAK, "BREAK: a change lands on the next eighth note") \
+    X(EN_ALGO,   "ALGORITHM", KJ_PARAM, P_KIT,   "KIT: a change lands on the next eighth note") \
     X(EN_PRESET, "PRESETS",   KJ_SCENE, 0,       "SCENE 1 to 16: loads on the next bar, at once when stopped") \
     X(EN_K1,     "K1",        KJ_SLOT,  0,       "the first setting of the page shown, or of the key held") \
     X(EN_K2,     "K2",        KJ_SLOT,  1,       "the second") \
@@ -117,7 +117,7 @@
 
 /* the rest of the panel, for the manual */
 #define PV_PANEL(X) \
-    X("White keys (16)",  "Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the break carries on where it would have been") \
+    X("White keys (16)",  "Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the groove carries on where it would have been") \
     X("Black keys (11)",  "The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it, SELECT gives the key another effect") \
     X("MASTER",           "Volume")
 
@@ -148,8 +148,8 @@
     X(FX_BUILD,   "BUILD",   "BLD", "CUT",    FAM_NONE,  0, 0, 0, GH_FULL, 100, 0, "a riser: repeats double, the lows drain", "", "Quarters, eighths, sixteenths, thirty-seconds over OVER while a high-pass climbs. Let go on the one. The ghost leaves this one to you.") \
     X(FX_TRIPLET, "TRIPLET", "TRP", "CUT",    FAM_ROLL,  1, 2, 4, GH_FULL, 100, 0, "the beat in triplets", "", "Three of every four sixteenths, evenly spaced across the beat (the Pocket Operator's 6/8).") \
     X(FX_SHUFFLE, "SHUFFLE", "SHF", "CUT",    FAM_ROLL,  2, 2, 6, GH_FLAT, 100, 1, "the steps trade places", "more of them", "A pattern, not noise: DICE and the step decide, so the same number is always the same shuffle.") \
-    X(FX_HALF,    "HALF",    "HLF", "CUT",    FAM_ROLL,  1, 4, 8, GH_FULL, 100, 0, "half time, an octave down", "", "The break at half speed; at the start of every window it catches up with the bar.") \
-    X(FX_BEND,    "BEND",    "BND", "TAPE",   FAM_WARP,  3, 2, 4, GH_FLAT, 100, 1, "the pitch falls or climbs, in time", "further", "The tape's speed, so the break still lands on the beat. At GLIDE 0 with its lock on it is a transpose.") \
+    X(FX_HALF,    "HALF",    "HLF", "CUT",    FAM_ROLL,  1, 4, 8, GH_FULL, 100, 0, "half time, an octave down", "", "The groove at half speed; at the start of every window it catches up with the bar.") \
+    X(FX_BEND,    "BEND",    "BND", "TAPE",   FAM_WARP,  3, 2, 4, GH_FLAT, 100, 1, "the pitch falls or climbs, in time", "further", "The tape's speed, so the groove still lands on the beat. At GLIDE 0 with its lock on it is a transpose.") \
     X(FX_STOP,    "STOP",    "STP", "TAPE",   FAM_WARP,  2, 2, 4, GH_END,    0, 0, "tape brake; lets go with a spin-up", "a harder brake", "") \
     X(FX_SCRATCH, "SCRATCH", "SCR", "TAPE",   FAM_WARP,  2, 1, 2, GH_FLAT,   0, 0, "the record is pushed and pulled", "faster", "") \
     X(FX_STRETCH, "STRETCH", "STR", "TAPE",   FAM_WARP,  2, 2, 4, GH_FLAT,  50, 0, "grainy slow motion, down to a freeze", "slower", "") \

@@ -5,7 +5,7 @@
  *
  * A script is one command a line ('#' starts a comment):
  *   seed N                  the ghost's dice
- *   set NAME VALUE          a panel setting by its name in pv_map.h without the P_ (GHOST, TLEVEL ...), in display units
+ *   set NAME VALUE          a panel setting by its name in pv_map.h without the P_ (GHOST, KIT, SECT ...), in display units
  *   fx KEY EFFECT           black key KEY takes the effect (ROLL, WAH ...), with the effect's own defaults
  *   kset KEY NAME VALUE     a setting of the effect on the key, by its name on the screen (RATE, DEPTH ...)
  *   lock KEY | unlock KEY | unlock      the key's lock on, off; every lock off
@@ -103,9 +103,10 @@ static void run_blocks(long nb)
         frames += (uint32_t)block;
         if (trace) {
             pv_ui_t u = pv_ui;
-            fprintf(trace, "%u,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", frames, u.run, u.step, u.steps, u.brk,
+            fprintf(trace, "%u,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", frames, u.run, u.step, u.steps, u.brk,
                     u.slice, u.base_slice, u.ghost_slice, u.key_slice, u.head, u.base, u.pads_on, u.pads_ghost,
-                    (unsigned)pv_val[P_LOCKS], u.keep, u.fill, u.tape, u.tape_pos, u.peak, u.decodes, u.scene_gen, u.head_fine);
+                    (unsigned)pv_val[P_LOCKS], u.keep, u.fill, u.tape, u.tape_pos, u.peak, u.decodes, u.scene_gen, u.head_fine,
+                    u.kit, u.sect);
         }
     }
 }
@@ -150,7 +151,6 @@ int main(int argc, char **argv)
     fclose(f);
     pv_init(bank, rate);
     pv_defaults(scene);
-    scene[P_BREAK] = 0;
     if (out) {
         wav = fopen(out, "wb");
         wav_head(wav, 0);
@@ -158,7 +158,7 @@ int main(int argc, char **argv)
     if (tr) {
         trace = fopen(tr, "w");
         fprintf(trace, "frame,run,step,steps,brk,slice,base_slice,ghost_slice,key_slice,head,base,pads_on,pads_ghost,"
-                       "locks,keep,fill,tape,tape_pos,peak,decodes,scene_gen,head_fine\n");
+                       "locks,keep,fill,tape,tape_pos,peak,decodes,scene_gen,head_fine,kit,sect\n");
     }
     f = strcmp(argv[2], "-") ? fopen(argv[2], "r") : stdin;
     if (!f) {

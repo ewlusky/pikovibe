@@ -3,9 +3,10 @@
 """PIKOVIBE for the FM-1: recordings of the engine by itself, for listening before anything is installed.
 
 It reads the factory scenes from app/app.c (each scene's settings and the effects on its eleven keys), plays each
-through the real engine on the bench (test/pvhost.c, as the tests do) and writes a WAV a scene, a tour of every effect
-of the library over the plain break (with a list of what is heard when), the ghost from nothing to all in, and one
-file with all the scenes.
+through the real engine on the bench (test/pvhost.c, as the tests do) and writes a WAV a scene, a tour of the kits
+(each kit's grooves in turn, its fill leading from one to the next), a tour of every effect of the library over the
+plain groove (each with a list of what is heard when), the ghost from nothing to all in, and one file with all the
+scenes.
 
     demos.py OUTDIR [BARS]      BARS of each scene (default 8)"""
 import os
@@ -18,7 +19,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 FM1 = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(FM1, "test"))
-from bench import RATE, Run  # noqa: E402
+from bench import RATE, Run, load_bank  # noqa: E402
 
 
 def library():
@@ -80,8 +81,33 @@ def main():
         save(os.path.join(out, "scene-%02d-%s.wav" % (i + 1, name.lower())), x)
         print("scene %2d %-9s %5.1f s, %s" % (i + 1, name, len(x) / RATE, level(x)))
         tour += [x[:int(len(x) - RATE * 1.5)], gap]
+    # the kits, no ghost: each groove for three bars, the fill in the fourth leading into the next groove (ARP tapped
+    # in the third bar's last eighth note, then OCT+), and A again at the end. A kit with no fill changes on the bar
+    _, kits = load_bank()
+    parts, cues, t = [], [], 0.0
+    for k in kits:
+        bpm = round(k.bpm10 / 10)
+        script = "set GHOST 0\nset KIT %d\nset SECT 0\nset TEMPO %d\nstore\nreset\nplay\n" % (k.index, bpm)
+        for j in range(k.nsec):
+            cues.append("%6.1f s  %-7s %s%s" % (t + j * 16 * 60.0 / bpm, k.name, "ABCD"[j],
+                                              ", then its fill" if k.nfill else ""))
+            if k.nfill:
+                script += "wait 11.6b\nfill on\nwait 0.2b\nfill off\nset SECT %d\nwait 4.2b\n" % ((j + 1) % k.nsec)
+            else:
+                script += "wait 15.8b\nset SECT %d\nwait 0.2b\n" % ((j + 1) % k.nsec)
+        cues.append("%6.1f s  %-7s A again" % (t + k.nsec * 16 * 60.0 / bpm, k.name))
+        script += "wait 8b\nstop\nwait 1s\n"
+        x = Run(script, block=128).x
+        parts += [x, gap]
+        t += (len(x) + len(gap)) / RATE
+    x = np.concatenate(parts)
+    save(os.path.join(out, "kits-tour.wav"), x)
+    with open(os.path.join(out, "kits-tour.txt"), "w") as f:
+        f.write("kits-tour.wav: each kit's grooves for three bars each, the kit's fill in the fourth bar leading into "
+                "the next\n\n" + "\n".join(cues) + "\n")
+    print("kits tour       %5.1f s, %s" % (len(x) / RATE, level(x)))
     # every effect of the library on the first key over the plain Amen: held lightly for a bar, leant on for a bar,
-    # a bar of the break between (ECHO, VERB and COMB ring into it)
+    # a bar of the groove between (ECHO, VERB and COMB ring into it)
     script = "set GHOST 0\nstore\nreset\nplay\nwait 4b\n"
     cues, t, beat = [], 4, 60.0 / 165.0
     for name, kind, _ in library().values():
@@ -92,7 +118,7 @@ def main():
     x = Run(script, block=128).x
     save(os.path.join(out, "effects-tour.wav"), x)
     with open(os.path.join(out, "effects-tour.txt"), "w") as f:
-        f.write("effects-tour.wav: each effect a bar held lightly, a bar leant on, a bar of the plain break\n\n")
+        f.write("effects-tour.wav: each effect a bar held lightly, a bar leant on, a bar of the plain groove\n\n")
         f.write("\n".join(cues) + "\n")
     print("effects tour    %5.1f s, %s" % (len(x) / RATE, level(x)))
     # the ghost from nothing to all in over sixteen bars, then KEEP for four and RESET

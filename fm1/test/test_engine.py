@@ -7,9 +7,10 @@ import sys
 
 import numpy as np
 
-from bench import FM1, RATE, Run, corr, load_bank, resample
+from bench import BANK as BANKFILE, FM1, RATE, Run, corr, load_bank, resample
 
-BANK = load_bank()
+BANK, KITS = load_bank()
+GROOVES = [i for i, b in enumerate(BANK) if b.sect >= 0]
 DRY = "set GHOST 0\nset DRIVE 0\nset AGE 0\nset WIDTH 0\n"
 # what the eleven black keys hold in a fresh scene (pv_map.h PV_KEYS); a script names a key by its number or its effect
 PADS = ["ROLL", "BEND", "STOP", "SCRATCH", "STRETCH", "SWEEP", "CRUSH", "COMB", "ECHO", "VERB", "REVERSE"]
@@ -21,24 +22,47 @@ def say(name, ok, detail):
     print(("PASS  " if ok else "FAIL  ") + name + ": " + detail, flush=True)
 
 
-def start(brk=0, extra=""):
+def sel(brk):
+    """the settings that make section brk of the bank (a groove) the one that plays"""
     b = BANK[brk]
-    return DRY + f"set BREAK {brk}\nset TEMPO {round(b.bpm10 / 10)}\n" + extra + "store\nreset\nplay\n"
+    return f"set KIT {b.kit}\nset SECT {b.sect}\nset TEMPO {round(b.bpm10 / 10)}\n"
+
+
+def start(brk=0, extra=""):
+    return DRY + sel(brk) + extra + "store\nreset\nplay\n"
 
 
 # ---------------------------------------------------------------- the playhead
+def ceiling(x):
+    """The engine's last stage, for a stretch of the bank's own sound: the limiter (0.7, fast down, 90 ms back) and its
+    soft ceiling. A loud kick's crest comes out flattened, and a 3 ms window that sits on the crest has to be compared
+    with the flattened one."""
+    rel = 1.0 - 2.0 ** (-1.442695 / (0.09 * RATE))
+    env = 0.0
+    y = np.empty(len(x))
+    for i, v in enumerate(x):
+        e = abs(float(v))
+        env += (e - env) * (0.25 if e > env else rel)
+        y[i] = np.tanh(v * (0.7 / env if env > 0.7 else 1.0) * 1.25) * 0.97
+    return y
+
+
 def follow(r, skip_pads=0, nb=4):
-    """How many 3 ms windows of the sound are the break at the place the playhead said. Windows in which the head
-    jumped are counted apart: there two readers cross over for 2 ms."""
+    """How many 3 ms windows of the sound are the section at the place the playhead said. Windows in which the head
+    jumped, or just after it went to another section, are counted apart: there two readers cross over for 2 ms."""
     n = r.block
     t = r.t
     ok = bad = jump = quiet = 0
     worst = 1.0
     head = t["head_fine"] / 256.0
     pcm, blen = {}, {}
+    xf = -(-96 // n) + 1                                     # the crossfade (96 samples), in blocks, and one for its tail
     for k in range(nb, len(head)):
         bi = int(t["brk"][k])
         if t["slice"][k] < 0 or (t["brk"][k - nb:k + 1] != bi).any() or (t["pads_on"][k - nb:k + 1] & skip_pads).any():
+            continue
+        if (t["brk"][max(0, k - nb - xf):k] != bi).any():
+            jump += 1
             continue
         if bi not in pcm:
             pcm[bi], blen[bi] = BANK[bi].pcm(), BANK[bi].len
@@ -55,6 +79,9 @@ def follow(r, skip_pads=0, nb=4):
             continue
         pos = np.concatenate([head[k - nb + j] + sp[j] * np.arange(n) for j in range(nb)])
         c = max(corr(out, resample(pcm[bi], pos + off)) for off in np.arange(-2.0, 2.01, 0.25))
+        if c <= 0.85 and np.abs(resample(pcm[bi], pos)).max() > 0.6:          # the limiter is at work here
+            pre = np.concatenate([pos[0] + sp[0] * np.arange(-3 * nb * n, 0), pos])
+            c = max(c, max(corr(out, ceiling(resample(pcm[bi], pre + off))[-nb * n:]) for off in np.arange(-2.0, 2.01, 0.25)))
         if c > 0.85:
             ok += 1
         else:
@@ -64,14 +91,15 @@ def follow(r, skip_pads=0, nb=4):
 
 
 def test_playhead_plain():
-    """Every break, just playing: the sound is the break at the playhead, in every window."""
+    """Every groove of every kit, just playing: the sound is the groove at the playhead, in every window."""
     tot = 0
-    for i, b in enumerate(BANK):
+    for i in GROOVES:
+        b = BANK[i]
         ok, bad, jump, _, worst = follow(Run(start(i) + "wait 16b\n", block=32))
         tot += ok
-        if bad or jump or ok < 1000:
+        if bad or jump > (4 if b.beats == 4 else 0) or ok < 1000:
             return say("playhead, plain", False, f"{b.name}: {bad} windows off, {jump} jumps, worst match {worst:.2f}")
-    say("playhead, plain", True, f"{tot} windows over {len(BANK)} breaks, all at the place the playhead shows")
+    say("playhead, plain", True, f"{tot} windows over {len(GROOVES)} grooves of {len(KITS)} kits, all at the place the playhead shows")
 
 
 PLAYED = """wait 8b
@@ -93,7 +121,7 @@ pad ROLL down 0
 wait 2b
 pad ROLL up
 wait 2b
-set BREAK 1
+set SECT 1
 wait 4b
 pad BEND down 127
 wait 2b
@@ -107,7 +135,7 @@ wait 4b
 
 
 def test_playhead_played():
-    """Keys, REVERSE, ROLL, a break change, BEND and STOP: the playhead goes where the sound goes."""
+    """Keys, REVERSE, ROLL, a change of section, BEND and STOP: the playhead goes where the sound goes."""
     r = Run(start(0) + PLAYED, block=32)
     ok, bad, jump, quiet, worst = follow(r)
     share = ok / max(1, ok + bad)
@@ -133,7 +161,7 @@ def test_slip():
     run = t["run"] == 1
     want = t["steps"][run] % 16
     got = t["base_slice"][run]
-    say("slip", bool((want == got).all()) and run.sum() > 1000, f"the break underneath was on its step in {int((want == got).sum())} of {int(run.sum())} blocks")
+    say("slip", bool((want == got).all()) and run.sum() > 1000, f"the groove underneath was on its step in {int((want == got).sum())} of {int(run.sum())} blocks")
 
 
 # ---------------------------------------------------------------- reset
@@ -154,8 +182,8 @@ set TEMPO 133
 set FILTER -30
 set DRIVE 80
 set SWING 60
-set PITCH 5
-set BREAK 4
+set SECT 2
+set KIT 2
 key 3 down
 wait 7b
 pad STRETCH up
@@ -170,7 +198,7 @@ pad COMB up
 
 def test_reset():
     """RESET, in the middle of anything, gives exactly the sound of a fresh start: every sample the same."""
-    scene = "set GHOST 70\nset AGE 30\nset WIDTH 60\nset DRIVE 35\nset TEMPO 172\nset BREAK 2\nseed 5\nstore\n"
+    scene = "set GHOST 70\nset AGE 30\nset WIDTH 60\nset DRIVE 35\nset TEMPO 172\nset KIT 2\nset SECT 1\nseed 5\nstore\n"
     a = Run(scene + "reset\nplay\nwait 32b\n")
     b = Run(scene + "reset\nplay\n" + MESS + "fill off\nseed 5\nmark here\nreset\nwait 32b\n")
     c = Run(scene + "reset\nplay\n" + MESS + "fill off\nstop\nwait 2b\nseed 5\nmark here\nreset\nplay\nwait 32b\n")
@@ -261,7 +289,7 @@ def test_controls():
     base = Run(head + go).x
     sounds, dead, twins = {}, [], []
     for p in ps:
-        hi = min(p["hi"], len(BANK) - 1) if p["id"] == "BREAK" else p["hi"]
+        hi = {"KIT": len(KITS) - 1, "SECT": KITS[0].nsec - 1}.get(p["id"], p["hi"])
         cur = {"GHOST": 40, "AGE": 20, "BARS": 0}.get(p["id"], p["d"])
         alt = hi if abs(hi - cur) >= abs(p["lo"] - cur) else p["lo"]
         x = Run(head + f"set {p['id']} {alt}\n" + go).x
@@ -337,7 +365,7 @@ def test_library():
             alts[st["name"]] = y
     say("library", not bad and len(lib) == 32 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound, held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
-        f"the break comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
+        f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
 
 
 def test_keys():
@@ -399,13 +427,18 @@ def db(v):
 
 
 def test_levels():
-    """Nothing clips, nothing is far louder or quieter than the rest, and DRIVE keeps the loudness."""
+    """Nothing clips, no groove's hits are far louder or quieter than another's, and DRIVE keeps the loudness. A groove's
+    loudness is measured as the bank's tool sets it: over its loud parts (50 ms frames within 20 dB of its loudest), so
+    a groove with long rests is not called quiet for its rests."""
     rows, ok = [], True
-    for i, b in enumerate(BANK):
-        r = Run(f"set BREAK {i}\nset TEMPO {round(b.bpm10 / 10)}\nset GHOST 0\nstore\nreset\nplay\nwait 16b\n")
-        pk, rms = np.abs(r.x).max(), np.sqrt((r.x ** 2).mean())
+    fr = int(RATE * 0.05)
+    for i in GROOVES:
+        b = BANK[i]
+        r = Run(sel(i) + "set GHOST 0\nstore\nreset\nplay\nwait 16b\n")
+        f = np.sqrt(np.mean(r.mono[:len(r.mono) // fr * fr].reshape(-1, fr) ** 2, axis=1) + 1e-12)
+        pk, rms = np.abs(r.x).max(), np.sqrt(np.mean(f[f > f.max() * 0.1] ** 2))
         rows.append((b.name, db(pk), db(rms)))
-        ok &= pk <= 0.98 and -21 < db(rms) < -11 and abs(r.x.mean()) < 0.01
+        ok &= pk <= 0.98 and -17 < db(rms) < -10 and abs(r.x.mean()) < 0.01
     spread = max(r[2] for r in rows) - min(r[2] for r in rows)
     dr = []
     for d in (0, 20, 50, 100):
@@ -421,8 +454,8 @@ def test_levels():
                    + "".join(f"lock {k + 1}\n" for k in range(len(part))) + "wait 32b\n")
         wild_ok &= bool(np.isfinite(wild.x).all()) and np.abs(wild.x).max() <= 0.98
         wild_pk = max(wild_pk, float(np.abs(wild.x).max()))
-    say("levels", bool(ok and spread < 5 and drive_ok and wild_ok),
-        f"breaks {min(r[2] for r in rows):.1f} to {max(r[2] for r in rows):.1f} dB RMS, peaks to {max(r[1] for r in rows):.1f} dB; "
+    say("levels", bool(ok and spread < 4 and drive_ok and wild_ok),
+        f"{len(rows)} grooves {min(r[2] for r in rows):.1f} to {max(r[2] for r in rows):.1f} dB RMS over their loud parts, peaks to {max(r[1] for r in rows):.1f} dB; "
         f"DRIVE 0/20/50/100: " + "/".join(f"{v:.1f}" for _, v, _ in dr) + f" dB; the whole library locked on, ten effects at a time, peaks at {db(wild_pk):.1f} dB")
 
 
@@ -468,12 +501,108 @@ def test_tape():
 
 # ---------------------------------------------------------------- scenes land on the bar
 def test_scene():
-    r = Run(start(0) + "wait 5b\nset BREAK 3\nset TEMPO 140\nstore\nset BREAK 0\nset TEMPO 165\nscene\nwait 12b\n", block=64)
+    r = Run(start(0) + "wait 5b\nset KIT 3\nset TEMPO 140\nstore\nset KIT 0\nset TEMPO 165\nscene\nwait 12b\n", block=64)
     t = r.t
     k = np.flatnonzero(np.diff(t["scene_gen"]) != 0)
     k = k[-1] + 1
     on_bar = t["steps"][k] % 8 == 0 and t["steps"][k - 1] != t["steps"][k]
-    say("scene", bool(on_bar and t["brk"][k + 2] == 3), f"asked for at beat 5, landed on step {int(t['steps'][k])} (a bar's first step), break {int(t['brk'][k + 2])}")
+    say("scene", bool(on_bar and t["kit"][k + 2] == 3), f"asked for at beat 5, landed on step {int(t['steps'][k])} (a bar's first step), kit {int(t['kit'][k + 2]) + 1}")
+
+
+# ---------------------------------------------------------------- a kit's sections and its fill
+def new_steps(t):
+    """the trace's rows in which a new step began"""
+    return np.flatnonzero(np.diff(t["steps"]) != 0) + 1
+
+
+def step_brk(t, lo, hi):
+    """which section each of the steps lo..hi-1 played: the one its reader was in, three blocks into the step"""
+    ks = new_steps(t)
+    return {int(t["steps"][k]): int(t["brk"][k + 3]) for k in ks if lo <= t["steps"][k] < hi}
+
+
+def test_sections():
+    """A kit's grooves. SECTION and KIT change on the next eighth note and in place (no step lost, the bar's own step),
+    the sound is the new groove at the playhead, a kit with fewer grooves takes its last, a one-bar groove plays twice
+    in the two bars, and the ghost's cuts to another groove stay inside the kit."""
+    punk = next(k for k in KITS if k.nsec == 4)
+    small = next(k for k in KITS if k.nsec == 2)
+    r = Run(start(punk.sec[0]) + f"wait 2.3b\nset SECT 1\nwait 3.9b\nset SECT 2\nwait 5.1b\nset SECT 3\nwait 9b\nset KIT {small.index}\nwait 4.2b\n", block=32)
+    t = r.t
+    ch = np.flatnonzero((np.diff(t["sect"]) != 0) | (np.diff(t["kit"]) != 0)) + 1
+    landed = [(int(t["steps"][k]), int(t["kit"][k]), int(t["sect"][k])) for k in ch]
+    # asked for in steps 4, 12, 22 and 40: each is there on the step after, and the kit of two grooves takes its last
+    want = [(5, punk.index, 1), (13, punk.index, 2), (23, punk.index, 3), (41, small.index, 1)]
+    in_place = all(t["steps"][k] == t["steps"][k - 1] + 1 and t["base_slice"][k] == t["steps"][k] % 16 for k in ch)
+    plays = step_brk(t, 0, 10 ** 9)
+    right = all(b == KITS[int(t["kit"][k])].sec[int(t["sect"][k])] for k in new_steps(t)[:-1] for b in [plays[int(t["steps"][k])]])
+    ok, bad, jump, _, worst = follow(r)
+    # the one-bar groove: the playhead crosses the screen once in two bars, and the second bar is the first again
+    d = Run(start(punk.sec[3]) + "wait 16b\n", block=32)
+    ks = new_steps(d.t)
+    ks = ks[d.t["steps"][ks] < 32]
+    grid = max(abs(float(d.t["head"][k]) / 65535.0 - (d.t["steps"][k] % 16) / 16.0) for k in ks)
+    f8, f16 = (int(d.t["frame"][ks[d.t["steps"][ks] == s][0]]) for s in (8, 16))
+    bar = f16 - f8
+    twice = max(corr(d.mono[f8:f16], d.mono[f16 + lag:f16 + lag + bar]) for lag in range(-40, 41))
+    # the ghost all in: every section it reads is one of the kit's own, and it does go to another
+    amen = KITS[0]
+    g = Run(start(amen.sec[0], "set GHOST 100\nset COLORS 0\nseed 5\n") + "wait 128b\n")
+    seen = set(int(b) for b in g.t["brk"][g.t["slice"] >= 0])
+    inside = seen <= set(amen.sec + amen.fill) and len(seen) > 1
+    say("sections", landed == want and in_place and right and bad == 0 and ok > 3000 and grid < 0.03 and twice > 0.98 and inside,
+        f"asked for in the middle of a step, SECTION B, C, D and another KIT each landed on the next step, in place: {landed == want and in_place}; "
+        f"every step played the groove shown: {right}; {ok} windows at the playhead, {bad} off (worst match {worst:.2f}); "
+        f"a one-bar groove's playhead is within {100 * grid:.1f} % of its place across two bars and the second bar is the first again (match {twice:.3f}); "
+        f"the ghost all in read {len(seen)} of the kit's {len(amen.sec) + len(amen.fill)} sections and none of another kit's: {inside}")
+
+
+def test_fill():
+    """FILL. Tapped: the kit's fill from the next eighth note to the bar line, the groove back in place. Held: bar after
+    bar, a kit's two fills in turn, to the bar line after the hand lets go. A SECTION asked for meanwhile comes in at
+    that bar line. The sound is the fill at the playhead. A kit with no fill: the ghost goes all in while it is held."""
+    kit = KITS[0]
+    a, b, fl = kit.sec[0], kit.sec[1], kit.fill[0]
+    # tapped in step 18 (the bar's third), for less than a step
+    r = Run(start(a) + "wait 9.3b\nfill on\nwait 0.1b\nfill off\nwait 6.6b\n", block=32)
+    p = step_brk(r.t, 0, 32)
+    tapped = all(p[s] == (fl if 19 <= s < 24 else a) for s in p) and set(range(1, 31)) <= set(p)
+    ks = new_steps(r.t)
+    place = all(r.t["base_slice"][k] == r.t["steps"][k] % 16 for k in ks)
+    ok, bad, jump, _, worst = follow(r)
+    in_fill = int(((r.t["brk"] == fl) & (r.t["slice"] >= 0)).sum())
+    # held from step 18 to step 30: to the bar line at 32
+    h = Run(start(a) + "wait 9.3b\nfill on\nwait 6b\nfill off\nwait 4.7b\n", block=32)
+    p = step_brk(h.t, 0, 40)
+    held = all(p[s] == (fl if 19 <= s < 32 else a) for s in p) and set(range(1, 39)) <= set(p)
+    # a kit with two fills (the bank has none just now: a second one is written into a copy of it)
+    other = next(k.fill[0] for k in KITS[1:] if k.nfill)
+    blob = bytearray(open(BANKFILE, "rb").read())
+    rec = 16 + 256 * len(BANK) + 24 * kit.index
+    blob[rec + 13], blob[rec + 19] = 2, other
+    w = Run(start(a) + "wait 7.3b\nfill on\nwait 12b\nfill off\nwait 4.7b\n", block=32, bank=bytes(blob))
+    p = step_brk(w.t, 0, 48)
+    turn = all(p[s] == (a if s < 15 or s >= 40 else fl if s < 16 or 24 <= s < 32 else other) for s in p) and set(range(1, 47)) <= set(p)
+    # SECTION B asked for inside a tapped fill: it waits for the bar line
+    q = Run(start(a) + "wait 9.3b\nfill on\nwait 0.1b\nfill off\nwait 0.6b\nset SECT 1\nwait 6b\n", block=32)
+    p = step_brk(q.t, 0, 32)
+    waits = all(p[s] == (a if s < 19 else fl if s < 24 else b) for s in p) and set(range(1, 31)) <= set(p)
+    k24 = new_steps(q.t)[24 - 1]
+    waits &= bool(q.t["steps"][k24] == 24 and q.t["sect"][k24 - 1] == 0 and q.t["sect"][k24] == 1 and q.t["base_slice"][k24] == 8)
+    # a kit with no fill
+    none = next(k for k in KITS if not k.nfill)
+    n = Run(start(none.sec[0]) + "wait 8b\nmark on\nfill on\nwait 16b\nmark off\nfill off\nwait 1b\nmark after\nwait 7b\n")
+    ks = new_steps(n.t)
+    busy = (n.t["pads_ghost"][ks] != 0) | (n.t["ghost_slice"][ks] >= 0)
+    fr = n.t["frame"][ks]
+    during = busy[(fr > n.marks["on"]) & (fr <= n.marks["off"])].mean()
+    outside = busy[(fr <= n.marks["on"]) | (fr > n.marks["after"])].mean()
+    stays = set(int(v) for v in n.t["brk"]) <= set(none.sec)
+    say("fill", tapped and place and bad == 0 and in_fill > 500 and held and turn and waits and during > 0.5 and outside == 0 and stays,
+        f"tapped in a bar's third step, the fill played steps 4 to 8 and the groove came back in place: {tapped and place}; "
+        f"the sound is at the playhead through it ({ok} windows, {bad} off, {in_fill} blocks in the fill); held, it played to the bar line after the hand let go: {held}; "
+        f"two fills take turns, bar by bar: {turn}; SECTION B asked for inside a fill came in at the bar line: {waits}; "
+        f"a kit with no fill: the ghost touched {100 * during:.0f} % of the steps while FILL was held and none before or after: {outside == 0 and stays}")
 
 
 # ---------------------------------------------------------------- any block size
@@ -513,7 +642,8 @@ def test_hands():
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_keys, test_levels, test_tape, test_scene, test_blocks, test_idle, test_hands]
+         test_controls, test_library, test_keys, test_levels, test_tape, test_scene, test_sections, test_fill, test_blocks, test_idle,
+         test_hands]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

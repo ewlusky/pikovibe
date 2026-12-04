@@ -5,7 +5,7 @@
   "author": "Evan (ewlusky)",
   "license": "MIT",
   "tagline": "breaks, cut live",
-  "description": "A break chopper in the spirit of the Pikocore. Ten breaks are cut into sixteen slices on the white keys; each of the eleven black keys holds one of thirty-two punch-in effects, eight of them answering key pressure. Hold a key: K1 to K3 shape its effect, K4 locks it on, SELECT gives the key another. A ghost plays the same slices and keys for you, as much as you ask; KEEP loops what it just did, FILL sends it all in, RESET clears it at once. A tape loop grabs the last bars and takes layers. The playhead on the screen is where the sound is read from, whatever you do to it.",
+  "description": "A break chopper in the spirit of the Pikocore. Six drum kits, each with grooves A to D and a fill; you move between them like verse and chorus, on the next eighth note. The groove that plays is cut into sixteen slices on the white keys. Each of the eleven black keys holds one of thirty-two punch-in effects, eight answering key pressure. Hold a key: K1 to K3 shape its effect, K4 locks it on, SELECT gives the key another. A ghost plays the same slices and keys for you, as much as you ask; KEEP loops what it just did, RESET clears it at once. A tape loop grabs the last bars and takes layers.",
   "tags": ["sampler", "drum-machine", "groovebox", "generative"],
   "install": "https://evanlusky.com/fm1/native/",
   "site": "https://github.com/ewlusky/pikovibe",

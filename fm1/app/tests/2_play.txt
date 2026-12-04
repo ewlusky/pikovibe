@@ -1,5 +1,6 @@
-# PIKOVIBE FM-1 in the host simulator: the break plays and the playhead is where the sound is; a white key plays its
-# slice at once and repeats while held; let go, the break is where it would have been; keys while stopped; MIDI.
+# PIKOVIBE FM-1 in the host simulator: the groove plays and the playhead is where the sound is; a white key plays its
+# slice at once and repeats while held; let go, the groove is where it would have been; another kit, another section
+# and the fill land on the next eighth note with the playhead still on the sound; keys while stopped; MIDI.
 # Scene 16 (BLANK) is the Amen at 165 with no ghost: nothing happens here that the script did not do.
 # At 165 a step (an eighth note) is 181.8 ms and the two bars are 2909 ms.
 wait 700
@@ -12,7 +13,7 @@ expect dirty 0
 wav play.wav
 tap PLAY
 expect run 1
-# one second in: step 5, and the playhead a third of the way through the break, on the break itself
+# one second in: step 5, and the playhead a third of the way through the groove, on the groove itself
 wait 920
 expect step 5
 expect base_slice 5
@@ -23,7 +24,7 @@ expect head >290
 expect head <400
 expect apart <12
 shot playing.png
-# slice 11 under a finger: at once, and the playhead is there, not where the break is
+# slice 11 under a finger: at once, and the playhead is there, not where the groove is
 key w10 down 110
 wait 40
 expect key_slice 10
@@ -32,7 +33,7 @@ expect head >590
 expect head <700
 expect apart >150
 shot key.png
-# held over three more steps: it repeats, the playhead stays in its slice, the break underneath has moved on
+# held over three more steps: it repeats, the playhead stays in its slice, the groove underneath has moved on
 wait 500
 expect step 8
 expect base_slice 8
@@ -56,14 +57,39 @@ key w4 up
 wait 40
 expect key_slice -1
 expect apart <12
-# a new break lands within an eighth note, the playhead still on it
+# a new kit lands within an eighth note, the playhead still on it (the second kit's groove A is the bank's section 5)
 turn ALGO 1
 wait 200
-expect brk 1
+expect kit 1
+expect brk 4
 expect apart <12
 turn ALGO -1
 wait 200
+expect kit 0
 expect brk 0
+# a new section too: OCT+ is the AMEN's B, OCT- back to A
+tap OCT+
+wait 400
+expect sect 1
+expect brk 1
+expect apart <12
+shot section_b.png
+tap OCT-
+wait 400
+expect sect 0
+expect brk 0
+expect apart <12
+# FILL (ARP), a tap: the kit's fill (the bank's section 4) from the next eighth note to the bar line, then A again
+tap ARP
+wait 200
+expect fill 1
+expect brk 3
+expect apart <12
+shot fill.png
+wait 1500
+expect fill 0
+expect brk 0
+expect apart <12
 # MIDI: note 36 is slice 1, note 60 the first black key
 midi 90 24 64
 wait 20
