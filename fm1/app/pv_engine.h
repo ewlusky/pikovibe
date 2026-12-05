@@ -56,8 +56,9 @@ void pv_lock_put(int16_t *v, int key, int level);
 /* a part lock as things stand: bit b is set when the key's effect is on for beat b of the two bars (0: the key has no
  * part lock), and *beat is the beat they are at. For the screen: it reads the engine's clock without stopping it */
 int pv_lock_beats(int key, int *beat);
-/* scenes kept by a version with fewer numbers a scene: n rows of `from` numbers, one after another in rows, become n
- * rows of P_COUNT in the same memory (which has room for them), the numbers they did not have 0 */
+/* scenes kept by 3.1 (68 numbers a scene), 3.2 or 3.3 (PV_COUNT_33): n rows of `from` numbers, one after another in
+ * rows, become n rows of P_COUNT in the same memory (which has room for them). The panel's settings they did not have
+ * take their defaults, the keys and the locks keep their places after them, a lock number they did not have is 0 */
 void pv_scenes_grow(int16_t *rows, int n, int from);
 
 void pv_init(const uint8_t *bank, float sr);
@@ -119,5 +120,8 @@ typedef struct {
 } pv_ui_t;
 extern volatile pv_ui_t pv_ui;
 
-/* the ghost's dice: PLAY and RESET start them from this seed again (the app rolls a new one at each PLAY) */
+/* The dice of everything that plays by chance. With PATTERN at 0 they are the seed given here (the app rolls one at
+ * each PLAY: pv_pattern_seed of a number 1 to 99, so that what plays always has a number PATTERN can name); with
+ * PATTERN at n they are pv_pattern_seed(n), whatever was rolled. PLAY and RESET start them from the top again. */
 void pv_seed(uint32_t s);
+uint32_t pv_pattern_seed(int n);

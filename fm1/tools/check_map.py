@@ -4,8 +4,9 @@
 
 Everything a control does is written once, in app/pv_map.h. This script reads that file and fails when
   - a setting is listed twice, two settings share a knob of a page, two knobs of a page share a name, or two of the
-    settings on the five front pages and the top row share a name anywhere;
-  - a front page has an empty knob, a list has the wrong number of names, a default is out of range;
+    settings on the five front pages, the two behind them (DICE, FILL) and the top row share a name anywhere;
+  - a page has an empty knob, the firmware never shows one of the pages behind, a list has the wrong number of names,
+    a default is out of range;
   - the engine and the firmware never read a setting;
   - a button or a knob of the FM-1 is missing from the tables or listed twice, a button has no job, or one action is
     on two buttons;
@@ -40,6 +41,7 @@ BUTTONS = ["B_FX", "B_SEL", "B_ENV", "B_LFO", "B_EDIT", "B_GLO", "B_HOME", "B_SA
            "B_REC", "B_OCTDN", "B_OCTUP"]                      # fm1-base include/plat.h
 KNOBS = ["EN_SELECT", "EN_ALGO", "EN_PRESET", "EN_K1", "EN_K2", "EN_K3", "EN_K4"]
 FRONT = ["PG_TOP", "PG_PLAY", "PG_GHOST", "PG_FEEL", "PG_SLICE", "PG_TAPE"]
+BACK = ["PG_DICE", "PG_FILL"]                                  # pages behind a button: a second press, or while it is held
 FAMS = {"FAM_ROLL": "ROLLS", "FAM_WARP": "WARPS", "FAM_COLOR": "COLORS", "FAM_NONE": ""}
 LINE = 44                                                      # an effect's name and what it does, on the screen's line
 CELL = 8                                                       # a setting's name over its knob
@@ -103,6 +105,8 @@ def value_text(p, v):
         return p["list"].split("|")[v]
     if kind == "PK_NOTE":
         return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][v % 12] + str(v // 12 - 1)
+    if p.get("id") == "P_PATTERN" and v == 0:                  # (as app.c's pk_val_text writes it)
+        return "NEW"
     return str(v)
 
 
@@ -164,14 +168,19 @@ def check(text, app, engine, doc):
             bad("%s is read by nobody (pv_engine.c, app.c)" % p["id"])
     front = {}
     for p in params:
-        if p["page"] in FRONT:
+        if p["page"] in FRONT + BACK:
             if p["name"] in front:
                 bad("%s and %s are both called %s on the front pages" % (front[p["name"]], p["id"], p["name"]))
             front[p["name"]] = p["id"]
-    for pg in FRONT[1:]:
+    for pg in FRONT[1:] + BACK:
         for slot in range(4):
             if (pg, slot) not in at:
                 bad("%s: knob %d does nothing" % (pg, slot + 1))
+    for pg in BACK:                                            # a page behind a button has no action of its own to be held to
+        if pg not in page_ids:
+            bad("%s is not in PV_PAGES" % pg)
+        if not re.search(r"\b%s\b" % pg, app):
+            bad("%s: app.c never shows it" % pg)
     for name in front:
         if name in [f["name"] for f in fxs]:
             bad("the setting %s and the effect %s share a name" % (front[name], name))
@@ -387,7 +396,7 @@ def check(text, app, engine, doc):
     out += ["| %s | %s |" % (r[0], r[1]) for r in panel]
     out += ["", "### Pages (K1 to K4)", ""]
     for pg in pages:
-        if pg["id"] in FRONT[1:]:
+        if pg["id"] in FRONT[1:] + BACK:
             out += ["**%s** (%s)" % (pg["name"], pg["button"]), "", "| Knob | Setting | Range | Starts at | What it does |",
                     "|---|---|---|---|---|"]
             for p in sorted(by_page.get(pg["id"], []), key=lambda x: x["slot"]):
@@ -442,6 +451,11 @@ BREAKS = [
     ("one name on two front pages", "map", '"SWING",   PK_PCT', '"GHOST",   PK_PCT', "are both called GHOST on the front pages"),
     ("a front page's knob idle", "map", 'X(P_TFADE,      PG_TAPE,    3,', 'X(P_TFADE,      PG_ROLL,    3,',
      "PG_TAPE: knob 4 does nothing"),
+    ("a knob idle on a page behind", "map", 'X(P_FTHEN,      PG_FILL,    3,', 'X(P_FTHEN,      PG_ROLL,    3,',
+     "PG_FILL: knob 4 does nothing"),
+    ("one name on a front page and on a page behind", "map", '"HUMAN",   PK_PCT', '"GHOST",   PK_PCT',
+     "are both called GHOST on the front pages"),
+    ("a page behind that the firmware never shows", "app", "PG_DICE", "PG_GHOST", "PG_DICE: app.c never shows it"),
     ("a setting nobody reads", "engine", "P_WIDTH", "P_NOTHING", "P_WIDTH is read by nobody"),
     ("a default out of range", "map", 'PK_PCT,    5, 100, 100, "", "how much of each slice sounds"',
      'PK_PCT,    5, 100, 101, "", "how much of each slice sounds"', "its default 101 is outside"),

@@ -42,7 +42,9 @@
     X(PG_FEEL,    "FEEL",    "ENV") \
     X(PG_SLICE,   "SLICE",   "EDIT") \
     X(PG_TAPE,    "TAPE",    "GLO") \
-    X(PG_KEY,     "KEY",     "a black key held")
+    X(PG_KEY,     "KEY",     "a black key held") \
+    X(PG_DICE,    "DICE",    "LFO again") \
+    X(PG_FILL,    "FILL",    "ARP held")
 
 /* PG_TOP's slots are the two named knobs and the octave buttons: 0 SELECT, 1 ALGORITHM, 2 OCT- / OCT+ */
 #define PV_PARAMS(X) \
@@ -73,7 +75,17 @@
     X(P_BARS,       PG_TAPE,    0, "BARS",    PK_LIST,   0,   2,   1, "1|2|4", "how many bars REC grabs") \
     X(P_TLEVEL,     PG_TAPE,    1, "LEVEL",   PK_PCT,    0, 100,  80, "", "the tape loop's volume") \
     X(P_TSPEED,     PG_TAPE,    2, "SPEED",   PK_LIST,   0,   3,   1, "HALF|NORMAL|DOUBLE|REVERSE", "the tape loop's speed") \
-    X(P_TFADE,      PG_TAPE,    3, "FADE",    PK_PCT,    0, 100,   0, "", "how much the old layers fade when a new one is added")
+    X(P_TFADE,      PG_TAPE,    3, "FADE",    PK_PCT,    0, 100,   0, "", "how much the old layers fade when a new one is added") \
+    \
+    X(P_PATTERN,    PG_DICE,    0, "PATTERN", PK_NUM,    0,  99,   0, "", "which dice everything that plays by chance uses. NEW (0): every PLAY rolls one of the ninety-nine. 1 to 99: that one, the same every time. From NEW, one click to the right takes the one that plays now") \
+    X(P_DRIFT,      PG_DICE,    1, "DRIFT",   PK_PCT,    0, 100,  25, "", "how fast what the dice made moves on. 0: it stays as it is. Higher: now and then two bars of the phrase are rolled again, and heard twice before the next. 100: nothing comes back") \
+    X(P_PHRASE,     PG_DICE,    2, "PHRASE",  PK_LIST,   0,   3,   1, "2 BARS|4 BARS|8 BARS|16 BARS", "how long the ghost's and the rules' pattern is before it comes round") \
+    X(P_HUMAN,      PG_DICE,    3, "HUMAN",   PK_PCT,    0, 100,   0, "", "the ghost's and the rules' hits softer and duller on some steps, as a drummer's ghost notes, by a pattern that comes round with the phrase") \
+    \
+    X(P_FEVERY,     PG_FILL,    0, "EVERY",   PK_LIST,   0,   4,   0, "OFF|2 BARS|4 BARS|8 BARS|16 BARS", "the fill comes by itself, at the end of every so many bars") \
+    X(P_FCHANCE,    PG_FILL,    1, "CHANCE",  PK_PCT,    0, 100, 100, "", "how often it does come when its bar is there") \
+    X(P_FSIZE,      PG_FILL,    2, "SIZE",    PK_LIST,   0,   2,   1, "1/4|1/2|1 BAR", "how much of that bar the fill takes: its last quarter, its second half, all of it") \
+    X(P_FTHEN,      PG_FILL,    3, "THEN",    PK_LIST,   0,   2,   0, "STAY|NEXT|ANY", "after a fill that came by itself: the same groove, the kit's next one, or any other of its grooves")
 
 /* What a button can do. A button is in PV_BUTTONS once; an action is on one button only. */
 #define PV_ACTIONS(X) \
@@ -85,18 +97,18 @@
  * done with it meanwhile. */
 #define PV_HOLD_MS 600
 #define PV_BUTTONS(X) \
-    X(B_PLAY,  "PLAY",  A_PLAY,     A_NONE,  A_NONE,  "Start and stop. Every start rolls new dice for the ghost") \
+    X(B_PLAY,  "PLAY",  A_PLAY,     A_NONE,  A_NONE,  "Start and stop. Every start rolls new dice, unless the DICE page's PATTERN names one") \
     X(B_REC,   "REC",   A_TAPE,     A_NONE,  A_WIPE,  "Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop") \
     X(B_SEL,   "SEL",   A_TAP,      A_NONE,  A_NONE,  "Tap tempo") \
     X(B_SEQ,   "SEQ",   A_KEEP,     A_NONE,  A_NONE,  "KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free") \
-    X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead") \
+    X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead. While it is held the knobs are the FILL page: the fill that comes by itself") \
     X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_NONE,  "Every lock lets go, the part locks too") \
     X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again") \
-    X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page") \
+    X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page. Again: the DICE page") \
     X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \
     X(B_EDIT,  "EDIT",  A_PG_SLICE, A_NONE,  A_NONE,  "SLICE page") \
     X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_NONE,  "TAPE page") \
-    X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written)") \
+    X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone") \
     X(B_OCTDN, "OCT-",  A_SECT_DN,  A_NONE,  A_NONE,  "SECTION: the kit's groove before this one, round to the last. With OCT+: back to A") \
     X(B_OCTUP, "OCT+",  A_SECT_UP,  A_NONE,  A_NONE,  "SECTION: the kit's next groove, round to A. With OCT-: back to A")
 
@@ -116,7 +128,7 @@
     X(EN_K1,     "K1",        KJ_SLOT,  0,       "the first setting of the page shown, or of the key held") \
     X(EN_K2,     "K2",        KJ_SLOT,  1,       "the second") \
     X(EN_K3,     "K3",        KJ_SLOT,  2,       "the third") \
-    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth setting of the page shown. With a black key held: its lock. A twist to the right locks the effect on, a twist to the left lets it go. A click at a time it goes OFF, 25%, 50%, 75%, ON: between the ends the effect is on for that share of the beats, two, four or six of every eight, on beats the dice pick. More lock adds beats to the ones already there, and the pattern plays twice (four bars) before the dice pick again. KEEP holds the pattern; PLAY rolls new dice")
+    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth setting of the page shown. With a black key held: its lock. A twist to the right locks the effect on, a twist to the left lets it go. A click at a time it goes OFF, 25%, 50%, 75%, ON: between the ends the effect is on for that share of the beats, two, four or six of every eight, on beats the dice pick. More lock adds beats to the ones already there. The pattern is two bars, and DRIFT (DICE page) says how often the dice pick again. KEEP holds the pattern; PLAY rolls new dice")
 
 /* the rest of the panel, for the manual */
 #define PV_PANEL(X) \
@@ -178,8 +190,8 @@
     X(FX_NOISE,   "NOISE",   "NOI", "LEVEL",  FAM_COLOR, 1, 1, 2, GH_FLAT, 100, 1, "noise that rides the drums", "louder", "") \
     X(FX_ECHO,    "ECHO",    "ECH", "SPACE",  FAM_COLOR, 3, 1, 1, GH_HIT,  100, 0, "a throw into a tape echo that rings on", "", "Only what plays while the key is down goes in; the repeats carry on after it.") \
     X(FX_VERB,    "VERB",    "VRB", "SPACE",  FAM_COLOR, 2, 1, 1, GH_HIT,  100, 0, "a throw into a room", "", "Only what plays while the key is down goes in; the tail carries on after it.") \
-    X(FX_JAM,     "JAM",     "JAM", "RULE",   FAM_ROLL,  2, 2, 8, GH_FLAT, 100, 1, "the kit's other grooves cut in", "more often", "The same place in another of the kit's grooves for as long as SIZE says, then back, with no gap. Which beats jam is a pattern of four bars, not noise.") \
-    X(FX_WALK,    "WALK",    "WLK", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT,  60, 1, "the groove wanders off and back", "more restless", "The groove is played from a little earlier or later, a STEP at a time, as recorded. Every four bars it starts from its own place again, so the walk is a pattern.") \
+    X(FX_JAM,     "JAM",     "JAM", "RULE",   FAM_ROLL,  2, 2, 8, GH_FLAT, 100, 1, "the kit's other grooves cut in", "more often", "The same place in another of the kit's grooves for as long as SIZE says, then back, with no gap. Which beats jam is a pattern as long as the PHRASE (DICE page), not noise.") \
+    X(FX_WALK,    "WALK",    "WLK", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT,  60, 1, "the groove wanders off and back", "more restless", "The groove is played from a little earlier or later, a STEP at a time, as recorded. At every PHRASE (DICE page) it starts from its own place again, so the walk is a pattern.") \
     X(FX_MARKOV,  "MARKOV",  "MKV", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT, 100, 1, "the groove re-played by its own habits", "wilder", "It has learnt what follows a kick, a snare and a hat in this groove, and makes up a line of its own from that, each drum taken from the nearest place it is played.") \
     X(FX_EUCLID,  "EUCLID",  "EUC", "RULE",   FAM_ROLL,  1, 4, 8, GH_FULL, 100, 1, "kicks and snares, evenly spaced", "louder", "HITS spread as evenly as they go over STEPS: 3 over 8, 5 over 8, 7 over 16. Each one starts the groove's next kick or snare; STEPS that do not divide the bar turn against it.") \
     X(FX_LIFE,    "LIFE",    "LIF", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT,   0, 0, "ratchets that live and die by a rule", "more hits each", "Sixteen cells, one a step of the two bars. A live cell plays its step twice (harder: three, four times). Every RATE the colony moves on a generation by RULE; one that dies out or stands still starts again.") \
@@ -331,7 +343,12 @@ enum {
 
 /* A key's lock, 0..PV_LOCK_ON (pv_lock_get, pv_lock_put): 0 free, PV_LOCK_ON locked on, and between them the part
  * locks: the effect is on for level / PV_LOCK_ON of the PV_LOCK_BEATS beats of a two-bar phrase, on the beats the dice
- * rank first for that key, and the ranking is held for PV_LOCK_HOLD phrases before the next one. */
+ * rank first for that key. A ranking is held for at least PV_LOCK_HOLD phrases, and then for as long as DRIFT says. */
 #define PV_LOCK_ON    4
 #define PV_LOCK_BEATS 8
 #define PV_LOCK_HOLD  2
+
+/* The numbers a scene of 3.2 and 3.3 had, and how many of them were the panel's settings (the rest: the keys and the
+ * locks, as now). 3.1's had two fewer at the end. pv_scenes_grow makes this version's scenes of them. */
+#define PV_COUNT_33   70
+#define PV_NGLOBAL_33 23

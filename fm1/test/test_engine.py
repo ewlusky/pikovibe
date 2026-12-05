@@ -295,13 +295,13 @@ TOUR = "wait 4b\n" + "".join(f"pad {p} down 80\nwait 2b\npad {p} up\nwait 2b\n" 
 def test_controls():
     """Every setting changes the sound, and no two settings change it the same way."""
     ps = [p for p in params() if p["id"] != "TOUCH"]         # TOUCH is the keys' feel: the firmware's, not the engine's
-    head = "set GHOST 40\nset AGE 20\nset BARS 0\nseed 8\n"
+    head = "set GHOST 40\nset AGE 20\nset BARS 0\nset FEVERY 1\nseed 8\n"   # (a fill that comes: its settings have a job)
     go = "store\nreset\nplay\n" + TOUR
     base = Run(head + go).x
     sounds, dead, twins = {}, [], []
     for p in ps:
         hi = {"KIT": len(KITS) - 1, "SECT": KITS[0].nsec - 1}.get(p["id"], p["hi"])
-        cur = {"GHOST": 40, "AGE": 20, "BARS": 0}.get(p["id"], p["d"])
+        cur = {"GHOST": 40, "AGE": 20, "BARS": 0, "FEVERY": 1}.get(p["id"], p["d"])
         alt = hi if abs(hi - cur) >= abs(p["lo"] - cur) else p["lo"]
         x = Run(head + f"set {p['id']} {alt}\n" + go).x
         if len(x) == len(base) and np.array_equal(x, base):
@@ -417,7 +417,7 @@ def test_keys():
     out.append(f"a held key takes another effect, RESET brings the saved one back: {swapped}")
     # the ghost plays what the keys hold, by the GHOST page's three knobs
     keys = ["TRIPLET", "HALF", "BOUNCE", "BUILD", "WAH", "PUMP", "FLANGE", "CHOP", "PHASE", "KILL", "SHUFFLE"]
-    scene = "".join(f"fx {i + 1} {k}\n" for i, k in enumerate(keys)) + "set GHOST 100\nseed 6\n"
+    scene = "".join(f"fx {i + 1} {k}\n" for i, k in enumerate(keys)) + "set GHOST 100\nset DRIFT 100\nseed 6\n"
     def used(extra):
         r = Run(start(0, scene + extra) + "wait 256b\n", block=128)
         bits = 0
@@ -460,21 +460,28 @@ def beat_table(r, key, lo, hi):
 
 def test_odds():
     """A part lock (K4 between its ends): the effect is on for two, four or six of every eight beats, more lock only
-    adds beats, each pattern plays twice, the same seed plays it again, KEEP holds it, RESET starts it again, and what
-    the screen is told (pv_lock_beats) is what happens."""
+    adds beats, each pattern plays twice at least and DRIFT says how long it stays, the same seed plays it again, KEEP
+    holds it, RESET starts it again, and what the screen is told (pv_lock_beats) is what happens."""
     out, ok = [], True
     beats = 64
-    def go(lv, seed=9, extra=""):
-        return Run(start(0, f"fx 1 KILL\nkset 1 FADE 0\nseed {seed}\nlock 1 {lv}\n") + extra + f"wait {beats}b\n", block=128)
+    def sc(lv, seed=9, drift=60):
+        return f"fx 1 KILL\nkset 1 FADE 0\nset DRIFT {drift}\nseed {seed}\nlock 1 {lv}\n"
+    def go(lv, seed=9, extra="", drift=60):
+        return Run(start(0, sc(lv, seed, drift)) + extra + f"wait {beats}b\n", block=128)
     runs = {lv: go(lv) for lv in (1, 2, 3)}
     tab = {lv: beat_table(runs[lv], 0, 0, beats) for lv in runs}
     counts = all(sum(tab[lv][p * 8:p * 8 + 8]) == 2 * lv and -1 not in tab[lv] for lv in tab for p in range(beats // 8))
     nested = all(a <= b <= c for a, b, c in zip(tab[1], tab[2], tab[3]))
     twice = all(tab[lv][p * 8:p * 8 + 8] == tab[lv][p * 8 + 8:p * 8 + 16] for lv in tab for p in range(0, beats // 8, 2))
     kinds = len({tuple(tab[2][p * 8:p * 8 + 8]) for p in range(0, beats // 8, 2)})
-    ok &= counts and nested and twice and kinds >= 3
+    # DRIFT: at 0 the pattern stays for good, at 100 none comes back
+    t0, t100 = (beat_table(go(2, drift=d), 0, 0, beats) for d in (0, 100))
+    stays = all(t0[p * 8:p * 8 + 8] == t0[:8] for p in range(beats // 8)) and sum(t0[:8]) == 4
+    moves = sum(t100[p * 8:p * 8 + 8] != t100[p * 8 + 8:p * 8 + 16] for p in range(beats // 8 - 1))
+    ok &= counts and nested and twice and kinds >= 2 and stays and moves >= beats // 8 - 2
     out.append(f"on for 2, 4 and 6 of every eight beats: {counts}; more lock only adds beats: {nested}; each pattern plays twice: {twice}, "
-               f"{kinds} different ones in {beats // 16}")
+               f"{kinds} different ones in {beats // 16} at DRIFT 60; at DRIFT 0 it is the same {beats // 8} times: {stays}; at 100 it changed "
+               f"{moves} times in {beats // 8 - 1}")
     # the ends: locked on is every beat, free is none
     ends = Run(start(0, "fx 1 KILL\nkset 1 FADE 0\nlock 1\n") + "wait 8b\nunlock\nwait 8b\nlock 1 0\nwait 8b\n", block=128)
     e = beat_table(ends, 0, 0, 24)
@@ -498,21 +505,27 @@ def test_odds():
     ok &= heard == beats - 1
     out.append(f"the effect sounds on the beats that are on and not on the others: {heard} of {beats - 1}")
     # more lock and back again: the same beats as before
-    r = Run(start(0, "fx 1 KILL\nkset 1 FADE 0\nseed 9\nlock 1 2\n") + "wait 16b\nlock 1 3\nwait 16b\nlock 1 2\nwait 32b\n", block=128)
+    r = Run(start(0, sc(2)) + "wait 16b\nlock 1 3\nwait 16b\nlock 1 2\nwait 32b\n", block=128)
     t = beat_table(r, 0, 0, beats)
     back = t[:16] == tab[2][:16] and t[17:32] == tab[3][17:32] and t[33:] == tab[2][33:]
     ok &= back
     out.append(f"turned up and back, the same beats are there: {back}")
-    # KEEP holds the two bars it took; free again, the dice are where they would have been
-    r = Run(start(0, "fx 1 KILL\nkset 1 FADE 0\nseed 9\nlock 1 2\n") + "wait 35e\nkeep\nwait 61e\nkeep\nwait 32b\n", block=128)
+    # KEEP holds the two bars it took, and they are taken across an edge at which the dice moved: the beats before the
+    # edge stay as they were heard. Nothing moves under KEEP; free again, the dice go on from there
     plain = beat_table(go(2, extra="wait 16b\n"), 0, 0, 80)
-    t = beat_table(r, 0, 0, 80)
-    held = all(t[b] == plain[17 - ((17 - b) % 8)] for b in range(19, 47)) and len({tuple(plain[b:b + 8]) for b in range(16, 48, 8)}) > 1
-    free = t[49:] == plain[49:]
+    cyc = [tuple(plain[c * 8:c * 8 + 8]) for c in range(10)]
+    e = next((c for c in range(2, 6) if cyc[c] != cyc[c - 1]), 2)
+    last = 8 * e + 1                                         # the last beat of the two bars KEEP takes, pressed in step 16e + 3
+    r = Run(start(0, sc(2)) + f"wait {16 * e + 3}e\nkeep\nwait 61e\nkeep\nwait 32b\n", block=128)
+    t = beat_table(r, 0, 0, 8 * e + 64)
+    held = all(t[b] == plain[last - ((last - b) % 8)] for b in range(last + 2, last + 30)) and cyc[e] != cyc[e - 1]
+    after = [t[c * 8:c * 8 + 8] for c in range(e + 5, e + 8)]
+    free = all(sum(c) == 4 and -1 not in c for c in after) and after[(e + 1) % 2] == after[(e + 1) % 2 + 1]
     ok &= held and free
-    out.append(f"KEEP holds the pattern of its two bars while the dice would have moved on: {held}; free again, they are where they would have been: {free}")
+    out.append(f"KEEP holds the pattern of its two bars, taken across an edge where the dice moved: {held}; free again, the dice go on, "
+               f"four beats of eight and each pattern twice: {free}")
     # RESET: the scene's part lock from the top, to the sample
-    scene = "fx 1 KILL\nkset 1 FADE 0\nseed 9\nlock 1 2\n"
+    scene = sc(2)
     a = Run(start(0, scene) + "wait 32b\n", block=128)
     b = Run(start(0, scene) + "wait 13b\nlock 1 3\nwait 3b\nmark here\nreset\nwait 32b\n", block=128)
     x = b.x[b.marks["here"]:]
@@ -539,14 +552,14 @@ def test_odds():
     share = float(on.mean()) if len(on) else 0.0
     ok &= 0.4 < share < 0.6
     out.append(f"stopped, it still comes and goes: on {share * 100:.0f} % of the time at 50 %")
-    # scenes a version with fewer numbers kept (3.1: 68 a scene) grow in place
+    # scenes a version with fewer numbers kept (3.1: 68 a scene; 3.2 and 3.3: 70) grow in place
     grown = True
     try:
-        Run("grow 68\ngrow 1\ngrow 23\n")
+        Run("grow 68\ngrow 70\n")
     except RuntimeError:
         grown = False
     ok &= grown
-    out.append(f"3.1's scenes grow into this version's in place: {grown}")
+    out.append(f"the scenes of 3.1 and of 3.3 grow into this version's in place: {grown}")
     say("odds", bool(ok), "; ".join(out))
 
 
@@ -791,7 +804,7 @@ def step_rows(r):
 def rule_run(fx, sets="", brk=0, bars=8, seed=7, extra="", head=""):
     """the rule locked on the first key from the first step on: (the run, a row a step: step, slice, section, dice, rat)"""
     ks = "".join(f"kset 1 {k} {v}\n" for k, v in (sets.items() if isinstance(sets, dict) else []))
-    r = Run(DRY + sel(brk) + f"seed {seed}\nfx 1 {fx}\n{ks}lock 1\n{extra}store\nreset\n{head}play\nwait {bars * 4}b\n", block=32)
+    r = Run(DRY + "set DRIFT 0\n" + sel(brk) + f"seed {seed}\nfx 1 {fx}\n{ks}lock 1\n{extra}store\nreset\n{head}play\nwait {bars * 4}b\n", block=32)
     row = step_rows(r)
     rows = [(g,) + row[g] for g in range(bars * 8)]
     return r, rows
@@ -967,6 +980,175 @@ def test_rules():
         + ("; " + "; ".join(bad) if bad else ""))
 
 
+# ---------------------------------------------------------------- the pattern: PHRASE, DRIFT, PATTERN, HUMAN
+def ghost_rows(r, nsteps):
+    """what the ghost did at each of the first nsteps steps: the slice it cut to (-1 none), the section that sounded, the
+    keys it held (a key answers one block after its step)"""
+    t = r.t
+    ks = all_steps(t)
+    rows = {}
+    for a, b in zip(ks[:-1], ks[1:]):
+        pg = 0
+        for v in t["pads_ghost"][a + 1:b + 1]:
+            pg |= int(v)
+        rows[int(t["steps"][a])] = (int(t["ghost_slice"][a:b].max()), int(t["brk"][min(a + 3, b - 1)]), pg)
+    return [rows.get(g) for g in range(nsteps)]
+
+
+def parts(rows):
+    """the rows in parts of two bars"""
+    return [tuple(rows[i * 16:(i + 1) * 16]) for i in range(len(rows) // 16)]
+
+
+def test_pattern():
+    """What plays by chance is a pattern that comes round. PHRASE is how long it is. DRIFT is how fast it moves on: at
+    0 never, between a part at a time and each change heard twice, at 100 nothing comes back. PATTERN names the dice,
+    whatever PLAY rolled. HUMAN softens played hits and changes none. RESET and PLAY start a pattern from the top. The
+    rules go by the same phrase and the same drift."""
+    out, ok = [], True
+    bars = 48
+    def go(extra="", seed=11, bars=bars, play="seed"):
+        r = Run(start(0, f"set GHOST 80\nset COLORS 50\n{extra}{play} {seed}\n") + f"wait {bars * 4 + 1}b\n", block=64)
+        return r, parts(ghost_rows(r, bars * 8))
+    # PHRASE, with DRIFT at 0: the ghost's two, four, eight or sixteen bars come round, and nothing shorter does
+    rounds = []
+    for ph in range(4):
+        _, pt = go(f"set DRIFT 0\nset PHRASE {ph}\n")
+        n = 1 << ph
+        busy = np.mean([row[0] >= 0 or row[2] != 0 for part in pt for row in part])
+        rounds.append(bool(all(pt[i] == pt[i % n] for i in range(len(pt))) and len(set(pt[:n])) == n and busy > 0.3))
+    ok &= all(rounds)
+    out.append(f"DRIFT 0: the ghost's 2, 4, 8 and 16 bars come round for {bars} bars, each of their parts its own: {rounds}")
+    # DRIFT between: a phrase is heard twice before it may change, it does change, and a part at a time
+    _, pt = go("set DRIFT 50\n")
+    phr = [tuple(pt[i:i + 2]) for i in range(0, len(pt), 2)]
+    pairs = all(phr[i] == phr[i + 1] for i in range(0, len(phr) - 1, 2))
+    moved = sum(phr[i] != phr[i + 2] for i in range(0, len(phr) - 2, 2))
+    one = sum((phr[i][0] != phr[i + 2][0]) != (phr[i][1] != phr[i + 2][1]) for i in range(0, len(phr) - 2, 2))
+    # ... and at 100 no two bars come back
+    _, p100 = go("set DRIFT 100\n")
+    fresh = len(set(p100))
+    drift = pairs and 1 <= moved and one >= 1 and fresh >= len(p100) - 1
+    ok &= drift
+    out.append(f"DRIFT 50: every phrase twice before the next: {pairs}; it moved on {moved} times in {len(phr) // 2 - 1}, {one} of them "
+               f"in one of its two parts alone; DRIFT 100: {fresh} different two-bar parts in {len(p100)}")
+    # PATTERN: the dice by their number, whatever PLAY rolled; PLAY's own roll of that number is the same performance
+    a, _ = go("set PATTERN 37\n", seed=1, bars=16)
+    b, _ = go("set PATTERN 37\n", seed=2, bars=16)
+    c, _ = go("", seed=37, bars=16, play="pseed")
+    d, _ = go("set PATTERN 38\n", seed=1, bars=16)
+    named = np.array_equal(a.x, b.x) and np.array_equal(a.x, c.x) and not np.array_equal(a.x, d.x)
+    ok &= named
+    out.append(f"PATTERN 37 is the same sound whatever PLAY rolled, the sound of PLAY rolling 37, and not PATTERN 38's: {named}")
+    # RESET, and STOP and PLAY: the pattern from the top (DRIFT 100 has moved every part on by then)
+    top, tp = go("set DRIFT 100\nset PATTERN 5\n", bars=8)
+    r = Run(start(0, "set GHOST 80\nset COLORS 50\nset DRIFT 100\nset PATTERN 5\n") + "wait 37b\nmark here\nreset\nwait 33b\nstop\nwait 3b\nmark again\nplay\nwait 33b\n", block=64)
+    x = r.x[r.marks["here"]:]
+    n = min(len(x), len(top.x))
+    k0 = int(np.searchsorted(r.t["frame"], r.marks["again"]))
+    sub = {c: v[k0:] for c, v in r.t.items()}
+    class Tail:
+        t = sub
+    again = parts(ghost_rows(Tail, 64))
+    restart = n > 300000 and np.array_equal(x[:n], top.x[:n]) and again[:3] == tp[:3]
+    ok &= restart
+    out.append(f"RESET in bar 10 is the pattern from its first bar, to the sample, and so is the next PLAY, step for step: {restart}")
+    # HUMAN: the same cuts at the same steps, softer at some and louder at none; the groove itself is not touched
+    h0, r0 = go("set DRIFT 0\nset GHOST 100\nset COLORS 0\nset WARPS 0\nset ROLLS 0\nset HUMAN 0\n", bars=16)
+    h1, r1 = go("set DRIFT 0\nset GHOST 100\nset COLORS 0\nset WARPS 0\nset ROLLS 0\nset HUMAN 100\n", bars=16)
+    ks = all_steps(h0.t)
+    fr = [int(h0.t["frame"][k]) for k in ks][:129]
+    gap = [db(np.sqrt((h1.mono[a:b] ** 2).mean()) + 1e-9) - db(np.sqrt((h0.mono[a:b] ** 2).mean()) + 1e-9) for a, b in zip(fr[:-1], fr[1:])]
+    cut = [row[0] >= 0 for part in r0 for row in part]
+    soft = sum(g < -3.0 for g, c in zip(gap, cut) if c)
+    p0 = Run(start(0, "set HUMAN 0\n") + "wait 16b\n")
+    p1 = Run(start(0, "set HUMAN 100\n") + "wait 16b\n")
+    human = r0 == r1 and soft >= 8 and max(gap) < 1.0 and sum(cut) > 40 and np.array_equal(p0.x, p1.x) and not np.array_equal(h0.x, h1.x)
+    ok &= human
+    out.append(f"HUMAN 100: the ghost's {sum(cut)} cuts in 16 bars are the same ones, {soft} of them over 3 dB softer, no step louder "
+               f"(most {max(gap):+.1f} dB), the groove alone untouched: {human}")
+    # the rules: JAM's pattern is PHRASE long, stays at DRIFT 0 and is gone at 100
+    def jam(extra, bars=32):
+        r = Run(DRY + sel(0) + f"seed 7\nfx 1 JAM\nkset 1 CHANCE 50\nkset 1 SIZE 0\nlock 1\n{extra}store\nreset\nplay\nwait {bars * 4 + 1}b\n", block=32)
+        row = step_rows(r)
+        return parts([row[g][:2] for g in range(bars * 8)])
+    rule = []
+    for ph in (0, 1, 2):
+        pt = jam(f"set DRIFT 0\nset PHRASE {ph}\n")
+        n = 1 << ph
+        rule.append(all(pt[i] == pt[i % n] for i in range(len(pt))) and len(set(pt[:n])) == n)
+    pt = jam("set DRIFT 100\n")
+    rule.append(len(set(pt)) >= len(pt) - 1)
+    pt = jam("set DRIFT 50\n")
+    phr = [tuple(pt[i:i + 2]) for i in range(0, len(pt), 2)]
+    rule.append(all(phr[i] == phr[i + 1] for i in range(0, len(phr) - 1, 2)) and len(set(phr)) > 1)
+    ok &= all(rule)
+    out.append(f"a rule (JAM) comes round with a phrase of 2, 4 and 8 bars at DRIFT 0, never at 100, and in pairs at 50: {rule}")
+    say("pattern", bool(ok), "; ".join(out))
+
+
+def test_autofill():
+    """The fill that comes by itself (the FILL page): at the end of every EVERY bars, SIZE long, CHANCE often, and
+    THEN the kit's next groove or another. A kit with no fill: the ghost goes all in for it. The hand's FILL is as it
+    was. The sound is at the playhead through it."""
+    out, ok = [], True
+    kit = KITS[0]
+    a, fl = kit.sec[0], kit.fill[0]
+    # EVERY 4 BARS, each SIZE: the last quarter, half and whole of every fourth bar, and nowhere else
+    sizes = []
+    for size, n in ((0, 2), (1, 4), (2, 8)):
+        r = Run(start(a, f"set FEVERY 2\nset FSIZE {size}\n") + "wait 49b\n", block=32)
+        p = step_brk(r.t, 0, 96)
+        sizes.append(all(p[s] == (fl if s % 32 >= 32 - n else a) for s in p) and set(range(1, 95)) <= set(p))
+        if size == 1:
+            fok, fbad, _, _, _ = follow(r)
+    every = []
+    for ev, n in ((1, 16), (2, 32), (3, 64), (4, 128)):
+        r = Run(start(a, f"set FEVERY {ev}\n") + "wait 129b\n", block=64)
+        p = step_brk(r.t, 0, 256)
+        every.append(sorted(s for s in p if p[s] == fl) == [s for s in range(256) if s % n >= n - 4])
+    off = Run(start(a) + "wait 33b\n", block=64)
+    never = set(step_brk(off.t, 0, 64).values()) == {a}
+    ok &= all(sizes) and all(every) and never and fbad == 0 and fok > 5000
+    out.append(f"EVERY 4 BARS: the fill takes the last quarter, half and whole of every fourth bar and nothing else: {sizes}; EVERY 2, 4, 8 "
+               f"and 16 BARS each on its bar: {every}; OFF: none: {never}; the sound is at the playhead through it ({fok} windows, {fbad} off)")
+    # CHANCE: 0 never, 50 some of them and the same ones with the same dice, others with other dice
+    def which(chance, seed):
+        r = Run(start(a, f"set FEVERY 1\nset FCHANCE {chance}\nseed {seed}\n") + "wait 129b\n", block=64)
+        p = step_brk(r.t, 0, 256)
+        return sorted({s // 16 for s in p if p[s] == fl})
+    c0, c50, c50b, c50c = which(0, 3), which(50, 3), which(50, 3), which(50, 4)
+    chance = c0 == [] and 4 <= len(c50) <= 12 and c50 == c50b and c50 != c50c
+    ok &= chance
+    out.append(f"CHANCE 0: none; CHANCE 50: {len(c50)} of 16, the same ones with the same dice and others with other dice: {chance}")
+    # THEN: the same groove, the kit's next one round and round, or another one each time
+    def after(then, extra=""):
+        r = Run(start(a, f"set FEVERY 1\nset FTHEN {then}\nseed 3\n{extra}") + "wait 129b\n", block=64)
+        ks = new_steps(r.t)
+        return [int(r.t["sect"][k]) for k in ks if r.t["steps"][k] % 16 == 0 and r.t["steps"][k] <= 240]
+    stay, nxt, anyo = after(0), after(1), after(2)
+    then = (set(stay) == {0} and nxt == [(i + 1) % kit.nsec for i in range(len(nxt))] and len(nxt) == 15
+            and all(x != y for x, y in zip([0] + anyo, anyo)) and len(set(anyo)) == kit.nsec)
+    # ... and a fill by hand leaves the groove where it is
+    h = Run(start(a, "set FTHEN 1\n") + "wait 9.3b\nfill on\nwait 0.1b\nfill off\nwait 14.6b\n", block=32)
+    hand = set(int(v) for v in h.t["sect"]) == {0} and fl in set(step_brk(h.t, 0, 40).values())
+    ok &= then and hand
+    out.append(f"THEN: STAY keeps the groove, NEXT goes A B C A through {len(nxt)} fills, ANY is another one every time: {then}; a fill by "
+               f"hand leaves the groove where it is: {hand}")
+    # a kit with no fill: the ghost goes all in for those steps, and for no others
+    none = next(k for k in KITS if not k.nfill)
+    n = Run(start(none.sec[0], "set FEVERY 1\nset FSIZE 2\n") + "wait 65b\n")
+    ks = new_steps(n.t)
+    st = n.t["steps"][ks]
+    busy = (n.t["pads_ghost"][ks] != 0) | (n.t["ghost_slice"][ks] >= 0)
+    inside = busy[(st % 16 >= 9) & (st < 128)].mean()
+    outside = busy[(st % 16 >= 1) & (st % 16 < 8) & (st < 128)].mean()
+    allin = inside > 0.5 and outside == 0 and set(int(v) for v in n.t["brk"]) <= set(none.sec)
+    ok &= allin
+    out.append(f"a kit with no fill: the ghost touched {100 * inside:.0f} % of the steps of every second bar and none of the others: {allin}")
+    say("autofill", bool(ok), "; ".join(out))
+
+
 def test_blocks():
     a = Run(start(0, "set WIDTH 60\n") + "wait 16b\n", block=256).x
     b = Run(start(0, "set WIDTH 60\n") + "wait 16b\n", block=128).x
@@ -1004,7 +1186,7 @@ def test_hands():
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
-         test_blocks, test_idle,
+         test_pattern, test_autofill, test_blocks, test_idle,
          test_hands]
 
 if __name__ == "__main__":

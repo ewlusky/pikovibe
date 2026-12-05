@@ -64,7 +64,7 @@ static inline float f_tanh(float x)
     float x2 = x * x;
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
 }
-static uint32_t rng = 0x1234abcdu, rng_seed = 0x1234abcdu;
+static uint32_t rng = 0x1234abcdu, rng_seed = 0x1234abcdu, seed_rolled = 0x1234abcdu;
 static inline uint32_t rnd_u(void)
 {
     uint32_t x = rng;
@@ -225,12 +225,15 @@ void pv_lock_put(int16_t *v, int key, int level)
 }
 void pv_scenes_grow(int16_t *rows, int n, int from)
 {
-    int i, j;
-    if (from <= 0 || from >= P_COUNT)
+    int i, j, o;
+    if (from < PV_NGLOBAL_33 || from > PV_COUNT_33)
         return;
-    for (i = n - 1; i >= 0; i--)                           /* the last row first: a row only ever moves up */
-        for (j = P_COUNT - 1; j >= 0; j--)
-            rows[i * P_COUNT + j] = (int16_t)(j < from ? rows[i * from + j] : 0);
+    for (i = n - 1; i >= 0; i--)                           /* the last row first, each from its end: a number only */
+        for (j = P_COUNT - 1; j >= 0; j--) {               /* ever moves up, never onto one still to be read */
+            o = j < PV_NGLOBAL_33 ? j : j - (P_NGLOBAL - PV_NGLOBAL_33);   /* where the old scene had it */
+            rows[i * P_COUNT + j] = (int16_t)(j >= PV_NGLOBAL_33 && j < P_NGLOBAL ? pv_pinfo[j].def   /* a new setting */
+                                              : o < from ? rows[i * from + o] : 0);
+        }
 }
 void pv_fix(int16_t *v)
 {
@@ -436,6 +439,7 @@ static uint32_t keep_t;                  /* the step KEEP took its two bars at *
 /* FILL: the button is down; a press no step has seen yet; the kit's fill plays (to the bar line); which of its fills;
  * the kit has none, so the ghost goes all in instead */
 static uint8_t fill_on, fill_req, fill_run, fill_i, ghost_full;
+static uint8_t af_run;                   /* a fill that came by itself (the FILL page) is on its way to the bar line */
 
 /* time: one signed speed a sample for every head */
 static float TM[PV_MAXBLOCK], GE[PV_MAXBLOCK];
@@ -580,6 +584,7 @@ static inline int base_slice(void)
     s = loop_start + (base_step < 0 ? 0 : base_step);
     return s & (PV_NSL - 1);
 }
+static float hm_lp = 1.0f;               /* HUMAN: the tone of the played hit about to start (1 = as recorded) */
 /* A slice at this step. Played (a key, the ghost, a roll: who 1 to 3) it starts on its hit. The break itself (who 0)
  * is not cut at all: it is the recording as it was played, the drummer's own timing and swing included, so a head
  * that is already on the break's own time just carries on. Coming back from somewhere else it lands where the
@@ -592,7 +597,8 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
     float u = sl_unit(b), st, lag = 0.0f;
     head_t *h = &HD[cur];
     if (who != 0) {
-        trig(bi, s, sl_start(b, s) + frac * u, amp, sl_pan(b, s, who), 1.0f, 1.0f, XF);
+        trig(bi, s, sl_start(b, s) + frac * u, amp, sl_pan(b, s, who), 1.0f, hm_lp, XF);
+        hm_lp = 1.0f;
         return;
     }
     st = ((float)s + frac) * u;
@@ -780,9 +786,23 @@ static int8_t rat_s, rat_bi;
 static uint8_t ui_dice;                  /* what a rule did at this step, for the screen */
 static int lock_now(int k);
 
+/* The dice's memory. What plays by chance (the ghost, the rules, the part locks) is a pattern: PHRASE long, in parts
+ * of two bars (a groove's length), and each part is the same every time it comes round, because its dice are asked by
+ * the pattern's seed, the part's place and how often that part has been rolled again. DRIFT says how often that is:
+ * when the phrase has come round twice (so a change is heard twice before the next), each part moves on with that
+ * chance; at 100 every part does, every time. Nothing moves under KEEP, and the two bars it took may lie across a
+ * part's edge: what was before that edge is asked as it was then (dvp, lkvp). PLAY and RESET start from the top. */
+static uint8_t dv[8], dvp[8];            /* how often each part of the phrase has been rolled again; before the last edge */
+static uint8_t lkv[PV_NKEYS], lkvp[PV_NKEYS];   /* ... and each key's part lock */
+static uint32_t dp_at;                   /* the step of the last edge */
 static void rules_clear(void)                              /* PLAY and RESET: every rule from its beginning */
 {
     memset(&RS, 0, sizeof RS);
+    memset(dv, 0, sizeof dv);
+    memset(dvp, 0, sizeof dvp);
+    memset(lkv, 0, sizeof lkv);
+    memset(lkvp, 0, sizeof lkvp);
+    dp_at = 0;
     RS.fx = -1;
     RS.ch_off = -1;
     RS.wk_ph = RS.eu_ph = 0xFF;
@@ -791,13 +811,33 @@ static void rules_clear(void)                              /* PLAY and RESET: ev
     rs_keep = RS;
     rat_n = rat_k = 0;
 }
-static inline uint32_t rule_lane(uint32_t tag) { return dice_lane(rng_seed, tag); }   /* a rule's own dice */
+static inline uint32_t ph_shift(void) { return 4u + (uint32_t)ival(P_PHRASE); }   /* a phrase: two to this power, in steps */
+static inline uint32_t dice_var_at(uint32_t step)
+{
+    return (kept && step < dp_at ? dvp : dv)[((step & ((1u << ph_shift()) - 1u)) >> 4) & 7u];
+}
+/* a rule's own dice, for the part of the phrase it is in */
+static inline uint32_t rule_step(void);
+static inline uint32_t rule_lane(uint32_t tag) { return dice_lane(rng_seed + 0x9e3779b1u * dice_var_at(rule_step()), tag); }
 static inline uint32_t rule_p(float p)                     /* a chance 0..1 as the dice take it: 0 never, 65536 always */
 {
     return p <= 0.0f ? 0u : p >= 1.0f ? 65536u : (uint32_t)(p * 65536.0f);
 }
 /* the step the rules go by: the clock's, or under KEEP the step of the kept two bars that this one repeats */
 static inline uint32_t rule_step(void) { return kept ? keep_t - ((keep_t - gstep) & 15u) : gstep; }
+/* HUMAN: a hit of the ghost's or of a rule's as a hand would play it at this step, softer and duller by dice that come
+ * round with the phrase; mostly nearly as it was, now and then a ghost note, and less so on the beat */
+static float human(float amp)
+{
+    float h = pct(P_HUMAN), r;
+    uint32_t st = rule_step() & ((1u << ph_shift()) - 1u);
+    if (h <= 0.0f)
+        return amp;
+    r = (float)dice_u16(rule_lane(0x48554d4eu), 0u, st) * (1.0f / 65536.0f);
+    r *= (st & 1u) ? r : 0.5f * r;
+    hm_lp = 1.0f - 0.7f * h * r;
+    return amp * (1.0f - 0.75f * h * r);
+}
 /* The rule in force at this step, -1 none. A lock is asked as it is at this step (keys_update hears of a part lock's
  * beat a block later). A kept pattern holds its keys in the ghost's name: that is no new roll. */
 static int rule_pick(void)
@@ -837,7 +877,7 @@ static inline float euclid_amp(float x) { return 0.55f + 0.45f * x; }   /* EUCLI
 /* LIFE: the cells alive to begin with, n of the sixteen, the ones the dice rank first: more START adds to them */
 static uint16_t life_start(int n)
 {
-    uint32_t lane = rule_lane(0x4C494645u);
+    uint32_t lane = dice_lane(rng_seed, 0x4C494645u);
     uint16_t c = 0;
     for (uint32_t i = 0; i < PV_NSL; i++)
         if (dice_rank(lane, 0u, i, PV_NSL) < (uint32_t)n)
@@ -860,7 +900,7 @@ static uint16_t life_next(uint16_t c)                      /* a generation on, t
 static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
 {
     const pv_brk_t *b = &BR[cur_brk];
-    uint32_t now = rule_step(), ph = now & 31u, phr = (now >> 5) & 0x7Fu, lane;   /* the phrase: four bars */
+    uint32_t now = rule_step(), sh = ph_shift(), ph = now & ((1u << sh) - 1u), phr = (now >> sh) & 0x7Fu, lane;   /* the phrase */
     int t = s, i, begins = fx != RS.fx;
     float x = rl_x;
     RS.fx = (int8_t)fx;
@@ -892,7 +932,7 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
             range = step;
         if (RS.wk_ph != phr) {
             RS.wk_ph = (uint8_t)phr;
-            RS.wk_o = 0;                                   /* every four bars from its own place again */
+            RS.wk_o = 0;                                   /* every phrase from its own place again */
         }
         if (ph != 0u && ph % (uint32_t)step == 0u && dice_hit(lane, (uint32_t)step, w, rule_p(0.3f + 0.7f * x))) {
             int dir = dice_roll(lane, (uint32_t)step + 8u, w) & 1u ? step : -step;
@@ -954,7 +994,7 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
             hits = steps;
         if (RS.eu_ph != phr) {
             RS.eu_ph = (uint8_t)phr;
-            RS.eu_k = 0;                                   /* every four bars from the groove's first drum again */
+            RS.eu_k = 0;                                   /* every phrase from the groove's first drum again */
         }
         p = (now + (uint32_t)steps - (uint32_t)(fint(FX_EUCLID, 2) % steps)) % (uint32_t)steps;
         if ((p * (uint32_t)hits) % (uint32_t)steps >= (uint32_t)hits)
@@ -1063,7 +1103,7 @@ static int g_throw(int fam, int to_end, int snare)
         return 0;
     f = &pv_fx[key_fx[key]];
     len = f->glo + rn(f->ghi - f->glo + 1);
-    if (fam != FAM_COLOR && len > to_end)                  /* what bends time ends with the bar */
+    if (len > to_end)                                      /* a press ends with its two bars: the next have dice of their own */
         len = to_end;
     if (len < 1)
         len = 1;
@@ -1099,10 +1139,11 @@ static int g_throw(int fam, int to_end, int snare)
     g_press(key, len, a, b);
     return len;
 }
-/* how ready the phrase is for something to happen: little on the downbeats, most at the end of every second bar */
+/* how ready the phrase is for something to happen: little on the downbeats, most at the end of its every second two
+ * bars (a phrase of two bars has no second: each time round is to be the same) */
 static float phrase_w(uint32_t g)
 {
-    uint32_t p = g & 15u, second = (g >> 4) & 1u;
+    uint32_t p = g & 15u, second = (g >> 4) & 1u & (ph_shift() - 4u ? 1u : 0u);
     if (p == 0u)
         return 0.12f;
     if (p == 8u)
@@ -1162,10 +1203,34 @@ static void ghost_cut(float g)
     }
     g_cut_left = rn(4) == 0 ? 2 : 1;
 }
+/* Two bars begin: which parts of the phrase move on (DRIFT), and the ghost's dice for this one. Nothing of the ghost's
+ * is carried in from the two bars before, so these two are the same every time they come round. */
+static void dice_part(void)
+{
+    uint32_t sh = ph_shift(), part = (gstep >> 4) & ((1u << (sh - 4u)) - 1u), pass = gstep >> sh, cyc = gstep >> 4;
+    uint32_t d = (uint32_t)ival(P_DRIFT), p = d * 65536u / 100u, lane = dice_lane(rng_seed, 0x44524654u), k;
+    memcpy(dvp, dv, sizeof dvp);
+    memcpy(lkvp, lkv, sizeof lkvp);
+    dp_at = gstep;
+    if (part == 0u && pass && (d >= 100u || !(pass & 1u)))
+        for (k = 0; k < 8u; k++)
+            dv[k] = (uint8_t)(dv[k] + dice_hit(lane, k, pass, p));
+    if (cyc && (d >= 100u || cyc % PV_LOCK_HOLD == 0u))
+        for (k = 0; k < PV_NKEYS; k++)
+            lkv[k] = (uint8_t)(lkv[k] + dice_hit(lane, 16u + k, cyc, p));
+    rng = dice_roll(lane, dv[part & 7u], 64u + part) | 1u;
+    memset(key_gh, 0, sizeof key_gh);
+    memset(g_left, 0, sizeof g_left);
+    memset(g_rest, 0, sizeof g_rest);
+    g_cut_slice = g_cut_brk = -1;
+    g_cut_left = 0;
+}
 static void ghost_step(void)
 {
     float g = ghost_full ? 1.0f : ghost_amt, w = phrase_w(gstep), rest_k;
     int p, i, len, to_end = 16 - (int)(gstep & 15u);
+    if (!(gstep & 15u) && !kept)
+        dice_part();
     /* what is running moves on */
     for (p = 0; p < PV_NKEYS; p++)
         if (g_left[p]) {
@@ -1259,13 +1324,34 @@ static void step_begin_len(void)
 }
 /* Which of the kit's sections this step plays. A fill starts at the step after FILL is pressed and runs to the bar
  * line; with FILL still down there it goes on, with the kit's other fill if it has two. A new SECTION waits for the
- * fill to end, so FILL and then OCT+ is a fill into the next groove. A kit with no fill has the ghost go all in. */
+ * fill to end, so FILL and then OCT+ is a fill into the next groove. A kit with no fill has the ghost go all in.
+ * The FILL page has the fill come by itself: in the last bar of EVERY so many, for the last SIZE of it, when the
+ * pattern's dice allow it (CHANCE); and THEN the groove stays, or SECTION moves on as if OCT+ had been pressed. */
 static void section_step(void)
 {
     const pv_kit_t *k;
-    int want;
+    int want, ev = ival(P_FEVERY);
     cur_kit = ival(P_KIT);
     k = &KT[cur_kit];
+    if (af_run && (!run || (gstep & 7u) == 0u)) {          /* a fill that came by itself has reached the bar line */
+        int then = ival(P_FTHEN), sc = ival(P_SECT);
+        af_run = 0;
+        if (run && then && k->nsec > 1) {
+            if (then == 1) {
+                sc = (sc + 1) % k->nsec;
+            } else {
+                int o = (int)dice_pick(dice_lane(rng_seed, 0x46494c4cu), 1u, gstep >> 3, (uint32_t)(k->nsec - 1));
+                sc = o >= sc ? o + 1 : o;
+            }
+            pv_val[P_SECT] = (int16_t)sc;
+        }
+    }
+    if (run && ev && !fill_on && !fill_run) {
+        uint32_t bar = gstep >> 3;
+        if (((bar + 1u) & ((1u << ev) - 1u)) == 0u && (gstep & 7u) == 8u - (2u << ival(P_FSIZE)) &&
+            dice_hit(dice_lane(rng_seed, 0x46494c4cu), 0u, bar, (uint32_t)ival(P_FCHANCE) * 65536u / 100u))
+            fill_req = af_run = 1;
+    }
     if (fill_run && (!run || !k->nfill || (gstep & 7u) == 0u)) {
         if (run && k->nfill && fill_on)
             fill_i++;
@@ -1277,7 +1363,7 @@ static void section_step(void)
         fill_i = 0;
     }
     fill_req = 0;
-    ghost_full = (uint8_t)(fill_on && !k->nfill);
+    ghost_full = (uint8_t)((fill_on || af_run) && !k->nfill);
     want = ival(P_SECT);
     if (!fill_run)
         cur_sect = want;
@@ -1393,7 +1479,7 @@ static void step_tick(void)
             return;
         }
         if (rule >= 0 && (t != s || bi != cur_brk || amp != 1.0f)) {
-            trig_slice_at(bi, t, 0.0f, amp, who);
+            trig_slice_at(bi, t, 0.0f, who ? human(amp) : amp, who);
             if (mine) {
                 rec.slice = (int8_t)t;
                 rec.brk = (int8_t)(bi != cur_brk ? bi : -1);
@@ -1405,7 +1491,9 @@ static void step_tick(void)
         } else if (g_cut_slice >= 0) {
             bi = g_cut_brk >= 0 ? g_cut_brk : cur_brk;
             t = g_cut_slice;
-            trig_slice_at(bi, t, 0.0f, PA_WHO(g_act) >= 0 ? g_amp : 1.0f, PA_WHO(g_act) >= 0 ? PA_WHO(g_act) : 2);
+            who = PA_WHO(g_act) >= 0 ? PA_WHO(g_act) : 2;
+            amp = PA_WHO(g_act) >= 0 ? g_amp : 1.0f;
+            trig_slice_at(bi, t, 0.0f, who ? human(amp) : amp, who);
             if (PA_WHO(g_act) >= 0) {
                 ui_dice = PV_DICE_CUT;
                 HD[cur].life = -1;                         /* (a rule's: it sounds until the next thing starts) */
@@ -1664,8 +1752,9 @@ static void apply(int n)
 /* A key locked part of the way (K4 between its ends) has its effect on for two, four or six of the eight beats of a
  * two-bar phrase. The dice (pv_dice.h) rank the phrase's beats for the key, each key its own way, and the lock says
  * how many from the top are on: more lock adds beats to the ones already there, less takes the same ones away. A
- * ranking is held for PV_LOCK_HOLD phrases before the next one comes, so what the dice did is heard again before it
- * changes. They are the ghost's dice (pv_seed): PLAY rolls them, RESET starts the same ones from the top. KEEP holds
+ * ranking is held for PV_LOCK_HOLD phrases at least, so what the dice did is heard again before it changes, and then
+ * for as long as DRIFT leaves it (dice_part). They are the pattern's dice: PLAY rolls them, unless PATTERN names them,
+ * and RESET starts the same ones from the top. KEEP holds
  * the two bars it took, the part locks' beats among them. Stopped, the beats are counted on the clock that never
  * stops, so a part lock still comes and goes under a slice played by hand. */
 static uint32_t lock_step(void)                            /* the step whose beat the part locks go by */
@@ -1694,7 +1783,7 @@ static int lock_now(int k)                                 /* is key k's lock ho
     if (level <= 0 || level >= PV_LOCK_ON)
         return level > 0;
     beat = lock_step() >> 1;
-    var = dice_var(beat / PV_LOCK_BEATS, PV_LOCK_HOLD);
+    var = (run && kept && lock_step() < dp_at ? lkvp : lkv)[k];
     if (lk_lv[k] != level || lk_var[k] != var || lk_seed[k] != rng_seed) {
         lk_lv[k] = (uint8_t)level;
         lk_var[k] = var;
@@ -1711,7 +1800,7 @@ int pv_lock_beats(int key, int *beat)
         *beat = (int)(b % PV_LOCK_BEATS);
     if (level <= 0 || level >= PV_LOCK_ON)
         return 0;
-    return (int)lock_pattern(rng_seed, key, level, dice_var(b / PV_LOCK_BEATS, PV_LOCK_HOLD));
+    return (int)lock_pattern(rng_seed, key, level, lkv[key]);
 }
 
 /* ================================================================ the keys ======================================== */
@@ -1886,7 +1975,8 @@ void pv_ev_reset(const int16_t *v)
     scene_ptr = v;
     ev_put(0, EV_RESET, 0, 0, 0);
 }
-void pv_seed(uint32_t s) { rng = rng_seed = s ? s : 1u; }
+void pv_seed(uint32_t s) { seed_rolled = rng = rng_seed = s ? s : 1u; }
+uint32_t pv_pattern_seed(int n) { return dice_lane(0x50415454u, (uint32_t)n); }
 
 static void lib_clear(void);
 static void ghost_clear(void)
@@ -1917,7 +2007,7 @@ static void do_reset(void)
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
     kept = 0;
-    fill_on = fill_req = fill_run = fill_i = ghost_full = 0;
+    fill_on = fill_req = fill_run = fill_i = ghost_full = af_run = 0;
     ghost_clear();
     rng = rng_seed;
     nz = 0x9e3779b9u;
@@ -2249,6 +2339,8 @@ static void time_fill(int i0, int m)
 /* ================================================================ the block ====================================== */
 void pv_begin(int n)
 {
+    int pn = ival(P_PATTERN);
+    rng_seed = pn ? pv_pattern_seed(pn) : seed_rolled;     /* the dice: the pattern the scene names, or what PLAY rolled */
     blk_n = n < 1 ? 1 : n > PV_MAXBLOCK ? PV_MAXBLOCK : n;
     vb_cur ^= 1;
     events();
@@ -3175,7 +3267,7 @@ void pv_main(int n)
         head_t *h = &HD[cur];
         pv_ui.run = run;
         pv_ui.keep = kept;
-        pv_ui.fill = (uint8_t)(fill_on || fill_req || fill_run);
+        pv_ui.fill = (uint8_t)(fill_on || fill_req || fill_run || af_run);
         pv_ui.kit = (uint8_t)cur_kit;
         pv_ui.sect = (uint8_t)cur_sect;
         pv_ui.step = (uint8_t)(gstep & 15u);

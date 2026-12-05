@@ -82,7 +82,8 @@ is a locked key that comes and goes by the beat.
 - **Exact, not a coin per beat.** A 25 % lock that flips a coin each beat is silent for two bars one time in ten and
   solid another. Here the eight beats of two bars are ranked by the key's dice and the first two, four or six are
   the effect's. More lock only adds beats.
-- **The pattern plays twice** (`PV_LOCK_HOLD`), four bars, then the dice rank the beats again.
+- **The pattern plays twice** (`PV_LOCK_HOLD`), four bars, then the dice rank the beats again. (Since 3.4: twice at
+  least, and then for as long as DRIFT leaves it.)
 - **Easy to clear, easy to keep.** The dice are the ghost's seed: PLAY rolls new ones, RESET replays, FX frees, and
   KEEP holds the pattern of the two bars it keeps, with everything else it holds.
 - **It is seen.** The key's light is at half on its beats and dark between them (a locked key is steady, a free one
@@ -141,8 +142,68 @@ Small things with it: EUCLID's hits answer pressure with their level; the manual
 nobody on the FM-1 could read) are out of the image, which pays for most of the rules; 3.2's dice are used as they
 are.
 
-Proposed next, none of it decided: a ghost whose phrase repeats and drifts a bar at a time, an auto-fill that can
-lead into the next groove, and a little human unevenness on repeats.
+## What 3.4 changed, and why
+
+Until 3.4 the ghost was the one thing here that never came back: it drew from a generator that only moved on, so a
+good bar was gone for good unless KEEP caught it, and there was no knob between "all new, always" and "frozen". The
+rules and the part locks already rolled stateless dice and came round. 3.4 puts the ghost on the same footing and
+gives the three of them one page (LFO pressed a second time, DICE):
+
+| Knob | What it is |
+|---|---|
+| **PATTERN** | which dice. NEW: every PLAY rolls one of ninety-nine, and the screen shows its number. From NEW one click to the right keeps the one that plays; any other number is that pattern, at every PLAY and after a restart |
+| **DRIFT** | how fast the pattern moves on: 0 never, 100 nothing comes back, and between them now and then two bars of the phrase are rolled again and heard twice at least before the next change |
+| **PHRASE** | how long the pattern is: 2, 4, 8 or 16 bars |
+| **HUMAN** | the ghost's and the rules' hits softer and duller on some steps, hardly at all on the beat, by a pattern that comes round with the phrase |
+
+How, and why this way:
+
+- **The ghost's dice begin again every two bars.** A phrase is made of parts of two bars (a groove's length, and the
+  length KEEP and the part locks already go by). At each part's first step the ghost's generator is seeded from the
+  pattern, the part's place in the phrase and how often that part has been rolled again (`dice_part`), nothing the
+  ghost was doing is carried in, and nothing it starts runs past the part's end. So a part is the same every time it
+  comes round, and it stays the same while its neighbours change. The cost is one seed every two bars; the ghost's
+  own code is as it was.
+- **DRIFT is a counter a part.** Rolling a part again is adding one to its counter, which every roll of that part is
+  asked with (the rules' lanes and the part locks' rankings as well as the ghost's seed). The counters move only when
+  the phrase has come round twice, each with DRIFT's chance, so a change is always heard twice before the next, the
+  idea 3.2's part lock began with. At 100 they move every time. They are the only state: PLAY and RESET clear them,
+  so the pattern starts from its first version, and nothing moves under KEEP (the two bars it took may lie across a
+  part's edge, so the counters as they were before the last edge are kept beside them).
+- **A pattern has a number because a seed has none you can say.** PLAY used to roll thirty-two bits nobody could
+  ask for again. Now it rolls a number from 1 to 99 and the seed is made from that, so "the one that was playing" is
+  something a knob can hold, a scene can save and a player can tell someone. NEW is the old behaviour, with the
+  number shown.
+- **HUMAN changes how hard, never what.** It asks stateless dice by the place in the phrase, so it does not disturb
+  the ghost's own rolls: the same cuts at the same steps, some of them softer (to a quarter) and darker (a one-pole
+  on the head), the off-beats more than the beats. The groove itself, and a slice under a finger, are not touched.
+- **PHRASE is the rules' phrase too.** JAM's windows, WALK's way home and EUCLID's bar count go by it, where 3.3 had
+  four bars fixed.
+
+**The fill that comes by itself.** While ARP is held the four knobs are the fill's own page (FILL): EVERY 2, 4, 8 or
+16 bars, CHANCE, SIZE (the last quarter, half or whole of that bar) and THEN (the same groove, the kit's next, any
+other). It is the fill ARP plays, started by the clock in the last bar of every EVERY, so everything proven of the
+fill holds: it lands on an eighth note, ends on the bar line, and a kit with no fill has the ghost go all in for
+it. THEN moves the SECTION setting at that bar line, as OCT+ would, so the lights and the screen follow, and a kit
+left alone with EVERY 8 BARS and THEN at NEXT walks through its grooves as a song does. A fill by hand never moves
+the groove. Whether a fill comes is a stateless roll of the bar's number, so the same pattern has the same fills.
+
+**No new buttons were needed, and two got a second job.** LFO again is the DICE page (its tab reads DICE, two pips
+say which of the two pages shows, the button's light blinks); ARP held is the FILL page for as long as it is down,
+the way a held black key is that key's page. `tools/check_map.py` holds both pages to the rules of the front ones:
+four knobs each with a job, no name used twice, the firmware must show them.
+
+**Old scenes are kept, and the new ones can be had.** The eight new numbers sit with the other panel settings, so
+the keys' numbers moved up: `pv_scenes_grow` moves a store of 3.1 (68 numbers a scene) or of 3.2 and 3.3 (70) into
+place and gives the new settings a fresh scene's values. That keeps a player's scenes over an update, and also
+means the update's own new factory scenes never show on a unit that has a store. So FX and SAVE held together bring
+the sixteen factory scenes back, as the running version has them (what was saved is gone; the manual says so).
+
+Factory scenes with the new things: 2 a fill every eight bars, 4 HUMAN and a fill every four, 5 (no fill in the
+kit) the ghost all in for half a bar every four, 6 a fill every eight bars and then its other groove, 7 a fast
+drift, 9 HUMAN and a fill at the end of some of its four bars, 12 nothing comes back and a short fill into another
+groove at the end of some second bars, 13 a phrase of sixteen bars, 14 PATTERN 14 with DRIFT at 0: two bars the dice
+wrote once.
 
 ## What the sources showed
 
@@ -277,9 +338,13 @@ work on.
 | Every effect of the library works, at a level that fits the others | each of the thirty-eight is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the eighty-three settings changes its effect's sound and no two of an effect's in the same way |
 | A lock is a hold | a locked key gives the very samples of the same key held without pressure |
 | The dice keep their promises | `test/dicetest.c`, twenty of them: the same answer to the same question, fair bits, lanes that do not follow each other, chance exact at its ends and within six sigma between, ranks a true ordering, a density that keeps exactly its count and restores exactly, variations that hold, a wanderer with no jumps |
-| A part lock is exact, repeats, and clears | at 25, 50 and 75 % the effect sounds on exactly 2, 4 and 6 of every 8 beats and not between them; more lock only adds beats; each pattern plays twice; the same seed gives the same samples and another seed other beats; KEEP holds the pattern, RESET restarts it; stopped it still comes and goes |
+| A part lock is exact, repeats, and clears | at 25, 50 and 75 % the effect sounds on exactly 2, 4 and 6 of every 8 beats and not between them; more lock only adds beats; each pattern plays twice at least, at DRIFT 0 it stays for good and at 100 none comes back; the same seed gives the same samples and another seed other beats; KEEP holds the pattern, also across an edge where the dice moved, and RESET restarts it; stopped it still comes and goes |
 | The rules play what they say, come round, and can be kept | JAM, EUCLID and LIFE are written a second time in the test and the engine plays the same thing step for step; WALK keeps to its steps and range and is home every fourth bar; MARKOV at WILD 0 is the groove and never leaves a hole; CHAOS repeats every step at 0, every second at 30 and never at 100; the same dice give the same pattern; the sound is at the playhead in 99.8 % of the windows or more (the rest are a new start's first 3 ms) and within 1 dB of the groove; KEEP plays again what a held rule played, loops a locked rule's two bars and lets it go with FX; a part lock plays its rule on its beats only, from each beat's first step |
-| 3.1's saved scenes are kept | the bench grows packed rows of 68 numbers in place; in the simulator a store written as 3.1 wrote it starts with the scene, its settings and its locks as saved |
+| What plays by chance is a pattern, PHRASE long, that DRIFT moves on | at DRIFT 0 the ghost's steps (the slice it cut to, the section, the keys it held) are the same every time its 2, 4, 8 or 16 bars come round, for 48 bars, and no shorter round is; at 50 every phrase is heard twice before the next and the changes come a part at a time; at 100 no two bars come back; JAM does the same with a phrase of 2, 4 and 8 bars |
+| PATTERN names the dice | PATTERN 37 gives the same samples whatever PLAY rolled, the same as PLAY rolling 37, and not PATTERN 38's; RESET, and the next PLAY, start it from its first bar after DRIFT 100 has moved every part on |
+| HUMAN changes how hard, never what | at 100 the ghost's cuts are the same ones at the same steps, 28 of 60 over 3 dB softer, no step louder; with no ghost the samples are the same as at 0 |
+| The fill comes by itself where the FILL page says | at EVERY 4 BARS the fill takes exactly the last quarter, half or whole of every fourth bar; EVERY 2, 4, 8 and 16 each on its bar; CHANCE 0 never, 50 eight of sixteen, the same ones for the same dice; THEN goes A B C A or to another groove every time, and a fill by hand leaves the groove; a kit with no fill has the ghost all in for those steps alone; the sound is at the playhead through it |
+| The scenes of 3.1 and 3.3 are kept | the bench grows packed rows of 68 and of 70 numbers in place (the keys' numbers move up, the new settings start as a fresh scene's); in the simulator a store written as 3.1 or as 3.3 wrote it starts with the scene, its keys' effects and settings and its locks as saved, and FX with SAVE brings this version's factory scenes back |
 | A key takes any effect, and RESET brings the scene's back | a held key is given another effect mid-bar, then RESET: the next bars are the scene's own |
 | The ghost plays what is on the keys | with other effects put on the keys the ghost uses every one it may, never BUILD, and none of a family whose knob is at 0 |
 | The tape loop stays on the beat | measured over tempo changes |
@@ -300,6 +365,14 @@ row of steps shows a cut at all sixteen, and the level's shape no longer comes b
 groove 0.64) but does after four (0.93): the phrase. The load is 11 to 12 % with a rule held or locked and 16 % with
 JAM, SWEEP, CRUSH, COMB, ECHO and VERB all locked. LIFE (START up) shows its steps in pieces, EUCLID at five over
 eight its hits and its rests; FX frees the locks and RESET puts the key's own effect back.
+
+The 3.4 package as built, in the same emulator: it starts and plays (7 % load stopped, 11 to 14 % playing with the
+ghost turned up and the fill coming by itself). LFO twice is the DICE page with its tab's two pips. PLAY shows NEW
+and the number rolled (1, 7 and 40 on three starts); a click of K1 to the right says PATTERN 1 KEPT. With DRIFT at 0
+and PHRASE at 2 BARS the level's shape comes back after two bars (0.95) and after four (0.95), not after one
+(0.70); with DRIFT at 100 it does not (0.43 after two bars, 0.46 after four). ARP held shows the FILL page; with
+EVERY at 2 BARS and THEN at NEXT and no hand on ARP the fill came at the end of each two bars and the groove went
+on to B and to C. FX held with SAVE held put scene 1 back as the factory has it.
 
 ### On the real FM-1
 
