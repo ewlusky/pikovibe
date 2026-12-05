@@ -1227,10 +1227,28 @@ def test_qa_glide():
     say("qa glide", res < 0.05, f"BEND at GLIDE 100 let go: eight seconds on, the groove is the very groove it was (difference {res:.3f} of its level)")
 
 
+
+def test_qa_nofill_tap():
+    """FILL tapped on a kit with no fill, let go before the next eighth note: the ghost goes all in on the next eighth
+    note, as a kit with a fill plays its fill for a tap. (Until 3.5 FILL was read at the step alone on a kit with no
+    fill, so a tap between two steps was lost: nothing at all happened.)"""
+    none = next(k for k in KITS if not k.nfill)
+    n = Run(start(none.sec[0]) + "wait 9.3b\n" + "fill on\nwait 0.1b\nfill off\nwait 3.9b\n" * 6, block=32)
+    ks = new_steps(n.t)
+    st = n.t["steps"][ks]
+    busy = (n.t["pads_ghost"][ks] != 0) | (n.t["ghost_slice"][ks] >= 0)
+    taps = [19 + 8 * i for i in range(6)]                 # the step after each tap; what the ghost does there may
+    near = np.isin(st, [t + j for t in taps for j in range(3)])   # ring on for two steps more (as when FILL is held)
+    hit = sum(bool(busy[(st >= t) & (st < t + 3)].any()) for t in taps)
+    outside = int(busy[~near].sum())
+    say("qa no-fill tap", hit >= 3 and outside == 0,
+        f"a kit with no fill, FILL tapped six times for a fifth of a step between two steps: the ghost went all in after "
+        f"{hit} of the six taps, and on none of the {int((~near).sum())} steps away from them: {outside == 0}")
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_autofill, test_blocks, test_idle,
-         test_hands, test_qa_release, test_qa_glide]
+         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

@@ -1362,8 +1362,10 @@ static void section_step(void)
         fill_run = 1;
         fill_i = 0;
     }
+    /* (fill_req too: a press of FILL between two steps holds the next one, as a kit with a fill plays its fill. Until
+     * 3.5 a kit with no fill read FILL at the step alone, so a tap let go before the next eighth note was lost) */
+    ghost_full = (uint8_t)((fill_on || fill_req || af_run) && !k->nfill);
     fill_req = 0;
-    ghost_full = (uint8_t)((fill_on || af_run) && !k->nfill);
     want = ival(P_SECT);
     if (!fill_run)
         cur_sect = want;
