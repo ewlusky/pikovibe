@@ -2295,7 +2295,10 @@ static void time_fill(int i0, int m)
     }
     for (int i = i0; i < i0 + m; i++) {
         float st, tgt, lvl = 1.0f;
+        float dv_was = divem;
         divem += (dive_tgt - divem) * dive_c;
+        if (divem == dv_was)                               /* (a slow GLIDE stalls in floats up to 3 cents short of */
+            divem = dive_tgt;                              /* where it goes, and the tape would stay off: it is there) */
         if (stop) {
             stopm -= brake_rate;
             if (stopm < 0.0f)

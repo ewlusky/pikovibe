@@ -1215,10 +1215,22 @@ def test_qa_release():
         "depth would be a thousand)")
 
 
+def test_qa_glide():
+    """A BEND let go glides back to the tape's own speed and gets there. (Until 3.4 a slow GLIDE stalled in floating
+    point up to 3 cents short of it, so the groove never again matched itself: 0.08 % slow, a few samples late a step.)"""
+    s = start(0, "kset 2 GLIDE 100\n") + "wait 4b\n"
+    ref = Run(s + "wait 4b\nwait 8s\nmark late\nwait 2s\n", block=128)
+    r = Run(s + "pad 2 down\nwait 4b\npad 2 up\nwait 8s\nmark late\nwait 2s\n", block=128)
+    k = r.marks["late"]
+    a, b = r.mono[k:k + int(2 * RATE)], ref.mono[k:k + int(2 * RATE)]
+    res = float(np.sqrt(((a - b) ** 2).sum() / (b ** 2).sum()))
+    say("qa glide", res < 0.05, f"BEND at GLIDE 100 let go: eight seconds on, the groove is the very groove it was (difference {res:.3f} of its level)")
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_autofill, test_blocks, test_idle,
-         test_hands, test_qa_release]
+         test_hands, test_qa_release, test_qa_glide]
 
 if __name__ == "__main__":
     want = sys.argv[1:]
