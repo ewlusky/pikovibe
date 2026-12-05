@@ -60,25 +60,30 @@ expect v.GHOST 30
 expect s.GHOST 30
 shot qa_save.png
 # A scene turned to while playing waits for the bar: SAVE held in that wait must not write the last scene's
-# settings over the next one (until 3.6 it did: PRESET had already moved the number on). Scene 1 is AMEN at 165:
-# a step is 91 ms and a scene lands every eight steps (727 ms), so the save below falls inside one wait.
+# settings over the next one (until 3.6 it did: PRESET had already moved the number on). TEMPO at 60 first: a step
+# is 250 ms and a scene lands every eight steps (2 s), so the save below falls well inside one wait.
 turn K1 5
 expect v.GHOST 35
+turn SELECT -150 5
+expect v.TEMPO 60
 expect dirty 1
 tap PLAY
-wait 760
-press SAVE
 wait 300
+press SAVE
+wait 200
 turn PRESET 1
 expect scene 2
-wait 250
-release SAVE
-wait 20
+wait 400
 expect dirty 1
-wait 3000
+release SAVE
+wait 4500
+expect scene 2
+expect dirty 0
+expect v.TEMPO >60
 tap PLAY
 wait 300
 turn PRESET -1
 expect scene 1
 wait 100
 expect s.GHOST 30
+expect s.TEMPO 165
