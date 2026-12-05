@@ -56,7 +56,7 @@
     X(P_GATE,       PG_PLAY,    3, "GATE",    PK_PCT,    5, 100, 100, "", "how much of each slice sounds") \
     \
     X(P_CUTS,       PG_GHOST,   0, "CUTS",    PK_PCT,    0, 100,  60, "", "how often the ghost jumps to another slice") \
-    X(P_ROLLS,      PG_GHOST,   1, "ROLLS",   PK_PCT,    0, 100,  50, "", "how often it reaches for the keys that repeat and rearrange: roll, bounce, triplet, shuffle, half") \
+    X(P_ROLLS,      PG_GHOST,   1, "ROLLS",   PK_PCT,    0, 100,  50, "", "how often it reaches for the keys that repeat and rearrange: roll, bounce, triplet, shuffle, half, and the rules (jam, walk, markov, euclid, life, chaos)") \
     X(P_WARPS,      PG_GHOST,   2, "WARPS",   PK_PCT,    0, 100,  35, "", "how often it reaches for the keys that move the tape: bend, stop, scratch, stretch, reverse") \
     X(P_COLORS,     PG_GHOST,   3, "COLORS",  PK_PCT,    0, 100,  35, "", "how often it reaches for the keys that colour the sound: filters, dirt, motion, level, space") \
     \
@@ -177,7 +177,13 @@
     X(FX_PAN,     "PAN",     "PAN", "LEVEL",  FAM_COLOR, 1, 2, 4, GH_FULL, 100, 1, "left and right, in time", "wider", "") \
     X(FX_NOISE,   "NOISE",   "NOI", "LEVEL",  FAM_COLOR, 1, 1, 2, GH_FLAT, 100, 1, "noise that rides the drums", "louder", "") \
     X(FX_ECHO,    "ECHO",    "ECH", "SPACE",  FAM_COLOR, 3, 1, 1, GH_HIT,  100, 0, "a throw into a tape echo that rings on", "", "Only what plays while the key is down goes in; the repeats carry on after it.") \
-    X(FX_VERB,    "VERB",    "VRB", "SPACE",  FAM_COLOR, 2, 1, 1, GH_HIT,  100, 0, "a throw into a room", "", "Only what plays while the key is down goes in; the tail carries on after it.")
+    X(FX_VERB,    "VERB",    "VRB", "SPACE",  FAM_COLOR, 2, 1, 1, GH_HIT,  100, 0, "a throw into a room", "", "Only what plays while the key is down goes in; the tail carries on after it.") \
+    X(FX_JAM,     "JAM",     "JAM", "RULE",   FAM_ROLL,  2, 2, 8, GH_FLAT, 100, 1, "the kit's other grooves cut in", "more often", "The same place in another of the kit's grooves for as long as SIZE says, then back, with no gap. Which beats jam is a pattern of four bars, not noise.") \
+    X(FX_WALK,    "WALK",    "WLK", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT,  60, 1, "the groove wanders off and back", "more restless", "The groove is played from a little earlier or later, a STEP at a time, as recorded. Every four bars it starts from its own place again, so the walk is a pattern.") \
+    X(FX_MARKOV,  "MARKOV",  "MKV", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT, 100, 1, "the groove re-played by its own habits", "wilder", "It has learnt what follows a kick, a snare and a hat in this groove, and makes up a line of its own from that, each drum taken from the nearest place it is played.") \
+    X(FX_EUCLID,  "EUCLID",  "EUC", "RULE",   FAM_ROLL,  1, 4, 8, GH_FULL, 100, 1, "kicks and snares, evenly spaced", "louder", "HITS spread as evenly as they go over STEPS: 3 over 8, 5 over 8, 7 over 16. Each one starts the groove's next kick or snare; STEPS that do not divide the bar turn against it.") \
+    X(FX_LIFE,    "LIFE",    "LIF", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT,   0, 0, "ratchets that live and die by a rule", "more hits each", "Sixteen cells, one a step of the two bars. A live cell plays its step twice (harder: three, four times). Every RATE the colony moves on a generation by RULE; one that dies out or stands still starts again.") \
+    X(FX_CHAOS,   "CHAOS",   "CHS", "RULE",   FAM_ROLL,  1, 2, 6, GH_FLAT, 100, 1, "one knob from a tight loop to chaos", "more chaos", "The logistic map picks the slice. Low, it settles on one: a stutter. Further, it flips between two, then four, then never repeats.")
 
 /* The effects' settings: at most three each, on K1 to K3 while the key is held. */
 #define PV_BARS6 "8 BARS|4 BARS|2 BARS|1 BAR|1/2|1/4"
@@ -264,7 +270,24 @@
     X(FX_ECHO,    2, "TONE",     PK_BI,   -50,  50, -15, "", "each repeat darker (left) or thinner (right)") \
     X(FX_VERB,    0, "SIZE",     PK_PCT,    0, 100,  55, "", "the room's size") \
     X(FX_VERB,    1, "DAMP",     PK_PCT,    0, 100,  50, "", "how fast the highs die") \
-    X(FX_VERB,    2, "GATED",    PK_LIST,   0,   1,   0, "OFF|ON", "the room is cut off after each hit")
+    X(FX_VERB,    2, "GATED",    PK_LIST,   0,   1,   0, "OFF|ON", "the room is cut off after each hit") \
+    X(FX_JAM,     0, "CHANCE",   PK_PCT,    0, 100,  40, "", "how often another groove cuts in") \
+    X(FX_JAM,     1, "REACH",    PK_LIST,   0,   2,   1, "NEXT|ANY|FILLS", "the kit's next groove, any of its grooves, or its fills as well") \
+    X(FX_JAM,     2, "SIZE",     PK_LIST,   0,   3,   1, "1/8|1/4|1/2|1 BAR", "how long each visit lasts") \
+    X(FX_WALK,    0, "STEP",     PK_LIST,   0,   2,   1, "1/8|1/4|1/2", "how far it moves at a time") \
+    X(FX_WALK,    1, "RANGE",    PK_LIST,   0,   2,   1, "1/4|1/2|1 BAR", "how far from its place it may stray") \
+    X(FX_WALK,    2, "PULL",     PK_PCT,    0, 100,  40, "", "how strongly its own place draws it back") \
+    X(FX_MARKOV,  0, "WILD",     PK_PCT,    0, 100,  60, "", "how far it strays from the groove as played") \
+    X(FX_MARKOV,  1, "LOOP",     PK_LIST,   0,   3,   1, "1/2|1 BAR|2 BARS|4 BARS", "the line it makes up comes round this often") \
+    X(FX_EUCLID,  0, "HITS",     PK_NUM,    1,  16,   5, "", "how many kicks and snares") \
+    X(FX_EUCLID,  1, "STEPS",    PK_NUM,    2,  16,   8, "", "over how many eighth notes they are spread") \
+    X(FX_EUCLID,  2, "TURN",     PK_NUM,    0,  15,   0, "", "the pattern starts this many steps later") \
+    X(FX_LIFE,    0, "RULE",     PK_LIST,   0,   5,   3, "30|54|90|110|150|184", "how a cell's neighbours decide whether it lives: 30 wild, 90 and 150 in mirrors, 110 in clumps, 184 marches along the bar") \
+    X(FX_LIFE,    1, "START",    PK_PCT,    0, 100,  25, "", "how many cells are alive to begin with") \
+    X(FX_LIFE,    2, "RATE",     PK_LIST,   0,   3,   1, "1/2|1 BAR|2 BARS|4 BARS", "how often the colony moves on a generation") \
+    X(FX_CHAOS,   0, "CHAOS",    PK_PCT,    0, 100,  35, "", "one slice (0), two, four, then no pattern at all") \
+    X(FX_CHAOS,   1, "SPAN",     PK_LIST,   0,   3,   1, "1/4|1/2|1 BAR|2 BARS", "the stretch of the groove it picks from, around where the groove is") \
+    X(FX_CHAOS,   2, "SIZE",     PK_LIST,   0,   1,   0, "1/8|1/4", "how long each pick lasts")
 
 /* What the black keys hold until a scene says otherwise: the tape and the cuts under the eight keys that feel
  * pressure, the throws and the switch on the three that do not. */

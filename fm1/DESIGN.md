@@ -17,7 +17,8 @@ lists and from what DJ mixers and DJ software share; while a key is held the kno
 knob would always just be used to lock the effect in place"; and SELECT cycles through all the effects and gives the
 one chosen to the key being pressed.
 
-So a black key is now a slot: an effect, three settings and a lock. The library has thirty-two effects in seven kinds.
+So a black key is now a slot: an effect, three settings and a lock. The library has thirty-two effects in seven kinds
+(thirty-eight in eight since 3.3).
 One effect can sit on several keys with different settings ("repeat 8" beside "repeat 6"). The lock replaced the
 latch, and the two-bar pattern loop on SEQ, which 2.0 called LOCK, is now KEEP, so that "lock" means one thing.
 Two 2.0 settings went with the fourth knob: ROLL's SWEEP and ECHO's WOBBLE.
@@ -91,8 +92,57 @@ is a locked key that comes and goes by the beat.
 - **Cost.** The dice are asked once per key when its pattern changes (every four bars); between, a lock is one shift
   and a mask in the engine's block.
 
-Proposed next on top of the dice, none of it decided: JAM (a slice from the same spot in another section), an
-auto-fill, a seeded ghost with DRIFT, cut effects that walk and thin by chance.
+## What 3.3 changed, and why
+
+The next piece of the same wish: effects that decide what a step plays by a rule. They are effects like the other
+thirty-two, at the end of the library in a kind of their own (RULE), so nothing about the panel had to be learnt
+again: a key holds one, K1 to K3 shape it, K4 locks it (all the way or by the beat), SELECT reaches it, the ghost
+may throw it (ROLLS), a scene keeps it. No control was added.
+
+| | The rule | K1 | K2 | K3 | Pressure |
+|---|---|---|---|---|---|
+| **JAM** | a window of the phrase at a time, the dice say whether the same place in another of the kit's grooves plays instead | CHANCE | REACH: the next groove, any groove, the fills too | SIZE of the window | more often |
+| **WALK** | the groove from a little earlier or later: every STEP the dice may move it one STEP on, RANGE is as far as it goes, and every four bars it is home | STEP | RANGE | PULL towards home | more restless |
+| **MARKOV** | which drum follows which is counted from the groove itself (a first-order table of kick, snare, hat, rest); the line is then rolled from that table, each drum taken from the nearest place the groove plays it | WILD: how often the table decides | LOOP: how long before the line repeats | | wilder |
+| **EUCLID** | HITS as evenly as they go over STEPS (3 over 8 is the tresillo); a hit is the groove's next kick or snare, and the steps between start nothing | HITS | STEPS | TURN | louder |
+| **LIFE** | a one-dimensional cellular automaton on a ring of the sixteen steps; a live cell's step plays twice (or three or four times); a generation every RATE | RULE: 30, 54, 90, 110, 150, 184 | START: how many cells to begin with | RATE | more hits each |
+| **CHAOS** | the logistic map x → r·x·(1 − x) picks the place in a span of the bar: at r under 3 one place, then two, four, and from 3.57 no pattern | CHAOS (r from 2.8 to 4) | SPAN | SIZE | more chaos |
+
+What they have in common, and why:
+
+- **A pattern, not noise.** Every roll is `dice_roll(lane, a, b)` of the rule's own lane and the place in a four-bar
+  phrase: nothing is drawn from a generator that moves on. JAM at CHANCE 40 is the same four bars every time round,
+  and CHANCE turned up adds windows to the ones that were there. The same dice (the ghost's seed: PLAY rolls, RESET
+  replays) give the same pattern.
+- **Never a hole where a hit was.** MARKOV and CHAOS never put a rest on a step where the groove has a drum; EUCLID's
+  rests are its point, and what sounds runs on through them.
+- **One at a time.** A rule answers "what does this step play", so only one can be in force: the one under a finger,
+  else a locked one, else the ghost's; of two fingers the later.
+- **They sit under everything else.** A slice played by hand, a ROLL or a held tape take the step as before; the
+  rule has it otherwise. The break underneath keeps its place, so letting go of a rule is the groove where it would
+  have been.
+- **The playhead tells the truth.** A rule starts a slice through the same heads as a key does, so the white line
+  is at the place the sound is read from, and the row of steps marks where a rule acted: an amber pip for another
+  slice, a thin line for a rest, a box in pieces for a ratchet.
+- **The step is asked at the step.** A part lock's beat and the ghost's throw reach `keys_update` a block after the
+  step they start on, which is nothing for a filter and a whole step late for something that only acts on the step.
+  So the rule asks the lock itself (`lock_now`) and works out its key's depth itself, at the tick.
+- **KEEP.** What a rule did while a finger or the ghost had its key goes into the record of the step (`pstep_t.act`:
+  a rest, how the slice started, how many times) and a kept pattern plays that again with no new roll, which is the
+  only way CHAOS can be kept at all. A locked rule is not recorded: it stays on over KEEP as any locked effect does
+  and still answers its knobs. Its clock is then the two bars KEEP took (`rule_step`, as the part locks' is), and
+  what it remembers (`rstate_t`: the walk's place, the colony, the map's value) is put back at their first step, so
+  those two bars go round as well.
+- **Heard, not saved.** Until 3.3 an effect key pressed over a kept pattern joined it. Evan's decision for loops
+  (4 December) is that an effect punched over a looped performance is heard and not saved, so the loop stays as it
+  was and there is nothing to clear. KEEP now does that; a slice played over it still joins.
+
+Small things with it: EUCLID's hits answer pressure with their level; the manual's sentences (4.7 KB of help text
+nobody on the FM-1 could read) are out of the image, which pays for most of the rules; 3.2's dice are used as they
+are.
+
+Proposed next, none of it decided: a ghost whose phrase repeats and drifts a bar at a time, an auto-fill that can
+lead into the next groove, and a little human unevenness on repeats.
 
 ## What the sources showed
 
@@ -162,8 +212,9 @@ no lock anywhere.
 - **The ghost reaches for keys by kind.** An effect belongs to one of three families (the GHOST page's ROLLS, WARPS
   and COLORS) or to none (BUILD, which is the player's), with a weight and a length to hold it. The ghost looks at
   what is on the keys now, so the dice are the same and the sound is the scene's.
-- **KEEP** keeps a record of what was cut and which keys were on at each of the last thirty-two steps. SEQ makes
-  the last sixteen the pattern; what is played over it joins it.
+- **KEEP** keeps a record of what was cut and which keys were on at each of the last thirty-two steps, and what a
+  rule made of the step. SEQ makes the last sixteen the pattern; a slice played over it joins it, an effect pressed
+  over it is heard and not kept.
 - **The tape loop** always records the output into a ring. REC marks the last one, two or four bars as the loop; it
   is read back by the beat, not by a counter, so it cannot drift from the break whatever the tempo does. A layer is
   the output added into the ring for one pass.
@@ -223,10 +274,11 @@ work on.
 | No kit is louder than another | every groove through the engine: its loud parts lie within 2.4 dB of each other |
 | RESET is complete | after anything, the next bars are the same samples as a fresh start |
 | Every setting does something, and no two the same thing | each setting is moved by itself and the change in the sound measured; no two changes are alike |
-| Every effect of the library works, at a level that fits the others | each of the thirty-two is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the eighty-three settings changes its effect's sound and no two of an effect's in the same way |
+| Every effect of the library works, at a level that fits the others | each of the thirty-eight is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the eighty-three settings changes its effect's sound and no two of an effect's in the same way |
 | A lock is a hold | a locked key gives the very samples of the same key held without pressure |
 | The dice keep their promises | `test/dicetest.c`, twenty of them: the same answer to the same question, fair bits, lanes that do not follow each other, chance exact at its ends and within six sigma between, ranks a true ordering, a density that keeps exactly its count and restores exactly, variations that hold, a wanderer with no jumps |
 | A part lock is exact, repeats, and clears | at 25, 50 and 75 % the effect sounds on exactly 2, 4 and 6 of every 8 beats and not between them; more lock only adds beats; each pattern plays twice; the same seed gives the same samples and another seed other beats; KEEP holds the pattern, RESET restarts it; stopped it still comes and goes |
+| The rules play what they say, come round, and can be kept | JAM, EUCLID and LIFE are written a second time in the test and the engine plays the same thing step for step; WALK keeps to its steps and range and is home every fourth bar; MARKOV at WILD 0 is the groove and never leaves a hole; CHAOS repeats every step at 0, every second at 30 and never at 100; the same dice give the same pattern; the sound is at the playhead in 99.8 % of the windows or more (the rest are a new start's first 3 ms) and within 1 dB of the groove; KEEP plays again what a held rule played, loops a locked rule's two bars and lets it go with FX; a part lock plays its rule on its beats only, from each beat's first step |
 | 3.1's saved scenes are kept | the bench grows packed rows of 68 numbers in place; in the simulator a store written as 3.1 wrote it starts with the scene, its settings and its locks as saved |
 | A key takes any effect, and RESET brings the scene's back | a held key is given another effect mid-bar, then RESET: the next bars are the scene's own |
 | The ghost plays what is on the keys | with other effects put on the keys the ghost uses every one it may, never BUILD, and none of a family whose knob is at 0 |

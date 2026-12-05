@@ -134,10 +134,10 @@ static void run_blocks(long nb)
         frames += (uint32_t)block;
         if (trace) {
             pv_ui_t u = pv_ui;
-            fprintf(trace, "%u,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", frames, u.run, u.step, u.steps, u.brk,
+            fprintf(trace, "%u,%u,%u,%u,%u,%d,%d,%d,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u\n", frames, u.run, u.step, u.steps, u.brk,
                     u.slice, u.base_slice, u.ghost_slice, u.key_slice, u.head, u.base, u.pads_on, u.pads_ghost,
                     (unsigned)pv_val[P_LOCKS], u.keep, u.fill, u.tape, u.tape_pos, u.peak, u.decodes, u.scene_gen, u.head_fine,
-                    u.kit, u.sect);
+                    u.kit, u.sect, u.dice, u.rat);
         }
     }
 }
@@ -189,7 +189,7 @@ int main(int argc, char **argv)
     if (tr) {
         trace = fopen(tr, "w");
         fprintf(trace, "frame,run,step,steps,brk,slice,base_slice,ghost_slice,key_slice,head,base,pads_on,pads_ghost,"
-                       "locks,keep,fill,tape,tape_pos,peak,decodes,scene_gen,head_fine,kit,sect\n");
+                       "locks,keep,fill,tape,tape_pos,peak,decodes,scene_gen,head_fine,kit,sect,dice,rat\n");
     }
     f = strcmp(argv[2], "-") ? fopen(argv[2], "r") : stdin;
     if (!f) {

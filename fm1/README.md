@@ -7,7 +7,7 @@ a bridge), and most have a recorded fill. OCT+ and OCT- step through the kit's g
 lands on the next eighth note at the same place in the bar, so the beat never breaks.
 
 The groove that plays is cut into sixteen slices across the white keys. The black keys are eleven effect keys. Each
-holds one of a library of thirty-two punch-in effects, for as long as you hold it, and eight of them listen to how hard you lean
+holds one of a library of thirty-eight punch-in effects, for as long as you hold it, and eight of them listen to how hard you lean
 on the key. Hold a key and the knobs are that key's own: K1 to K3 shape its effect, K4 locks it on with a twist to
 the right and lets it go with a twist to the left (or, a click at a time, locks it part of the way, so that it comes
 and goes with the beats as the dice fall), and SELECT gives the key another effect. One knob brings in the
@@ -16,13 +16,17 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.2. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+This is version 3.3. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
 of its own. 3.1 turned its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
 lock on is the transpose. 3.2 adds the part lock, the first thing here that plays by chance and is not the ghost: a
 key locked at 25, 50 or 75 % has its effect for that share of the beats, on beats picked by dice that repeat before
-they change (`app/pv_dice.h`, a small set of dice any firmware can use). It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
+they change (`app/pv_dice.h`, a small set of dice any firmware can use). 3.3 adds six effects that play by a rule
+of their own, the RULE kind at the end of the library: JAM cuts the kit's other grooves in, WALK lets the groove
+wander off and come home, MARKOV plays it again by its own habits, EUCLID spreads its kicks and snares evenly, LIFE
+grows ratchets that live and die, and CHAOS is one knob from a tight loop to no pattern at all. They roll the same
+dice, so what they play comes round again, and the row of steps on the screen shows where they acted. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
 in stereo, with recorded drums.
 
 ## Install
@@ -54,9 +58,10 @@ factory scenes, because a scene now names a kit and a section.
    light blinks the pattern, its box on the screen fills on those beats, and under K4 eight pips show them. The
    pattern plays twice, then the dice pick again. Like it? Tap **SEQ** (KEEP) and it stays. Had enough? FX. Stop
    and **PLAY** rolls new dice; hold **HOME** and the locks are the scene's again, as saved.
-6. **Hold a black key and turn SELECT**: the key takes the next effect of the library, thirty-two of them in seven
-   kinds (CUT, TAPE, FILTER, DIRT, MOTION, LEVEL, SPACE). One effect can sit on two keys with different settings: a
-   ROLL in sixteenths beside a ROLL in triplets.
+6. **Hold a black key and turn SELECT**: the key takes the next effect of the library, thirty-eight of them in eight
+   kinds (CUT, TAPE, FILTER, DIRT, MOTION, LEVEL, SPACE, RULE). One effect can sit on two keys with different
+   settings: a ROLL in sixteenths beside a ROLL in triplets. The six rules are the last ones, so one turn of SELECT
+   to the left from ROLL is CHAOS and six are JAM.
 7. **K1 on the first page is GHOST.** Turn it up and the ghost plays more: cuts, and whatever is on the black keys.
    At 0 the groove is plain.
 8. **OCT+ is the kit's next groove**: B, then C and D where the kit has them, then round to A. **OCT-** is the one
@@ -66,8 +71,9 @@ factory scenes, because a scene now names a kit and a section.
 9. **ARP is FILL.** Tap it and the kit's fill plays from the next eighth note to the bar line, then the groove is
    back. Hold it and the fill plays on, bar after bar. Tap ARP and then OCT+, and the fill leads into the next
    groove. A kit with no fill (NEON) has the ghost go all in for as long as ARP is held.
-10. **SEQ is KEEP**: the last two bars of cuts and keys, the ghost's and yours, go round and round. Play over them
-    and your presses join in. SEQ again sets it free.
+10. **SEQ is KEEP**: the last two bars of cuts and keys, the ghost's and yours, go round and round. A slice you
+    play over them joins in; an effect you press over them is heard and not kept, so the loop stays as it was. SEQ
+    again sets it free.
 11. **REC** grabs the bars you just heard as a tape loop that keeps running in time. REC again adds a layer. Hold REC
     and the loop is wiped. Turn ALGORITHM and play another kit over your own loop.
 12. **Hold HOME** and everything is back as the scene was saved: each key's effect, settings and lock, KEEP let go,
@@ -82,7 +88,9 @@ From the top: the name, or what you just did, with the tempo and a square that b
 outline in its sixteen slices. **The white line is where the sound is read from at this instant**, and the thin grey
 one is where the groove is underneath; when they part, something is bending time. The slice that sounds is lit: white
 when your key plays it, pink when the ghost cut to it. Under it, the sixteen steps of the two bars: which one is now,
-and what happened at each (pink the ghost, white you, green while KEEP is on). Then the eleven black keys, each with
+and what happened at each (pink the ghost, white you, green while KEEP is on; where a rule acted, an amber pip for
+another slice, a thin line for a step it let go by, a box in two, three or four pieces for a step it played that many
+times). Then the eleven black keys, each with
 three letters for the effect it holds: white under your finger, pink under the ghost's, amber when locked (a part
 lock is an amber frame that fills on its beats), with a bar for the pressure. Then the pages and the four knobs of
 the page shown. While a black key is held that line names the key's effect and says what it does, and the four knobs
@@ -155,7 +163,7 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | Knob | Setting | Range | Starts at | What it does |
 |---|---|---|---|---|
 | K1 | CUTS | 0 to 100 | 60 | how often the ghost jumps to another slice |
-| K2 | ROLLS | 0 to 100 | 50 | how often it reaches for the keys that repeat and rearrange: roll, bounce, triplet, shuffle, half |
+| K2 | ROLLS | 0 to 100 | 50 | how often it reaches for the keys that repeat and rearrange: roll, bounce, triplet, shuffle, half, and the rules (jam, walk, markov, euclid, life, chaos) |
 | K3 | WARPS | 0 to 100 | 35 | how often it reaches for the keys that move the tape: bend, stop, scratch, stretch, reverse |
 | K4 | COLORS | 0 to 100 | 35 | how often it reaches for the keys that colour the sound: filters, dirt, motion, level, space |
 
@@ -232,6 +240,12 @@ Any of them can sit on any black key. K1 to K3 are the effect's own settings whi
 | NOISE | LEVEL | Noise that rides the drums. | louder | K1 **LEVEL** (0 to 100, starts at 50): how loud<br>K2 **COLOR** (-50 to +50, starts at +20): dark (left) or bright (right)<br>K3 **RIDE** (0 to 100, starts at 100): steady (0), or only where the drums are (100) | COLORS |
 | ECHO | SPACE | A throw into a tape echo that rings on. Only what plays while the key is down goes in; the repeats carry on after it. | (no change) | K1 **TIME** (1/16, 1/8T, 1/8, 3/16, 1/4, starts at 3/16): the time between repeats<br>K2 **REPEATS** (0 to 100, starts at 55): how long it goes on<br>K3 **TONE** (-50 to +50, starts at -15): each repeat darker (left) or thinner (right) | COLORS |
 | VERB | SPACE | A throw into a room. Only what plays while the key is down goes in; the tail carries on after it. | (no change) | K1 **SIZE** (0 to 100, starts at 55): the room's size<br>K2 **DAMP** (0 to 100, starts at 50): how fast the highs die<br>K3 **GATED** (OFF, ON, starts at OFF): the room is cut off after each hit | COLORS |
+| JAM | RULE | The kit's other grooves cut in. The same place in another of the kit's grooves for as long as SIZE says, then back, with no gap. Which beats jam is a pattern of four bars, not noise. | more often | K1 **CHANCE** (0 to 100, starts at 40): how often another groove cuts in<br>K2 **REACH** (NEXT, ANY, FILLS, starts at ANY): the kit's next groove, any of its grooves, or its fills as well<br>K3 **SIZE** (1/8, 1/4, 1/2, 1 BAR, starts at 1/4): how long each visit lasts | ROLLS |
+| WALK | RULE | The groove wanders off and back. The groove is played from a little earlier or later, a STEP at a time, as recorded. Every four bars it starts from its own place again, so the walk is a pattern. | more restless | K1 **STEP** (1/8, 1/4, 1/2, starts at 1/4): how far it moves at a time<br>K2 **RANGE** (1/4, 1/2, 1 BAR, starts at 1/2): how far from its place it may stray<br>K3 **PULL** (0 to 100, starts at 40): how strongly its own place draws it back | ROLLS |
+| MARKOV | RULE | The groove re-played by its own habits. It has learnt what follows a kick, a snare and a hat in this groove, and makes up a line of its own from that, each drum taken from the nearest place it is played. | wilder | K1 **WILD** (0 to 100, starts at 60): how far it strays from the groove as played<br>K2 **LOOP** (1/2, 1 BAR, 2 BARS, 4 BARS, starts at 1 BAR): the line it makes up comes round this often | ROLLS |
+| EUCLID | RULE | Kicks and snares, evenly spaced. HITS spread as evenly as they go over STEPS: 3 over 8, 5 over 8, 7 over 16. Each one starts the groove's next kick or snare; STEPS that do not divide the bar turn against it. | louder | K1 **HITS** (1 to 16, starts at 5): how many kicks and snares<br>K2 **STEPS** (2 to 16, starts at 8): over how many eighth notes they are spread<br>K3 **TURN** (0 to 15, starts at 0): the pattern starts this many steps later | ROLLS |
+| LIFE | RULE | Ratchets that live and die by a rule. Sixteen cells, one a step of the two bars. A live cell plays its step twice (harder: three, four times). Every RATE the colony moves on a generation by RULE; one that dies out or stands still starts again. | more hits each | K1 **RULE** (30, 54, 90, 110, 150, 184, starts at 110): how a cell's neighbours decide whether it lives: 30 wild, 90 and 150 in mirrors, 110 in clumps, 184 marches along the bar<br>K2 **START** (0 to 100, starts at 25): how many cells are alive to begin with<br>K3 **RATE** (1/2, 1 BAR, 2 BARS, 4 BARS, starts at 1 BAR): how often the colony moves on a generation | ROLLS |
+| CHAOS | RULE | One knob from a tight loop to chaos. The logistic map picks the slice. Low, it settles on one: a stutter. Further, it flips between two, then four, then never repeats. | more chaos | K1 **CHAOS** (0 to 100, starts at 35): one slice (0), two, four, then no pattern at all<br>K2 **SPAN** (1/4, 1/2, 1 BAR, 2 BARS, starts at 1/2): the stretch of the groove it picks from, around where the groove is<br>K3 **SIZE** (1/8, 1/4, starts at 1/8): how long each pick lasts | ROLLS |
 
 ### What the black keys hold in each factory scene
 
@@ -245,14 +259,14 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 | 4 FUNK | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
 | 5 NEON | ROLL | HALF | BEND | STOP | SCRATCH | RADIO | WOW | NOISE | ECHO | VERB | REVERSE |
 | 6 DRAMA | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
-| 7 RUSH | ROLL | ROLL | BOUNCE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
-| 8 WARP | ROLL | SHUFFLE | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
-| 9 SWUNG | ROLL | TRIPLET | BEND | STOP | WAH | SWEEP | UNISON | PUMP | ECHO | VERB | HALF |
+| 7 RUSH | ROLL | ROLL | LIFE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
+| 8 WARP | ROLL | CHAOS | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
+| 9 SWUNG | ROLL | EUCLID | BEND | STOP | WAH | SWEEP | UNISON | PUMP | ECHO | VERB | HALF |
 | 10 WIDE | ROLL | HALF | BEND | STOP | WOW | WAH | PHASE | PAN | ECHO | VERB | REVERSE |
 | 11 DUB | ROLL | HALF | BEND | STOP | SWEEP | PHASE | FLANGE | COMB | ECHO | VERB | KILL |
-| 12 MASH | ROLL | BOUNCE | SHUFFLE | SCRATCH | STRETCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
+| 12 MASH | ROLL | JAM | WALK | SCRATCH | STRETCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
 | 13 TAPE | ROLL | HALF | BEND | STOP | SCRATCH | STRETCH | WOW | FLANGE | ECHO | VERB | REVERSE |
-| 14 GLITCH | ROLL | SHUFFLE | STRETCH | SCRATCH | CRUSH | FM | RING | CHOP | ECHO | KILL | REVERSE |
+| 14 GLITCH | ROLL | MARKOV | LIFE | SCRATCH | CRUSH | FM | RING | CHOP | ECHO | KILL | REVERSE |
 | 15 HALF | ROLL | TRIPLET | BEND | STOP | STRETCH | SWEEP | FUZZ | OCTAVE | ECHO | VERB | REVERSE |
 | 16 BLANK | ROLL | BEND | STOP | SCRATCH | STRETCH | SWEEP | CRUSH | COMB | ECHO | VERB | REVERSE |
 
@@ -271,6 +285,12 @@ Left to right. The first eight keys feel pressure; the last three are switches.
   (four bars) before the next, so the ear gets it before it moves. KEEP holds the pattern of its two bars; the same
   dice are the ghost's, so each PLAY rolls new ones and RESET replays them from the top. Stopped, it keeps time with
   the tempo all the same. Try it on SWEEP, CRUSH, ECHO or HALF.
+- **The rules** (JAM, WALK, MARKOV, EUCLID, LIFE, CHAOS) are held, shaped and locked like any effect, and one is
+  in force at a time: the one under your finger, else a locked one, else the ghost's. What a rule plays is worked
+  out from the dice and the place in the four bars, so it is a pattern, not noise: it comes round, and a knob turned
+  back gives back what was there. A part lock is good on them: JAM at 50 % is the other grooves for half of the
+  beats. KEEP keeps what a rule played while you or the ghost held it; a rule that is locked stays on over KEEP,
+  still answers its knobs, and its two bars go round too. Each PLAY rolls new dice, RESET the same ones again.
 - **Two keys with one effect, both on:** there is one of each effect in the machine, so one key's settings count.
   A key under your finger comes before a locked one, a locked one before the ghost's, and the later press before
   the earlier.
@@ -337,7 +357,7 @@ no other cable.
 | The board has | PIKOVIBE uses it for |
 |---|---|
 | Key velocity and pressure, read from the key matrix with no change to the hardware (20 of the 27 keys) | Slices that answer how hard they are hit; eight effect keys that answer how hard they are leant on |
-| A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, thirty-two effects |
+| A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, thirty-eight effects |
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
 | Stereo output | WIDTH, a ping-pong echo, a stereo comb and room, PAN, UNISON |
 | Audio in blocks of 128 frames, half the usual | A key reaches the sound one block sooner |
@@ -363,11 +383,14 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   in), that the groove underneath never loses its place, that a new section, a new kit and the fill land on the next
   eighth note in place and the fill ends on the bar line, that RESET gives the very samples of a fresh start, that every setting changes the sound and
   no two in the same way, that nothing clips, that the tape loop never drifts from the beat. For the library: that
-  each of the thirty-two effects changes the sound, stays within its level and lets go cleanly, that each of their
-  eighty-three settings does something no other does, that a locked key sounds exactly as a held one, and that the
+  each of the thirty-eight effects changes the sound, stays within its level and lets go cleanly, that each of their
+  hundred settings does something no other does, that a locked key sounds exactly as a held one, and that the
   ghost plays what is on the keys. For the part lock: that it is on for exactly its share of the beats, that more
   lock only adds beats, that each pattern plays twice, that the same seed gives the same samples, and that KEEP
-  holds it and RESET restarts it. `test/dicetest.c` holds the dice themselves to twenty promises.
+  holds it and RESET restarts it. For the rules: that JAM, EUCLID and LIFE play step for step what the same rule
+  written again in the test says, that the same dice give the same pattern, that the sound stays at the playhead and
+  at the groove's level, that KEEP keeps them and that a part lock plays them on its beats only. `test/dicetest.c`
+  holds the dice themselves to twenty promises.
 - `app/tests/*.txt` press the simulated FM-1's buttons, keys and knobs and check what the firmware did, with
   screenshots and recordings.
 - `tools/demos.py OUTDIR` plays the sixteen scenes, every effect and the ghost through the engine by itself and
@@ -391,4 +414,8 @@ when it is built; nothing of theirs is copied into this repository. The ghost's 
 Scholl, read for how they decide and written anew. The effect library's list follows the punch-in effects of Teenage
 Engineering's Pocket Operators and the effects catalogued in pestrela's
 [DJ knowledge base](https://pestrela.github.io/dj_kb/effects/); every effect is written here from its description.
+The dice and the rules owe their ideas to Mr-Roboto's [fm1-tangram](https://github.com/Mr-Roboto/fm1-tangram) (seeds
+by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte](https://valdlabs.com/) and Ravik
+(the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
+(chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).

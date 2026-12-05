@@ -21,7 +21,7 @@
 #define PV_MAXBLOCK 256
 #define PV_SCENES 16
 
-/* a setting's place and range (pv_map.h) */
+/* a setting's place and range (pv_map.h); help, and an effect's press, are "" unless built with PV_WITH_HELP */
 typedef struct {
     int8_t page, slot, kind;
     int16_t lo, hi, def;
@@ -90,6 +90,8 @@ void pv_end(float *l, float *r, int n);  /* the block, about -1..1 */
 /* what the screen and the lights show; written by the audio side */
 enum { PV_TAPE_EMPTY, PV_TAPE_WAIT, PV_TAPE_PLAY, PV_TAPE_ADD };
 enum { PV_ACT_NONE, PV_ACT_CUT, PV_ACT_TUNNEL };
+#define PV_DICE_CUT 1u
+#define PV_DICE_REST 2u
 typedef struct {
     uint8_t run, keep, fill, tape;
     uint8_t brk;                         /* the section sounding, as its place in the bank */
@@ -101,6 +103,9 @@ typedef struct {
     uint8_t step;                        /* 0..15 in the two bars */
     uint8_t beat;                        /* 1 on the first half of every beat */
     uint8_t tape_div;                    /* the tape's rate is the output's divided by this */
+    uint8_t dice;                        /* this step, a rule: PV_DICE_CUT played another slice or section than the groove's
+                                          * own, PV_DICE_REST let the sound run on; rat: it plays the step this many times */
+    uint8_t rat;
     uint16_t pads_on;                    /* bit k: black key k's effect sounds (held, locked or the ghost's) */
     uint16_t pads_ghost;                 /* bit k: the ghost holds it */
     uint16_t head;                       /* where the sound is read from, 0..65535 of the two bars */
