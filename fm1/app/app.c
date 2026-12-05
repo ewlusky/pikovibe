@@ -861,8 +861,12 @@ static void pk_midi(void)
             pv_ev_key((int)d1 - 36, down, (int)d2);
         } else if (d1 >= 60u && d1 < 60u + PV_NKEYS) {
             uint32_t p = d1 - 60u;
-            if (pk_k.pads >> p & 1u)
-                continue;                            /* (a finger holds it: the finger's) */
+            if (pk_k.pads >> p & 1u) {                /* (a finger holds it: the finger's. A note let go meanwhile is
+                                                      * let go all the same, or the key would show held for good) */
+                if (!down)
+                    pk_ui.pads_midi &= (uint16_t)~(1u << p);
+                continue;
+            }
             pv_press[p] = PV_NOPRESS;
             pv_ev_pad((int)p, down);
             if (down)
