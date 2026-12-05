@@ -787,17 +787,19 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
 
 /* a bank inside a WAV (pikovibe-kits.pvb.wav: a browser takes a WAV as a drop, not a .pvb): its "pvb2" chunk to the
  * front of file_buf; the bytes, or 0 = an ordinary WAV */
+static int is4(const uint8_t *p, const char *s) { return p[0] == s[0] && p[1] == s[1] && p[2] == s[2] && p[3] == s[3]; }
 static uint32_t wav_bank(uint32_t n)
 {
-    uint32_t p = 12u, sz;
-    if (n < 20u || memcmp(file_buf, "RIFF", 4) != 0 || memcmp(file_buf + 8, "WAVE", 4) != 0)
+    uint32_t p = 12u, sz, i;
+    if (n < 20u || !is4(file_buf, "RIFF") || !is4(file_buf + 8, "WAVE"))
         return 0;
     while (p + 8u <= n) {
         sz = rd32(file_buf + p + 4u);
-        if (memcmp(file_buf + p, "pvb2", 4) == 0) {
+        if (is4(file_buf + p, "pvb2")) {
             if (sz > n - p - 8u)
                 return 0;
-            memmove(file_buf, file_buf + p + 8u, sz);
+            for (i = 0; i < sz; i++)     /* to the front (forwards: the source lies behind) */
+                file_buf[i] = file_buf[p + 8u + i];
             return sz;
         }
         if (sz > n - p - 8u)
