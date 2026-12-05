@@ -725,7 +725,7 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
     uint32_t bk = bank_cur, i, take = live_take[bank_cur] ^ 1u;
     pv_brk_t *cur = (pv_brk_t *)(void *)(bank_mem[bk] + sizeof(pv_bank_hdr_t)) + live_brk[bk];
     pv_brk_t e;
-    float peak = 0.0f, g, ratio = (float)n / (float)KITS_LIVE_LEN;
+    float peak = 0.0f, ms = 0.0f, g, ratio = (float)n / (float)KITS_LIVE_LEN;
     uint32_t base;
     (void)bpm;
     for (i = 0; i < KITS_LIVE_LEN; i++) {   /* stretched or squeezed to two bars at 120: LIVE plays it at the tempo */
@@ -750,8 +750,16 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
             peak = live_pcm[i];
         else if (-live_pcm[i] > peak)
             peak = -live_pcm[i];
+        ms += live_pcm[i] * live_pcm[i];
     }
-    g = peak > 0.00001f ? 0.70f / peak : 1.0f;
+    g = peak > 0.00001f ? 0.70f / peak : 1.0f;  /* the peak at 0.70, but no louder than the kits (RMS about -16 dB) */
+    ms /= (float)KITS_LIVE_LEN;
+    if (g * g * ms > 0.0256f) {
+        float r = ms > 1.0f ? ms : 1.0f;    /* the square root of ms (Newton), then 0.16 / it */
+        for (i = 0; i < 24u; i++)
+            r = 0.5f * (r + ms / r);
+        g = 0.16f / r;
+    }
     if (g > 30.0f)
         g = 30.0f;
     for (i = 0; i < 400u; i++) {         /* a short fade at each end: the loop joins without a click */
@@ -1425,25 +1433,29 @@ static void lights(void)
     }
 }
 
-static const char *const HELP_ROWS[] = {
-    "PADS", "the 16 slices (SHIFT or F4: effects 1-11, 12 FILL, 13-16 grooves A-D)",
-    "KEYS", "white: the slices, black: the effects",
-    "SCREEN", "touch a slice or an effect to play it; the tabs: pages",
-    "ENC 1-4", "the four values shown (a held effect: its settings, 4 its LOCK)",
-    "DATA", "TEMPO; with an effect held: which effect",
-    "A / B", "KIT / SCENE (on the next bar)",
-    "OCT - / +", "GROOVE A-D",
-    "K1 K2 K3", "SLICE, FEEL, GHOST (again: DICE) pages",
-    "K4", "FILL while held (its knobs: the FILL page)",
-    "K5 / K6", "UNLOCK every effect / KEEP the last 2 bars",
+static const char *const HELP_ROWS[] = {   /* two columns: a "what" of up to about 20 characters fits */
+    "PADS", "play slices 1-16",
+    "SHIFT+PADS", "fx 1-11, 12 FILL",
+    "SHIFT+13-16", "groove A-D",
+    "KEYS", "white slice, black fx",
+    "SCREEN", "tap slices, fx, tabs",
+    "ENC 1-4", "the values shown",
+    "fx + ENC", "its settings, 4 LOCK",
+    "DATA", "tempo; fx held: pick",
+    "A / B", "kit / scene",
+    "OCT - / +", "groove A-D",
+    "K1 K2 K3", "SLICE FEEL GHOST",
+    "K4", "FILL while held",
+    "K5 / K6", "unlock all / KEEP",
     "ENTER", "tap tempo",
-    "PLAY / STOP", "start (new dice) / stop, again: let all go",
-    "REC", "TAPE: grab the last bars, again: a layer; hold: wipe",
-    "RETURN", "PLAY page; hold: RESET to the scene",
-    "F1 F2", "TAPE page / hold: SAVE the scene",
-    "F3", "LIVE: the next 2 bars of the input become a kit",
-    "F4 F5 F6", "pads: slices or effects / new DICE / THRU: hear the input",
-    "DROP", "a .pvb bank: its kits; a WAV loop: into LIVE",
+    "PLAY / STOP", "start / stop, let go",
+    "REC", "tape; hold: wipe",
+    "RETURN", "PLAY; hold: reset",
+    "F1 / F2", "TAPE / hold: save",
+    "F3 LIVE", "2 bars of input: kit",
+    "F4 / F5", "pads mode / dice",
+    "F6 THRU", "hear the input",
+    "DROP", ".pvb bank, WAV loop",
 };
 
 void vibe_on_draw(uint16_t *fb)
