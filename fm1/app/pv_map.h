@@ -16,7 +16,8 @@
  *
  * The effects are a library, and the eleven black keys are places for them: a key holds one effect, that effect's
  * three settings (its own: the same effect on two keys can be set two ways) and a lock. An effect has at most three
- * settings, because the fourth knob is the lock on every key.
+ * settings, because the fourth knob is the lock on every key. A lock has five places (PV_LOCK_*, at the end): free,
+ * locked on, and three part locks between them, where the effect comes and goes with the beat.
  *
  * The same check holds the buttons to it: every button and every knob is listed once, no action is on two buttons,
  * no button is idle, and app.c handles each action in exactly one place.
@@ -89,7 +90,7 @@
     X(B_SEL,   "SEL",   A_TAP,      A_NONE,  A_NONE,  "Tap tempo") \
     X(B_SEQ,   "SEQ",   A_KEEP,     A_NONE,  A_NONE,  "KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free") \
     X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead") \
-    X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_NONE,  "Every locked effect lets go") \
+    X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_NONE,  "Every lock lets go, the part locks too") \
     X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again") \
     X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page") \
     X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \
@@ -101,7 +102,9 @@
 
 /* The seven knobs (plat.h's EN_*). While a black key is held the panel is that key's: K1 to K3 are its effect's
  * settings, K4 is its lock and SELECT is which effect it holds. Otherwise a knob is a PG_TOP setting, the scene, or
- * one of the four settings of the page shown. */
+ * one of the four settings of the page shown. The lock: a twist of K4 to the right locks the effect on and a twist to
+ * the left lets it go, as ever; a click at a time it goes OFF, 25%, 50%, 75%, ON, and at the three between the effect
+ * is on for that share of the beats (pv_engine.c "the part locks"). */
 #define KJ_PARAM 0     /* the setting named */
 #define KJ_SCENE 1
 #define KJ_SLOT  2     /* slot N of the page shown; of the key held: its setting N, and slot 3 its lock */
@@ -113,12 +116,12 @@
     X(EN_K1,     "K1",        KJ_SLOT,  0,       "the first setting of the page shown, or of the key held") \
     X(EN_K2,     "K2",        KJ_SLOT,  1,       "the second") \
     X(EN_K3,     "K3",        KJ_SLOT,  2,       "the third") \
-    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth setting of the page shown. With a black key held: right locks its effect on, left lets it go")
+    X(EN_K4,     "K4",        KJ_SLOT,  3,       "the fourth setting of the page shown. With a black key held: its lock. A twist to the right locks the effect on, a twist to the left lets it go. A click at a time it goes OFF, 25%, 50%, 75%, ON: between the ends the effect is on for that share of the beats, two, four or six of every eight, on beats the dice pick. More lock adds beats to the ones already there, and the pattern plays twice (four bars) before the dice pick again. KEEP holds the pattern; PLAY rolls new dice")
 
 /* the rest of the panel, for the manual */
 #define PV_PANEL(X) \
     X("White keys (16)",  "Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the groove carries on where it would have been") \
-    X("Black keys (11)",  "The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it, SELECT gives the key another effect") \
+    X("Black keys (11)",  "The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it (all the way, or part of the way), SELECT gives the key another effect") \
     X("MASTER",           "Volume")
 
 /* ---------------------------------------------------------------- the effects ----------------------------------- */
@@ -295,8 +298,17 @@ enum {
 };
 
 /* A scene's numbers: the settings above, then four a key (its effect and that effect's three settings), then the
- * locks, a bit a key. They are settings like the others: SAVE keeps them, a scene brings them, RESET puts them back. */
+ * locks: a bit a key for locked on, and two bits a key (a bit in each of two numbers) for its part lock. They are
+ * settings like the others: SAVE keeps them, a scene brings them, RESET puts them back. */
 #define P_KEY(k)     (P_NGLOBAL + 4 * (k))          /* key k's effect, 0..FX_COUNT-1 */
 #define P_KEYP(k, i) (P_NGLOBAL + 4 * (k) + 1 + (i))   /* its setting i, 0..2 */
-#define P_LOCKS      (P_NGLOBAL + 4 * PV_NKEYS)
-#define P_COUNT      (P_LOCKS + 1)
+#define P_LOCKS      (P_NGLOBAL + 4 * PV_NKEYS)     /* bit k: key k is locked on */
+#define P_ODDS       (P_LOCKS + 1)                  /* bit k of this one and of the next: key k's part lock, 1..3 */
+#define P_COUNT      (P_ODDS + 2)
+
+/* A key's lock, 0..PV_LOCK_ON (pv_lock_get, pv_lock_put): 0 free, PV_LOCK_ON locked on, and between them the part
+ * locks: the effect is on for level / PV_LOCK_ON of the PV_LOCK_BEATS beats of a two-bar phrase, on the beats the dice
+ * rank first for that key, and the ranking is held for PV_LOCK_HOLD phrases before the next one. */
+#define PV_LOCK_ON    4
+#define PV_LOCK_BEATS 8
+#define PV_LOCK_HOLD  2

@@ -324,8 +324,14 @@ def check(text, app, engine, doc):
     for k, fx in keys:
         if fx not in by_fx:
             bad("key %d holds %s, which is not in the library" % (k + 1, fx))
-    if len(re.findall(r"\bpk_set\(P_LOCKS,", app)) != 2 or len(re.findall(r"\bpk_set\(P_LOCKS,", body("pk_lock"))) != 1 or \
-            len(re.findall(r"P_LOCKS\] *=[^=]", app)):
+    # the locks are three numbers (P_LOCKS, and P_ODDS's two for the part locks). The ones the engine reads are written
+    # in one place, pk_locks_put, and that is called from two: pk_lock (K4 with a key held) and pk_act (FX: all off)
+    lw = r"\[P_(?:LOCKS|ODDS)[^\]]*\] *=[^=]"
+    if len(re.findall(r"pv_val" + lw, app)) != 3 or len(re.findall(r"pv_val" + lw, body("pk_locks_put"))) != 3 or \
+            re.search(r"\bpk_set\(P_(?:LOCKS|ODDS)", app) or re.search(r"scn\[[^\]]*\]" + lw, app) or \
+            len(re.findall(r"\bpk_locks_put\(", app)) != 3 or len(re.findall(r"\bpk_locks_put\(", body("pk_lock"))) != 1 or \
+            len(re.findall(r"\bpk_locks_put\(", body("pk_act"))) != 1 or \
+            len(re.findall(r"\bpv_lock_put\(", app)) != 1 or len(re.findall(r"\bpv_lock_put\(", body("pk_lock"))) != 1:
         bad("app.c sets the locks in more than the two places (pk_lock: K4 with a key held; A_UNLOCK: every one off)")
     if len(re.findall(r"\bpv_key_set\(", app)) != 2 or len(re.findall(r"\bpv_key_set\(", body("pk_pick"))) != 1 or \
             len(re.findall(r"\bpv_key_set\(", body("pk_factory"))) != 1:
@@ -394,7 +400,7 @@ def check(text, app, engine, doc):
         out.append("| %s | %s | %s | %s | %s |" % (p["name"], ctl[0], range_text(p), "the first" if p["kind"] == "PK_NAME"
                                                  else value_text(p, p["dflt"]), p["help"]))
     out += ["", "### The effects (SELECT's order)", "",
-            "Any of them can sit on any black key. K1 to K3 are the effect's own settings while its key is held; K4 is the key's lock. "
+            "Any of them can sit on any black key. K1 to K3 are the effect's own settings while its key is held; K4 is the key's lock (a quick twist: on or off; click by click: 25%, 50%, 75%, where the effect comes and goes). "
             "The last column is the GHOST page's knob that decides how often the ghost reaches for a key with that effect.", "",
             "| Effect | Kind | What it does | Pressing harder | Its knobs while the key is held | Ghost |", "|---|---|---|---|---|---|"]
     for f in fxs:
@@ -484,6 +490,12 @@ BREAKS = [
     ("no knob for a key's effect", "map", 'KJ_PICK,  P_TEMPO,', 'KJ_PARAM, P_TEMPO,', "no knob gives a held key its effect"),
     ("a lock set behind K4's back", "app", "void app_input_only(void) {",
      "static void pk_extra(void) { pk_set(P_LOCKS, 1); }\nvoid app_input_only(void) {", "sets the locks in more than the two places"),
+    ("a part lock set behind K4's back", "app", "void app_input_only(void) {",
+     "static void pk_extra(void) { pv_val[P_ODDS + 1] = 1; }\nvoid app_input_only(void) {", "sets the locks in more than the two places"),
+    ("a lock written into a scene behind K4's back", "app", "void app_input_only(void) {",
+     "static void pk_extra(void) { pk_s.scn[0][P_LOCKS] = 1; }\nvoid app_input_only(void) {", "sets the locks in more than the two places"),
+    ("the locks freed in a third place", "app", "void app_input_only(void) {",
+     "static void pk_extra(void) { pk_locks_put(0, 0, 0); }\nvoid app_input_only(void) {", "sets the locks in more than the two places"),
     ("a key's effect changed behind SELECT's back", "app", "void app_input_only(void) {",
      "static void pk_extra(void) { pv_key_set(pk_s.scn[0], 0, 1); }\nvoid app_input_only(void) {", "gives a key its effect in more than one place"),
     ("a factory scene with an effect that is not there", "app", "PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET,", "PK_K(ROLL, BOUNCE, BEND, STOP, NOTHING,",

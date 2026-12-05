@@ -38,7 +38,7 @@ extern const pv_fxinfo_t pv_fx[FX_COUNT];
 extern const pv_pinfo_t pv_fxp[FX_COUNT][3];
 
 /* the settings in force, in display units; the main loop writes, the engine reads at each block. P_NGLOBAL of the
- * panel's, then every key's effect and its three settings (P_KEY, P_KEYP), then the keys' locks (P_LOCKS) */
+ * panel's, then every key's effect and its three settings (P_KEY, P_KEYP), then the keys' locks (P_LOCKS, P_ODDS) */
 extern volatile int16_t pv_val[P_COUNT];
 /* each black key's pressure, 0..127, or PV_NOPRESS when the key is not read (TOUCH off, or one of the top keys) */
 #define PV_NOPRESS 255
@@ -50,6 +50,15 @@ int pv_clamp(int id, int v);
 int pv_param_at(int page, int slot);     /* the panel's setting on a page's knob, -1 none */
 void pv_key_set(int16_t *v, int key, int fx);   /* in v, the key takes the effect, with the effect's own defaults */
 void pv_fix(int16_t *v);                 /* a scene's numbers, each within its range */
+/* a key's lock in v, 0..PV_LOCK_ON (pv_map.h): free, the three part locks, locked on */
+int pv_lock_get(const volatile int16_t *v, int key);
+void pv_lock_put(int16_t *v, int key, int level);
+/* a part lock as things stand: bit b is set when the key's effect is on for beat b of the two bars (0: the key has no
+ * part lock), and *beat is the beat they are at. For the screen: it reads the engine's clock without stopping it */
+int pv_lock_beats(int key, int *beat);
+/* scenes kept by a version with fewer numbers a scene: n rows of `from` numbers, one after another in rows, become n
+ * rows of P_COUNT in the same memory (which has room for them), the numbers they did not have 0 */
+void pv_scenes_grow(int16_t *rows, int n, int from);
 
 void pv_init(const uint8_t *bank, float sr);
 int pv_nbreaks(void);                    /* the bank's sections, every kit's in a row */

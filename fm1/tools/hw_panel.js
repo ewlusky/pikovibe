@@ -16,8 +16,9 @@
 //   hw.end()                                     MASTER back to the FM-1's own knob, nothing held, the reader let go
 //
 // MASTER's gain is its position squared over 4096 squared: 2048 is 12.0 dB down. Always call hw.end(): a MASTER set from
-// here stays until the firmware is told the knob is its own again. A black key held with K4 turned right locks its
-// effect, as on the panel. A remote key has no velocity or pressure of its own, and makes no sound in the room to
+// here stays until the firmware is told the knob is its own again. A black key held with K4 turned steps its
+// lock, as single clicks do on the panel: OFF, 25%, 50%, 75%, ON ('turn' sends a click every 140 ms, never a twist),
+// so ['turn', 'K4', 4] locks the effect on and ['turn', 'K4', -4] frees it. A remote key has no velocity or pressure of its own, and makes no sound in the room to
 // time a finger by: the key-to-sound time needs a hand and a microphone.
 window.hw = await (async () => {
   if (window.hw && window.hw.timer) clearInterval(window.hw.timer);

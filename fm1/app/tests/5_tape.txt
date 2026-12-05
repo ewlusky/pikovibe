@@ -38,7 +38,7 @@ expect v.TLEVEL 70
 turn ALGO 2
 key b7 down 100 60
 wait 40
-turn K4 1
+turn K4 2 20
 key b7 up
 wait 40
 tap HOME

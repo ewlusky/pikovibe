@@ -46,7 +46,53 @@ tempo: two to four grooves, A to D, and for most a recorded fill.
   An install therefore writes over whatever another firmware kept between 0x97000 and 0xDC000 on that FM-1.
 
 The Drum Pad Machine, which Evan pointed at, works the same way round: a pack is one kit in one key and tempo, and its
-pads are that kit's parts. Its record, loop and layer side is the next step (3.2).
+pads are that kit's parts. Its record, loop and layer side is a later step.
+
+## What 3.2 changed, and why
+
+Evan asked for "non-deterministic", "probabilistic, generative" playing, after Vald Labs' Ravik and Vekte, the OXI
+One's stochastic modes, the Hapax's chance effects and Mr-Roboto's fm1-tangram, under his standing rules: one job a
+control, and anything random easy to clear. 3.2 is the first two pieces of that.
+
+**The dice (`app/pv_dice.h`).** One header, whole numbers only, no state. A roll is not the next number out of a
+generator; it is worked out from where it is asked: `dice_roll(lane, a, b)` for a lane (one stream of chance, made
+from the seed and a name) and two numbers, say the bar and the step. That one rule is what makes chance easy to
+live with on an instrument:
+
+- the same seed plays the same thing again, however it was got to (a new seed is a re-roll, the old seed is the way
+  back, and nothing has to be undone);
+- two streams never disturb each other: asking one more often does not move the other;
+- **ranked thinning** (`dice_rank`, `dice_keep`): the things in a group are ranked by their rolls and the first few
+  kept. A density of a half keeps exactly half, never by luck none; turning it up adds to what was there and turning
+  it back restores it exactly;
+- **repeat before change** (`dice_var`): a variation is named by `cycle / hold`, so it plays `hold` times before the
+  next. This is tangram's "legitimize" idea: a variation heard once is noise, heard twice it is a phrase;
+- a **slow mover** (`dice_drift`): a value that wanders smoothly between rolls, for a chance that breathes, and a ring
+  of **finds** (`dice_finds_t`): the last sixteen seeds worth going back to. Both are tested and not yet used here.
+
+It is a header so that FMLOOP and FINGERPAINT can take the same file. The ideas are tangram's Legitimizer, Vekte's
+and Ravik's seeded patterns and the Hapax's chance lanes; the code is this project's own (tangram is GPL, this is MIT).
+
+**The part lock.** K4 with a key held was a switch, locked or free. It is now five places: OFF, 25%, 50%, 75%, ON.
+A quick twist still goes straight to the end, so 3.1's gesture is unchanged; single clicks step. In between, the key
+is a locked key that comes and goes by the beat.
+
+- **It is still K4's one job** (the key's lock), and FX still frees every lock. No control was added.
+- **Exact, not a coin per beat.** A 25 % lock that flips a coin each beat is silent for two bars one time in ten and
+  solid another. Here the eight beats of two bars are ranked by the key's dice and the first two, four or six are
+  the effect's. More lock only adds beats.
+- **The pattern plays twice** (`PV_LOCK_HOLD`), four bars, then the dice rank the beats again.
+- **Easy to clear, easy to keep.** The dice are the ghost's seed: PLAY rolls new ones, RESET replays, FX frees, and
+  KEEP holds the pattern of the two bars it keeps, with everything else it holds.
+- **It is seen.** The key's light is at half on its beats and dark between them (a locked key is steady, a free one
+  glows); its box on the screen is an amber frame that fills; under K4 eight pips are the pattern, the tall one now.
+- **It is the scene's.** Two more numbers a scene (`P_ODDS`, two bit planes beside `P_LOCKS`, which means what it
+  did). The scenes an FM-1 saved under 3.1 are kept: `pk_load` grows them in place.
+- **Cost.** The dice are asked once per key when its pattern changes (every four bars); between, a lock is one shift
+  and a mask in the engine's block.
+
+Proposed next on top of the dice, none of it decided: JAM (a slice from the same spot in another section), an
+auto-fill, a seeded ghost with DRIFT, cut effects that walk and thin by chance.
 
 ## What the sources showed
 
@@ -179,11 +225,14 @@ work on.
 | Every setting does something, and no two the same thing | each setting is moved by itself and the change in the sound measured; no two changes are alike |
 | Every effect of the library works, at a level that fits the others | each of the thirty-two is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the eighty-three settings changes its effect's sound and no two of an effect's in the same way |
 | A lock is a hold | a locked key gives the very samples of the same key held without pressure |
+| The dice keep their promises | `test/dicetest.c`, twenty of them: the same answer to the same question, fair bits, lanes that do not follow each other, chance exact at its ends and within six sigma between, ranks a true ordering, a density that keeps exactly its count and restores exactly, variations that hold, a wanderer with no jumps |
+| A part lock is exact, repeats, and clears | at 25, 50 and 75 % the effect sounds on exactly 2, 4 and 6 of every 8 beats and not between them; more lock only adds beats; each pattern plays twice; the same seed gives the same samples and another seed other beats; KEEP holds the pattern, RESET restarts it; stopped it still comes and goes |
+| 3.1's saved scenes are kept | the bench grows packed rows of 68 numbers in place; in the simulator a store written as 3.1 wrote it starts with the scene, its settings and its locks as saved |
 | A key takes any effect, and RESET brings the scene's back | a held key is given another effect mid-bar, then RESET: the next bars are the scene's own |
 | The ghost plays what is on the keys | with other effects put on the keys the ghost uses every one it may, never BUILD, and none of a family whose knob is at 0 |
 | The tape loop stays on the beat | measured over tempo changes |
 | The keys' own queue does what the main loop's does | the same playing sent both ways gives the same samples; a burst from both in one block loses nothing |
-| The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, K4's lock, SELECT's swap, FX, scenes with their keys and locks, a restart |
+| The firmware does what the table says | `app/tests/*.txt` in fm1-base's simulator: buttons, keys with velocity and pressure, knobs, K4's lock (the twist and the clicks), SELECT's swap, FX, scenes with their keys and locks, a restart |
 
 In the FM-1 emulator (fm1-emu 0.5.1, the 3.1 package as built, an emulated 240 MHz): it starts from the larger app
 area and plays; scene 1 with the ghost at 25 shows 11 % load and measures -15.6 dBFS with peaks at -4.7 and no gaps;

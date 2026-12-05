@@ -9,17 +9,20 @@ lands on the next eighth note at the same place in the bar, so the beat never br
 The groove that plays is cut into sixteen slices across the white keys. The black keys are eleven effect keys. Each
 holds one of a library of thirty-two punch-in effects, for as long as you hold it, and eight of them listen to how hard you lean
 on the key. Hold a key and the knobs are that key's own: K1 to K3 shape its effect, K4 locks it on with a twist to
-the right and lets it go with a twist to the left, and SELECT gives the key another effect. One knob brings in the
+the right and lets it go with a twist to the left (or, a click at a time, locks it part of the way, so that it comes
+and goes with the beats as the dice fall), and SELECT gives the key another effect. One knob brings in the
 ghost: a second, invisible player who presses those same slices and effect keys for you, in time, in the tape-glitch
 manner of the Erica Synths Pikocore XL. Every press it makes shows on the key lights. A line on the screen follows the
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.1. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+This is version 3.2. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
-of its own. 3.1 turns its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
+of its own. 3.1 turned its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
-lock on is the transpose. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
+lock on is the transpose. 3.2 adds the part lock, the first thing here that plays by chance and is not the ghost: a
+key locked at 25, 50 or 75 % has its effect for that share of the beats, on beats picked by dice that repeat before
+they change (`app/pv_dice.h`, a small set of dice any firmware can use). It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
 in stereo, with recorded drums.
 
 ## Install
@@ -43,9 +46,14 @@ factory scenes, because a scene now names a kit and a section.
    faster, on BEND and the tape sinks deeper.
 4. **Hold a black key and turn K1, K2 or K3**: the screen names the effect and the knobs are its settings. The key
    keeps them.
-5. **Hold a black key and turn K4 to the right**: the effect is locked on and you can let go. The key's light stays
-   at half and its box on the screen turns amber. Hold the key and turn K4 to the left to let it go, or tap **FX**
+5. **Hold a black key and twist K4 to the right**: the effect is locked on and you can let go. The key's light stays
+   at half and its box on the screen turns amber. Hold the key and twist K4 to the left to let it go, or tap **FX**
    and every locked key lets go at once.
+   **Turn K4 one click at a time instead** and the lock goes OFF, 25%, 50%, 75%, ON. In between, the effect comes
+   and goes by itself: it is there for two, four or six of every eight beats, on beats the dice picked. The key's
+   light blinks the pattern, its box on the screen fills on those beats, and under K4 eight pips show them. The
+   pattern plays twice, then the dice pick again. Like it? Tap **SEQ** (KEEP) and it stays. Had enough? FX. Stop
+   and **PLAY** rolls new dice; hold **HOME** and the locks are the scene's again, as saved.
 6. **Hold a black key and turn SELECT**: the key takes the next effect of the library, thirty-two of them in seven
    kinds (CUT, TAPE, FILTER, DIRT, MOTION, LEVEL, SPACE). One effect can sit on two keys with different settings: a
    ROLL in sixteenths beside a ROLL in triplets.
@@ -75,9 +83,11 @@ outline in its sixteen slices. **The white line is where the sound is read from 
 one is where the groove is underneath; when they part, something is bending time. The slice that sounds is lit: white
 when your key plays it, pink when the ghost cut to it. Under it, the sixteen steps of the two bars: which one is now,
 and what happened at each (pink the ghost, white you, green while KEEP is on). Then the eleven black keys, each with
-three letters for the effect it holds: white under your finger, pink under the ghost's, amber when locked, with a bar
-for the pressure. Then the pages and the four knobs of the page shown. While a black key is held that line names the
-key's effect and says what it does, and the four knobs under it are the key's: its three settings, and LOCK. Then the
+three letters for the effect it holds: white under your finger, pink under the ghost's, amber when locked (a part
+lock is an amber frame that fills on its beats), with a bar for the pressure. Then the pages and the four knobs of
+the page shown. While a black key is held that line names the key's effect and says what it does, and the four knobs
+under it are the key's: its three settings, and LOCK (for a part lock, eight pips: the beats its effect is there for,
+the tall one the beat it is at). Then the
 tape loop, and at the foot the kit, the letters of its grooves with the one that plays lit (FILL in pink while a fill
 plays), the scene and a hint for the way back.
 
@@ -104,7 +114,7 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | SEL | Tap tempo |
 | SEQ | KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free |
 | ARP | FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead |
-| FX | Every locked effect lets go |
+| FX | Every lock lets go, the part locks too |
 | HOME | PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again |
 | LFO | GHOST page |
 | ENV | FEEL page |
@@ -124,9 +134,9 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | K1 | the first setting of the page shown, or of the key held |
 | K2 | the second |
 | K3 | the third |
-| K4 | the fourth setting of the page shown. With a black key held: right locks its effect on, left lets it go |
+| K4 | the fourth setting of the page shown. With a black key held: its lock. A twist to the right locks the effect on, a twist to the left lets it go. A click at a time it goes OFF, 25%, 50%, 75%, ON: between the ends the effect is on for that share of the beats, two, four or six of every eight, on beats the dice pick. More lock adds beats to the ones already there, and the pattern plays twice (four bars) before the dice pick again. KEEP holds the pattern; PLAY rolls new dice |
 | White keys (16) | Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the groove carries on where it would have been |
-| Black keys (11) | The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it, SELECT gives the key another effect |
+| Black keys (11) | The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it (all the way, or part of the way), SELECT gives the key another effect |
 | MASTER | Volume |
 
 ### Pages (K1 to K4)
@@ -186,7 +196,7 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 
 ### The effects (SELECT's order)
 
-Any of them can sit on any black key. K1 to K3 are the effect's own settings while its key is held; K4 is the key's lock. The last column is the GHOST page's knob that decides how often the ghost reaches for a key with that effect.
+Any of them can sit on any black key. K1 to K3 are the effect's own settings while its key is held; K4 is the key's lock (a quick twist: on or off; click by click: 25%, 50%, 75%, where the effect comes and goes). The last column is the GHOST page's knob that decides how often the ghost reaches for a key with that effect.
 
 | Effect | Kind | What it does | Pressing harder | Its knobs while the key is held | Ghost |
 |---|---|---|---|---|---|
@@ -255,6 +265,12 @@ Left to right. The first eight keys feel pressure; the last three are switches.
   last had on a key (until the FM-1 is switched off; a saved scene keeps what is on its keys for good).
 - **A locked key** sounds as it does held down without pressure. Press it and your finger takes over, pressure and
   all; let go and it is still locked. FX lets every lock go; K4 to the left lets the held key's go.
+- **A part-locked key** is a locked key that comes and goes. At 25, 50 and 75 % its effect is on for exactly two,
+  four and six of the eight beats of every two bars, never by luck none or all. Each key has its own dice. More lock
+  only adds beats to the ones that were there, so 25 % up to 75 % and back is the same 25 %. A pattern plays twice
+  (four bars) before the next, so the ear gets it before it moves. KEEP holds the pattern of its two bars; the same
+  dice are the ghost's, so each PLAY rolls new ones and RESET replays them from the top. Stopped, it keeps time with
+  the tempo all the same. Try it on SWEEP, CRUSH, ECHO or HALF.
 - **Two keys with one effect, both on:** there is one of each effect in the machine, so one key's settings count.
   A key under your finger comes before a locked one, a locked one before the ghost's, and the later press before
   the earlier.
@@ -349,7 +365,9 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   no two in the same way, that nothing clips, that the tape loop never drifts from the beat. For the library: that
   each of the thirty-two effects changes the sound, stays within its level and lets go cleanly, that each of their
   eighty-three settings does something no other does, that a locked key sounds exactly as a held one, and that the
-  ghost plays what is on the keys.
+  ghost plays what is on the keys. For the part lock: that it is on for exactly its share of the beats, that more
+  lock only adds beats, that each pattern plays twice, that the same seed gives the same samples, and that KEEP
+  holds it and RESET restarts it. `test/dicetest.c` holds the dice themselves to twenty promises.
 - `app/tests/*.txt` press the simulated FM-1's buttons, keys and knobs and check what the firmware did, with
   screenshots and recordings.
 - `tools/demos.py OUTDIR` plays the sixteen scenes, every effect and the ghost through the engine by itself and
