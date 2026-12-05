@@ -561,13 +561,18 @@ static void pk_scene(int n)              /* scene n: on the next bar while it pl
 
 static void pk_save(void)                /* the settings as they are become the scene (the sound stops a moment) */
 {
+    int16_t was[P_COUNT];
     int i;
-    for (i = 0; i < P_COUNT; i++)
+    for (i = 0; i < P_COUNT; i++) {
+        was[i] = pk_s.scn[pk_s.cur][i];
         pk_s.scn[pk_s.cur][i] = pv_val[i];
+    }
     if (plat_store_save(OBJ_SCENES, &pk_s, sizeof pk_s) == 0) {
         pk_dirty = 0;
         pk_say_num("SCENE", "SAVED", pk_s.cur + 1);
     } else {
+        for (i = 0; i < P_COUNT; i++)                /* (nothing was written: the scene is the one the store has, */
+            pk_s.scn[pk_s.cur][i] = was[i];          /* the one RESET goes back to and a later save keeps) */
         app_say("SAVE", "FAILED");
     }
 }
@@ -582,6 +587,10 @@ static void pk_restore(void)
     for (i = 0; i < PV_SCENES; i++)
         pk_s.scn[i][P_TOUCH] = (int16_t)touch;
     if (plat_store_save(OBJ_SCENES, &pk_s, sizeof pk_s) != 0) {
+        pk_load();                                   /* (nothing was written: the scenes are the store's again, or */
+        pk_s.cur = (uint8_t)cur;                     /* the next save would write the factory's over them) */
+        for (i = 0; i < PV_SCENES; i++)
+            pk_s.scn[i][P_TOUCH] = (int16_t)touch;
         app_say("SAVE", "FAILED");
         return;
     }
