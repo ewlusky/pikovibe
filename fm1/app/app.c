@@ -1215,10 +1215,10 @@ static void pk_draw_tabs(int all)
             const char *nm = pv_page_name[at ? pg : i];
             if (at)
                 cv_rect(x + 1, 2, 46, 14, C_HI);
-            cv_text(x + (48 - text_w(&FONT_XS, nm)) / 2, 2, &FONT_XS, nm, at ? C_BLACK : C_GRAY);
+            cv_text(x + ((i == PG_GHOST ? 42 : 48) - text_w(&FONT_XS, nm)) / 2, 2, &FONT_XS, nm, at ? C_BLACK : C_GRAY);
             if (i == PG_GHOST) {
-                cv_rect(x + 40, 5, 3, 3, pg == PG_DICE ? C_GRAY : at ? C_BLACK : C_GRAY);
-                cv_rect(x + 40, 10, 3, 3, pg == PG_DICE ? C_BLACK : C_GRAY);
+                cv_rect(x + 42, 5, 3, 3, pg == PG_DICE ? C_GRAY : at ? C_BLACK : C_GRAY);
+                cv_rect(x + 42, 10, 3, 3, pg == PG_DICE ? C_BLACK : C_GRAY);
             }
         }
     }

@@ -7,7 +7,8 @@ through the real engine on the bench (test/pvhost.c, as the tests do) and writes
 (each kit's grooves in turn, its fill leading from one to the next), a tour of every effect of the library over the
 plain groove (each with a list of what is heard when), the ghost from nothing to all in, the part locks (effects
 that come and go with the beats, as K4's 25%, 50% and 75% give them), the rules (JAM, WALK, MARKOV, EUCLID, LIFE and
-CHAOS, each locked on a key), and one file with all the scenes.
+CHAOS, each locked on a key), the pattern (the DICE page's PATTERN, PHRASE, DRIFT and HUMAN on the ghost, and the fill
+that comes by itself), and one file with all the scenes.
 
     demos.py OUTDIR [BARS]      BARS of each scene (default 8)"""
 import os
@@ -191,6 +192,30 @@ def main():
     with open(os.path.join(out, "rules.txt"), "w") as f:
         f.write("rules.wav: the six effects that play by a rule, each locked on a key\n\n" + "\n".join(cues) + "\n")
     print("rules           %5.1f s, %s" % (len(x) / RATE, level(x)))
+    # the pattern: the ghost over the Amen with the DICE page's knobs turned one at a time; then the fill by itself
+    steps = [("PATTERN 37, DRIFT 0, PHRASE 2 BARS: the ghost plays the same two bars, four times", "", 32),
+             ("PHRASE 4 BARS: a pattern twice as long, twice round", "set PHRASE 1", 32),
+             ("DRIFT 60: now and then two of its bars are rolled again, and each change is heard twice", "set DRIFT 60", 64),
+             ("DRIFT 100: nothing comes back", "set DRIFT 100", 32),
+             ("RESET (hold HOME): the scene's two bars again, from the top", "reset", 16),
+             ("HUMAN 100: the same cuts, some of them soft, as a hand's ghost notes", "set HUMAN 100", 32)]
+    script, cues, t, beat = "set GHOST 70\nset PATTERN 37\nset DRIFT 0\nset PHRASE 0\nstore\nreset\nplay\n", [], 0, 60.0 / 165.0
+    for what, cmd, beats in steps:
+        script += (cmd + "\n" if cmd else "") + "wait %db\n" % beats
+        cues.append("%5.1f s  %s" % (t * beat, what))
+        t += beats
+    script += "stop\nwait 2s\n"
+    x = Run(script, block=128).x
+    first = len(x) / RATE
+    script = ("set GHOST 25\nset HUMAN 40\nset PATTERN 12\nset FEVERY 2\nset FTHEN 1\nstore\nreset\nplay\nwait 64b\nstop\nwait 2s\n")
+    cues.append("%5.1f s  the fill by itself, no hand on ARP: EVERY 4 BARS, THEN NEXT. Groove A, the fill, B, the fill, C, "
+                "the fill, A, the fill" % (first + 0.6))
+    x = np.concatenate([x, gap, Run(script, block=128).x])
+    save(os.path.join(out, "pattern.wav"), x)
+    with open(os.path.join(out, "pattern.txt"), "w") as f:
+        f.write("pattern.wav: what plays by chance is a pattern (the DICE page), and the fill that comes by itself (the FILL page)\n\n"
+                + "\n".join(cues) + "\n")
+    print("pattern         %5.1f s, %s" % (len(x) / RATE, level(x)))
     save(os.path.join(out, "all-scenes.wav"), np.concatenate(tour))
 
 
