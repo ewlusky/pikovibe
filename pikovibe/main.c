@@ -186,7 +186,7 @@ static volatile uint32_t aud_ms, aud_blocks;
 /* ======================================================================================== audio flow === */
 static void vb_restart(uint32_t bk)      /* the engine on bank bk, the scene as it was (a bank swapped: from the top) */
 {
-    int i;
+    int i, was = pk_ui.run;
     pv_init(bank_mem[bk], eng_sr);
     for (i = 0; i < P_COUNT; i++)
         pv_val[i] = pk_s.scn[pk_s.cur][i];
@@ -198,6 +198,8 @@ static void vb_restart(uint32_t bk)      /* the engine on bank bk, the scene as 
     pk_k.pad = -1;
     pl_keys = 0;
     bank_cur = bk;
+    if (was)                             /* it was playing: it plays on, the new kits from the top */
+        pk_act(A_PLAY, 1, pl_now);
 }
 
 static void q_apply(const qev_t *e)
