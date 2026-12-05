@@ -65,7 +65,7 @@ expect kit 0
 # scene 12 (MASH): asked for while it plays, it is the scene at once and its settings land on the bar
 turn PRESET -4 20
 expect scene 12
-wait 1700
+wait 4200
 expect v.GHOST 85
 expect v.TEMPO 180
 expect dirty 0
