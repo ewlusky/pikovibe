@@ -1187,10 +1187,38 @@ def test_hands():
         f"({len(a)} frames, {'identical' if same else 'DIFFERENT'}); 41 key events and three of the main loop's in one block all land")
 
 
+# ---------------------------------------------------------------- QA: what an effect does as its key is let go
+def lag_of(a, ref, w0, n=220, most=1400):
+    """the delay (in samples, 0..most) at which ref best matches a's window [w0, w0 + n)"""
+    x = a[w0:w0 + n]
+    best, lag = -2.0, 0
+    for d in range(0, most, 2):
+        c = corr(x, ref[w0 - d:w0 - d + n])
+        if c > best:
+            best, lag = c, d
+    return lag
+
+
+def test_qa_release():
+    """WOW and FM fade out with the key: the wobble's depth follows the key down to nothing. (Until 3.4 the depth went
+    back to full for the last 25 ms of the fade, a jump of the delay by a thousand samples: a click and a lurch after
+    every release.)"""
+    worst = {}
+    for fx in ("WOW", "FM"):
+        s = start(0, f"fx 1 {fx}\nkset 1 DEPTH 100\n") + "wait 8b\n"
+        ref = Run(s + "wait 4b\nmark up\nwait 2b\n", block=128).mono
+        r = Run(s + "pad 1 down\nwait 4b\npad 1 up\nmark up\nwait 2b\n", block=128)
+        up = r.marks["up"]
+        worst[fx] = max(lag_of(r.mono, ref, w) for w in range(up + int(0.06 * RATE), up + int(0.16 * RATE), 110))
+    say("qa release", max(worst.values()) <= 20, "let go at full DEPTH, the wobble fades out where it was: the delay after "
+        "the release is never more than " + ", ".join(f"{fx} {v}" for fx, v in worst.items()) + " samples (a jump back to full "
+        "depth would be a thousand)")
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_autofill, test_blocks, test_idle,
-         test_hands]
+         test_hands, test_qa_release]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

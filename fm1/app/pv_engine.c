@@ -2719,7 +2719,9 @@ static void c_wobble(float *l, float *r, int n)
         ww_live = 0;
         ww_mix = 0.0f;
     } else {
-        float steps = STEPS[fint(FX_WOW, 0) % 7], amp = fpct(FX_WOW, 1) * (a > 0.002f ? a : 1.0f) * 0.01273f * steps * sps;
+        /* (the depth follows the key down to nothing as it is let go: at full depth again while the mix fades out,
+         * the delay would jump and wobble hard for 25 ms after every release) */
+        float steps = STEPS[fint(FX_WOW, 0) % 7], amp = fpct(FX_WOW, 1) * a * 0.01273f * steps * sps;
         float dph = dsong / steps, ph = ph_of(steps), tg = a > 0.002f ? 1.0f : 0.0f, mix = ww_mix;
         int shape = fint(FX_WOW, 2), wp = ww_w;
         if (amp > (float)(WW_N / 2 - 8))
@@ -2763,7 +2765,7 @@ static void c_wobble(float *l, float *r, int n)
         fm_mix = 0.0f;
     } else {
         float f = 8.1757989f * f_exp2((float)fint(FX_FM, 0) * (1.0f / 12.0f));
-        float amp = fpct(FX_FM, 1) * (a > 0.002f ? a : 1.0f) * 0.2387f * SR / f, inc = f * ISR, ph = fm_ph;
+        float amp = fpct(FX_FM, 1) * a * 0.2387f * SR / f, inc = f * ISR, ph = fm_ph;   /* (as WOW's, to nothing) */
         float tg = a > 0.002f ? 1.0f : 0.0f, mix = fm_mix;
         int wp = fm_w;
         if (amp > (float)(FM_N / 2 - 8))
