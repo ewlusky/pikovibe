@@ -37,5 +37,5 @@ void app_say(const char *a, const char *b);
 int app_expect(const char *what, int *got);
 #define APP_HOST_REBOOT
 void app_host_reboot(void);
-#define APP_HOST_CMD                     /* a script command of its own: "as31", the scenes as version 3.1 saved them */
+#define APP_HOST_CMD                     /* script commands of its own: "as31" and "as33", the scenes as 3.1 and 3.3 saved them */
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d);

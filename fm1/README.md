@@ -16,7 +16,7 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.3. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+This is version 3.4. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
 of its own. 3.1 turned its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
@@ -26,7 +26,11 @@ they change (`app/pv_dice.h`, a small set of dice any firmware can use). 3.3 add
 of their own, the RULE kind at the end of the library: JAM cuts the kit's other grooves in, WALK lets the groove
 wander off and come home, MARKOV plays it again by its own habits, EUCLID spreads its kicks and snares evenly, LIFE
 grows ratchets that live and die, and CHAOS is one knob from a tight loop to no pattern at all. They roll the same
-dice, so what they play comes round again, and the row of steps on the screen shows where they acted. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
+dice, so what they play comes round again, and the row of steps on the screen shows where they acted. 3.4 gives
+the dice a page of their own (LFO twice): what the ghost, the rules and the part locks play is a PATTERN with a
+number, PHRASE long, that moves on as fast as DRIFT says, from never to always, and HUMAN plays its hits as a hand
+would. And the fill can come by itself (hold ARP: EVERY so many bars, CHANCE, SIZE, and THEN the next groove), so
+a kit left alone plays on as a song. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
 in stereo, with recorded drums.
 
 ## Install
@@ -56,8 +60,9 @@ factory scenes, because a scene now names a kit and a section.
    **Turn K4 one click at a time instead** and the lock goes OFF, 25%, 50%, 75%, ON. In between, the effect comes
    and goes by itself: it is there for two, four or six of every eight beats, on beats the dice picked. The key's
    light blinks the pattern, its box on the screen fills on those beats, and under K4 eight pips show them. The
-   pattern plays twice, then the dice pick again. Like it? Tap **SEQ** (KEEP) and it stays. Had enough? FX. Stop
-   and **PLAY** rolls new dice; hold **HOME** and the locks are the scene's again, as saved.
+   pattern plays twice at least, and DRIFT (step 13) says how long it stays after that. Like it? Tap **SEQ** (KEEP)
+   and it stays. Had enough? FX. Stop and **PLAY** rolls new dice; hold **HOME** and the locks are the scene's
+   again, as saved.
 6. **Hold a black key and turn SELECT**: the key takes the next effect of the library, thirty-eight of them in eight
    kinds (CUT, TAPE, FILTER, DIRT, MOTION, LEVEL, SPACE, RULE). One effect can sit on two keys with different
    settings: a ROLL in sixteenths beside a ROLL in triplets. The six rules are the last ones, so one turn of SELECT
@@ -71,6 +76,10 @@ factory scenes, because a scene now names a kit and a section.
 9. **ARP is FILL.** Tap it and the kit's fill plays from the next eighth note to the bar line, then the groove is
    back. Hold it and the fill plays on, bar after bar. Tap ARP and then OCT+, and the fill leads into the next
    groove. A kit with no fill (NEON) has the ghost go all in for as long as ARP is held.
+   **While ARP is held the four knobs are the fill's own page.** Turn K1 (EVERY) and the fill comes by itself at the
+   end of every 2, 4, 8 or 16 bars. K2 (CHANCE) is how often it really does, K3 (SIZE) how much of that bar it takes,
+   and K4 (THEN) what follows it: the same groove, the kit's next one, or any other. EVERY 8 BARS with THEN at NEXT
+   is a song that walks through the kit's grooves by itself. EVERY back at OFF and it is yours alone again.
 10. **SEQ is KEEP**: the last two bars of cuts and keys, the ghost's and yours, go round and round. A slice you
     play over them joins in; an effect you press over them is heard and not kept, so the loop stays as it was. SEQ
     again sets it free.
@@ -78,6 +87,18 @@ factory scenes, because a scene now names a kit and a section.
     and the loop is wiped. Turn ALGORITHM and play another kit over your own loop.
 12. **Hold HOME** and everything is back as the scene was saved: each key's effect, settings and lock, KEEP let go,
     the ghost and every echo cleared, the bar starting again. **Hold SAVE** and the scene is what you have now.
+13. **LFO a second time is the DICE page.** What plays by chance here (the ghost, the six rules, the part locks) is
+    not noise: it is a pattern, and this page is its four knobs.
+    - **PHRASE** (K3) is how long the pattern is before it comes round: 2, 4, 8 or 16 bars.
+    - **DRIFT** (K2) is how fast it moves on. At 0 it never changes: the ghost is a sequence the dice wrote once. In
+      between, every so often two bars of the phrase are rolled again, and you hear the new version twice at least
+      before the next change. At 100 nothing ever comes back.
+    - **PATTERN** (K1) says which dice. At NEW every PLAY rolls one of ninety-nine, and the small number beside NEW
+      says which one is playing. Like it? One click of K1 to the right and it is that number from now on, the same at
+      every PLAY and after every power-up once the scene is saved. Any other number is another pattern to try.
+    - **HUMAN** (K4) plays the ghost's and the rules' hits as a hand would: softer and duller on some steps, hardly
+      at all on the beat, by a pattern that comes round with the phrase. The groove itself is not touched.
+    Hold **HOME** and the pattern starts again from its first bar, whatever DRIFT has done to it since.
 
 SELECT by itself is the tempo (or tap SEL), ALGORITHM picks the kit, PRESETS picks one of sixteen scenes, each with
 its own set of effects on the keys.
@@ -93,7 +114,9 @@ another slice, a thin line for a step it let go by, a box in two, three or four 
 times). Then the eleven black keys, each with
 three letters for the effect it holds: white under your finger, pink under the ghost's, amber when locked (a part
 lock is an amber frame that fills on its beats), with a bar for the pressure. Then the pages and the four knobs of
-the page shown. While a black key is held that line names the key's effect and says what it does, and the four knobs
+the page shown (the LFO button has two pages: its tab reads GHOST or DICE, and the two pips beside the name show
+which; while ARP is held the line reads FILL and the knobs are the fill's). While a black key is held that line names
+the key's effect and says what it does, and the four knobs
 under it are the key's: its three settings, and LOCK (for a part lock, eight pips: the beats its effect is there for,
 the tall one the beat it is at). Then the
 tape loop, and at the foot the kit, the letters of its grooves with the one that plays lit (FILL in pink while a fill
@@ -117,18 +140,18 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 
 | Button | What it does |
 |---|---|
-| PLAY | Start and stop. Every start rolls new dice for the ghost |
+| PLAY | Start and stop. Every start rolls new dice, unless the DICE page's PATTERN names one |
 | REC | Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop |
 | SEL | Tap tempo |
 | SEQ | KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free |
-| ARP | FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead |
+| ARP | FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead. While it is held the knobs are the FILL page: the fill that comes by itself |
 | FX | Every lock lets go, the part locks too |
 | HOME | PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again |
-| LFO | GHOST page |
+| LFO | GHOST page. Again: the DICE page |
 | ENV | FEEL page |
 | EDIT | SLICE page |
 | GLO | TAPE page |
-| SAVE | Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written) |
+| SAVE | Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone |
 | OCT- | SECTION: the kit's groove before this one, round to the last. With OCT+: back to A |
 | OCT+ | SECTION: the kit's next groove, round to A. With OCT-: back to A |
 
@@ -142,7 +165,7 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | K1 | the first setting of the page shown, or of the key held |
 | K2 | the second |
 | K3 | the third |
-| K4 | the fourth setting of the page shown. With a black key held: its lock. A twist to the right locks the effect on, a twist to the left lets it go. A click at a time it goes OFF, 25%, 50%, 75%, ON: between the ends the effect is on for that share of the beats, two, four or six of every eight, on beats the dice pick. More lock adds beats to the ones already there, and the pattern plays twice (four bars) before the dice pick again. KEEP holds the pattern; PLAY rolls new dice |
+| K4 | the fourth setting of the page shown. With a black key held: its lock. A twist to the right locks the effect on, a twist to the left lets it go. A click at a time it goes OFF, 25%, 50%, 75%, ON: between the ends the effect is on for that share of the beats, two, four or six of every eight, on beats the dice pick. More lock adds beats to the ones already there. The pattern is two bars, and DRIFT (DICE page) says how often the dice pick again. KEEP holds the pattern; PLAY rolls new dice |
 | White keys (16) | Play slice 1 to 16 at once. Hold to repeat it, hold several to cycle them. Let go: the groove carries on where it would have been |
 | Black keys (11) | The effects, for as long as they are held; the first eight answer pressure. Hold one: K1 to K3 shape it, K4 locks it (all the way, or part of the way), SELECT gives the key another effect |
 | MASTER | Volume |
@@ -194,6 +217,24 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | K3 | SPEED | HALF, NORMAL, DOUBLE, REVERSE | NORMAL | the tape loop's speed |
 | K4 | FADE | 0 to 100 | 0 | how much the old layers fade when a new one is added |
 
+**DICE** (LFO again)
+
+| Knob | Setting | Range | Starts at | What it does |
+|---|---|---|---|---|
+| K1 | PATTERN | NEW to 99 | NEW | which dice everything that plays by chance uses. NEW (0): every PLAY rolls one of the ninety-nine. 1 to 99: that one, the same every time. From NEW, one click to the right takes the one that plays now |
+| K2 | DRIFT | 0 to 100 | 25 | how fast what the dice made moves on. 0: it stays as it is. Higher: now and then two bars of the phrase are rolled again, and heard twice before the next. 100: nothing comes back |
+| K3 | PHRASE | 2 BARS, 4 BARS, 8 BARS, 16 BARS | 4 BARS | how long the ghost's and the rules' pattern is before it comes round |
+| K4 | HUMAN | 0 to 100 | 0 | the ghost's and the rules' hits softer and duller on some steps, as a drummer's ghost notes, by a pattern that comes round with the phrase |
+
+**FILL** (ARP held)
+
+| Knob | Setting | Range | Starts at | What it does |
+|---|---|---|---|---|
+| K1 | EVERY | OFF, 2 BARS, 4 BARS, 8 BARS, 16 BARS | OFF | the fill comes by itself, at the end of every so many bars |
+| K2 | CHANCE | 0 to 100 | 100 | how often it does come when its bar is there |
+| K3 | SIZE | 1/4, 1/2, 1 BAR | 1/2 | how much of that bar the fill takes: its last quarter, its second half, all of it |
+| K4 | THEN | STAY, NEXT, ANY | STAY | after a fill that came by itself: the same groove, the kit's next one, or any other of its grooves |
+
 ### The top row
 
 | Setting | Control | Range | Starts at | What it does |
@@ -240,8 +281,8 @@ Any of them can sit on any black key. K1 to K3 are the effect's own settings whi
 | NOISE | LEVEL | Noise that rides the drums. | louder | K1 **LEVEL** (0 to 100, starts at 50): how loud<br>K2 **COLOR** (-50 to +50, starts at +20): dark (left) or bright (right)<br>K3 **RIDE** (0 to 100, starts at 100): steady (0), or only where the drums are (100) | COLORS |
 | ECHO | SPACE | A throw into a tape echo that rings on. Only what plays while the key is down goes in; the repeats carry on after it. | (no change) | K1 **TIME** (1/16, 1/8T, 1/8, 3/16, 1/4, starts at 3/16): the time between repeats<br>K2 **REPEATS** (0 to 100, starts at 55): how long it goes on<br>K3 **TONE** (-50 to +50, starts at -15): each repeat darker (left) or thinner (right) | COLORS |
 | VERB | SPACE | A throw into a room. Only what plays while the key is down goes in; the tail carries on after it. | (no change) | K1 **SIZE** (0 to 100, starts at 55): the room's size<br>K2 **DAMP** (0 to 100, starts at 50): how fast the highs die<br>K3 **GATED** (OFF, ON, starts at OFF): the room is cut off after each hit | COLORS |
-| JAM | RULE | The kit's other grooves cut in. The same place in another of the kit's grooves for as long as SIZE says, then back, with no gap. Which beats jam is a pattern of four bars, not noise. | more often | K1 **CHANCE** (0 to 100, starts at 40): how often another groove cuts in<br>K2 **REACH** (NEXT, ANY, FILLS, starts at ANY): the kit's next groove, any of its grooves, or its fills as well<br>K3 **SIZE** (1/8, 1/4, 1/2, 1 BAR, starts at 1/4): how long each visit lasts | ROLLS |
-| WALK | RULE | The groove wanders off and back. The groove is played from a little earlier or later, a STEP at a time, as recorded. Every four bars it starts from its own place again, so the walk is a pattern. | more restless | K1 **STEP** (1/8, 1/4, 1/2, starts at 1/4): how far it moves at a time<br>K2 **RANGE** (1/4, 1/2, 1 BAR, starts at 1/2): how far from its place it may stray<br>K3 **PULL** (0 to 100, starts at 40): how strongly its own place draws it back | ROLLS |
+| JAM | RULE | The kit's other grooves cut in. The same place in another of the kit's grooves for as long as SIZE says, then back, with no gap. Which beats jam is a pattern as long as the PHRASE (DICE page), not noise. | more often | K1 **CHANCE** (0 to 100, starts at 40): how often another groove cuts in<br>K2 **REACH** (NEXT, ANY, FILLS, starts at ANY): the kit's next groove, any of its grooves, or its fills as well<br>K3 **SIZE** (1/8, 1/4, 1/2, 1 BAR, starts at 1/4): how long each visit lasts | ROLLS |
+| WALK | RULE | The groove wanders off and back. The groove is played from a little earlier or later, a STEP at a time, as recorded. At every PHRASE (DICE page) it starts from its own place again, so the walk is a pattern. | more restless | K1 **STEP** (1/8, 1/4, 1/2, starts at 1/4): how far it moves at a time<br>K2 **RANGE** (1/4, 1/2, 1 BAR, starts at 1/2): how far from its place it may stray<br>K3 **PULL** (0 to 100, starts at 40): how strongly its own place draws it back | ROLLS |
 | MARKOV | RULE | The groove re-played by its own habits. It has learnt what follows a kick, a snare and a hat in this groove, and makes up a line of its own from that, each drum taken from the nearest place it is played. | wilder | K1 **WILD** (0 to 100, starts at 60): how far it strays from the groove as played<br>K2 **LOOP** (1/2, 1 BAR, 2 BARS, 4 BARS, starts at 1 BAR): the line it makes up comes round this often | ROLLS |
 | EUCLID | RULE | Kicks and snares, evenly spaced. HITS spread as evenly as they go over STEPS: 3 over 8, 5 over 8, 7 over 16. Each one starts the groove's next kick or snare; STEPS that do not divide the bar turn against it. | louder | K1 **HITS** (1 to 16, starts at 5): how many kicks and snares<br>K2 **STEPS** (2 to 16, starts at 8): over how many eighth notes they are spread<br>K3 **TURN** (0 to 15, starts at 0): the pattern starts this many steps later | ROLLS |
 | LIFE | RULE | Ratchets that live and die by a rule. Sixteen cells, one a step of the two bars. A live cell plays its step twice (harder: three, four times). Every RATE the colony moves on a generation by RULE; one that dies out or stands still starts again. | more hits each | K1 **RULE** (30, 54, 90, 110, 150, 184, starts at 110): how a cell's neighbours decide whether it lives: 30 wild, 90 and 150 in mirrors, 110 in clumps, 184 marches along the bar<br>K2 **START** (0 to 100, starts at 25): how many cells are alive to begin with<br>K3 **RATE** (1/2, 1 BAR, 2 BARS, 4 BARS, starts at 1 BAR): how often the colony moves on a generation | ROLLS |
@@ -303,27 +344,27 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 
 ## Scenes
 
-A scene is every setting at once: the kit and its groove, the tempo, the ghost, the effect on each key with its
-settings and its lock. PRESETS steps through sixteen; while it plays, the new one lands on the next bar. Hold SAVE to keep the
+A scene is every setting at once: the kit and its groove, the tempo, the ghost, its dice (the DICE page) and the
+fill that comes by itself (the FILL page), the effect on each key with its settings and its lock. PRESETS steps through sixteen; while it plays, the new one lands on the next bar. Hold SAVE to keep the
 settings as they are in the scene shown (a `*` by its number means it has changes you have not saved). Hold HOME to
 throw the changes away.
 
 | | Scene | What it is |
 |---|---|---|
 | 1 | AMEN | the AMEN kit at 165, a little ghost |
-| 2 | JUNGLE | the JUNGLE kit at 175, more cuts and rolls; BOUNCE and TRIPLET on the keys |
+| 2 | JUNGLE | the JUNGLE kit at 175, more cuts and rolls; BOUNCE and TRIPLET on the keys; its fill comes by itself every eight bars |
 | 3 | PUNK | a fast live kit at 166, driven; HALF, SHUFFLE, FUZZ, PUMP and KILL |
-| 4 | FUNK | uptempo funk at 124, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL |
-| 5 | NEON | electro drums at 110, clean; RADIO, WOW, NOISE |
-| 6 | DRAMA | a roomy soul break at 92; OCTAVE, NOISE and BUILD |
-| 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), BOUNCE, RING, CHOP and BUILD |
-| 8 | WARP | JUNGLE's C at 160, the ghost bends time and colours it; SHUFFLE, FM, VOWEL, RING |
-| 9 | SWUNG | FUNK's B at 130, swung; WAH, UNISON, PUMP, HALF |
+| 4 | FUNK | uptempo funk at 124, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL; the ghost's hits as a hand's (HUMAN 40), a fill every four bars |
+| 5 | NEON | electro drums at 110, clean; RADIO, WOW, NOISE; the kit has no fill, so every four bars the ghost goes all in for half a bar |
+| 6 | DRAMA | a roomy soul break at 92; OCTAVE, NOISE and BUILD; every eight bars a fill and then its other groove: left alone it plays on as a song |
+| 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), LIFE, RING, CHOP and BUILD; a pattern that moves on fast (DRIFT 60) |
+| 8 | WARP | JUNGLE's C at 160, the ghost bends time and colours it; CHAOS, FM, VOWEL, RING |
+| 9 | SWUNG | FUNK's B at 130, swung; EUCLID, WAH, UNISON, PUMP, HALF; HUMAN 60, and a fill at the end of six in ten of its four bars |
 | 10 | WIDE | DRAMA's B at 100, wide and worn; WOW, WAH, PHASE, PAN |
 | 11 | DUB | the AMEN at 140 in echoes; PHASE, FLANGE, COMB, KILL |
-| 12 | MASH | PUNK's blast beat (D) at 180, the ghost nearly all in; BOUNCE, SHUFFLE, RING, CHOP, BUILD |
-| 13 | TAPE | JUNGLE's B at 165: bends, brakes and scratches; WOW and FLANGE |
-| 14 | GLITCH | the AMEN's C at 160: grains and crushed rolls; SHUFFLE, FM, RING, CHOP, KILL |
+| 12 | MASH | PUNK's blast beat (D) at 180, the ghost nearly all in; JAM, WALK, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and another groove |
+| 13 | TAPE | JUNGLE's B at 165: bends, brakes and scratches; WOW and FLANGE; a phrase of sixteen bars |
+| 14 | GLITCH | the AMEN's C at 160: grains and crushed rolls; MARKOV, LIFE, FM, RING, CHOP, KILL; PATTERN 14 with DRIFT at 0: two bars the dice wrote once, the same at every PLAY |
 | 15 | HALF | the AMEN at 84, half speed and an octave down; FUZZ and OCTAVE |
 | 16 | BLANK | the AMEN with no ghost: yours to shape |
 
@@ -386,8 +427,12 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   each of the thirty-eight effects changes the sound, stays within its level and lets go cleanly, that each of their
   hundred settings does something no other does, that a locked key sounds exactly as a held one, and that the
   ghost plays what is on the keys. For the part lock: that it is on for exactly its share of the beats, that more
-  lock only adds beats, that each pattern plays twice, that the same seed gives the same samples, and that KEEP
-  holds it and RESET restarts it. For the rules: that JAM, EUCLID and LIFE play step for step what the same rule
+  lock only adds beats, that each pattern plays twice at least, stays for good at DRIFT 0 and never comes back at
+  100, that the same seed gives the same samples, and that KEEP holds it and RESET restarts it. For the pattern:
+  that the ghost's and a rule's steps come round with a PHRASE of 2, 4, 8 and 16 bars at DRIFT 0, in pairs between
+  and never at 100; that PATTERN names the dice whatever PLAY rolled; that HUMAN softens hits and changes none. For
+  the fill that comes by itself: that it is on its bar and its part of the bar and nowhere else, as often as CHANCE
+  says, and that THEN moves the groove. For the rules: that JAM, EUCLID and LIFE play step for step what the same rule
   written again in the test says, that the same dice give the same pattern, that the sound stays at the playhead and
   at the groove's level, that KEEP keeps them and that a part lock plays them on its beats only. `test/dicetest.c`
   holds the dice themselves to twenty promises.

@@ -16,10 +16,12 @@
 /* ----------------------------------------------------------------- scenes --- */
 /* what marks the saved scenes as this version's. Another count of settings, or another meaning for one (3.1: the
  * kit and its section, where 3.0 had the break and the pitch, so 0x..56.. became 0x..57..): the factory scenes again.
- * 3.2 only added numbers at the end (the part locks, P_ODDS), so 3.1's scenes are kept: pk_load grows them. */
+ * 3.2 only added numbers at the end (the part locks, P_ODDS) and 3.4 only new panel settings (the DICE and FILL
+ * pages), so the scenes of 3.1, 3.2 and 3.3 are kept: pk_load grows them. */
 #define PK_MAGIC (0x504B5700u + (uint32_t)P_COUNT)
-#define PK_COUNT_31 68                   /* the numbers a scene of 3.1 had: this version's up to P_ODDS */
-typedef char pk_31_grows[P_ODDS == PK_COUNT_31 && P_COUNT == PK_COUNT_31 + 2 ? 1 : -1];
+#define PK_COUNT_31 68                   /* the numbers a scene of 3.1 had; 3.2 and 3.3: PV_COUNT_33, the part locks more */
+typedef char pk_old_grows[PV_COUNT_33 == PK_COUNT_31 + 2 && P_NGLOBAL >= PV_NGLOBAL_33
+                          && P_COUNT == PV_COUNT_33 + (P_NGLOBAL - PV_NGLOBAL_33) ? 1 : -1];
 typedef struct {
     uint32_t magic;
     uint8_t cur, rsv[3];
@@ -59,38 +61,44 @@ static const struct {
     /* 1 AMEN: the defaults */
     /* 2 JUNGLE */
     {1, P_KIT, 1}, {1, P_TEMPO, 175}, {1, P_GHOST, 40}, {1, P_CUTS, 70}, {1, P_ROLLS, 60}, {1, P_COLORS, 25},
+    {1, P_FEVERY, 3},                                        /* (its fill by itself, every eight bars) */
     /* 3 PUNK: a live kit, driven */
     {2, P_KIT, 2}, {2, P_TEMPO, 166}, {2, P_GHOST, 30}, {2, P_DRIVE, 35}, {2, P_WARPS, 20}, {2, P_ROLLS, 35},
-    /* 4 FUNK */
-    {3, P_KIT, 3}, {3, P_TEMPO, 124}, {3, P_GHOST, 20}, {3, P_AGE, 30}, {3, P_DRIVE, 30},
-    /* 5 NEON: machine drums, clean */
-    {4, P_KIT, 4}, {4, P_TEMPO, 110}, {4, P_GHOST, 20}, {4, P_AGE, 0}, {4, P_DRIVE, 25}, {4, P_COLORS, 45},
-    /* 6 DRAMA: a big room */
+    /* 4 FUNK: a hand's ghost notes, a fill every four bars */
+    {3, P_KIT, 3}, {3, P_TEMPO, 124}, {3, P_GHOST, 20}, {3, P_AGE, 30}, {3, P_DRIVE, 30}, {3, P_HUMAN, 40}, {3, P_FEVERY, 2},
+    /* 5 NEON: machine drums, clean; the kit has no fill, so every four bars the ghost goes all in for half a bar */
+    {4, P_KIT, 4}, {4, P_TEMPO, 110}, {4, P_GHOST, 20}, {4, P_AGE, 0}, {4, P_DRIVE, 25}, {4, P_COLORS, 45}, {4, P_FEVERY, 2},
+    /* 6 DRAMA: a big room; a fill every eight bars, and then its other groove: a song that goes on by itself */
     {5, P_KIT, 5}, {5, P_TEMPO, 92}, {5, P_GHOST, 35}, {5, P_CUTS, 40}, {5, P_COLORS, 60}, {5, P_KEYP(9, 0), 80},
+    {5, P_FEVERY, 3}, {5, P_FTHEN, 1},
     /* 7 RUSH: the Amen's B, fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second */
     {6, P_SECT, 1}, {6, P_TEMPO, 174}, {6, P_GHOST, 50}, {6, P_CUTS, 50}, {6, P_ROLLS, 80}, {6, P_COLORS, 45},
-    {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7},
+    {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7}, {6, P_DRIFT, 60}, {6, P_HUMAN, 30},
     /* 8 WARP: the jungle kit's C, warps and colours */
     {7, P_KIT, 1}, {7, P_SECT, 2}, {7, P_TEMPO, 160}, {7, P_GHOST, 65}, {7, P_WARPS, 60}, {7, P_COLORS, 55},
     {7, P_KEYP(6, 0), 75}, {7, P_KEYP(2, 0), 70},
     /* 9 SWUNG: the funk kit's B with swing, the echo in eighths, EUCLID at three over eight */
     {8, P_KIT, 3}, {8, P_SECT, 1}, {8, P_TEMPO, 130}, {8, P_GHOST, 25}, {8, P_SWING, 25}, {8, P_WARPS, 25},
-    {8, P_KEYP(8, 0), 2}, {8, P_KEYP(1, 0), 3},
+    {8, P_KEYP(8, 0), 2}, {8, P_KEYP(1, 0), 3}, {8, P_HUMAN, 60}, {8, P_FEVERY, 2}, {8, P_FCHANCE, 60},
     /* 10 WIDE: DRAMA's B, wide and worn */
     {9, P_KIT, 5}, {9, P_SECT, 1}, {9, P_TEMPO, 100}, {9, P_GHOST, 20}, {9, P_SWING, 15}, {9, P_AGE, 35},
     {9, P_WIDTH, 70}, {9, P_COLORS, 20},
     /* 11 DUB: the amen in echoes */
     {10, P_TEMPO, 140}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
     {10, P_KEYP(8, 0), 3}, {10, P_KEYP(8, 1), 75}, {10, P_KEYP(8, 2), -30}, {10, P_KEYP(9, 0), 75},
-    /* 12 MASH: the punk kit's blast beat, the ghost nearly all in, its other grooves jammed in more often than not */
+    /* 12 MASH: the punk kit's blast beat, the ghost nearly all in, its other grooves jammed in more often than not;
+     * nothing comes back (DRIFT 100), and every second bar may end in a short fill and another groove */
     {11, P_KIT, 2}, {11, P_SECT, 3}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70},
     {11, P_WARPS, 50}, {11, P_COLORS, 40}, {11, P_KEYP(1, 0), 60},
+    {11, P_DRIFT, 100}, {11, P_FEVERY, 1}, {11, P_FCHANCE, 50}, {11, P_FSIZE, 0}, {11, P_FTHEN, 2},
     /* 13 TAPE: the jungle kit's B, bends, brakes and scratches */
     {12, P_KIT, 1}, {12, P_SECT, 1}, {12, P_TEMPO, 165}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20},
-    {12, P_WARPS, 90}, {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55},
-    /* 14 GLITCH: the Amen's C in grains, crushed rolls */
+    {12, P_WARPS, 90}, {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55}, {12, P_PHRASE, 3},
+    /* 14 GLITCH: the Amen's C in grains, crushed rolls; one pattern of two bars that never moves: a sequence the
+     * dice wrote (PATTERN 14, DRIFT 0), the same at every PLAY */
     {13, P_SECT, 2}, {13, P_TEMPO, 160}, {13, P_GHOST, 90}, {13, P_CUTS, 70}, {13, P_ROLLS, 90}, {13, P_COLORS, 80},
     {13, P_KEYP(0, 0), 7}, {13, P_KEYP(0, 1), -20}, {13, P_KEYP(4, 1), 55}, {13, P_TIME, 1},
+    {13, P_PATTERN, 14}, {13, P_DRIFT, 0}, {13, P_PHRASE, 0},
     /* 15 HALF: the amen at half speed, an octave down */
     {14, P_TEMPO, 84}, {14, P_GHOST, 30}, {14, P_DRIVE, 45}, {14, P_FILTER, -15}, {14, P_AGE, 30},
     /* 16 BLANK: no ghost, yours to shape */
@@ -115,13 +123,16 @@ static void pk_factory(void)
 
 static void pk_load(void)                /* the saved scenes, or the factory's when there are none or they are another version's */
 {
-    int i, n = plat_store_load(OBJ_SCENES, &pk_s, sizeof pk_s);
-    if (n == (int)(sizeof pk_s - sizeof(int16_t) * PV_SCENES * (P_COUNT - PK_COUNT_31))
-        && pk_s.magic == 0x504B5700u + PK_COUNT_31) {
-        pv_scenes_grow(&pk_s.scn[0][0], PV_SCENES, PK_COUNT_31);     /* 3.1's: the same scenes, no part locks yet */
-        pk_s.magic = PK_MAGIC;
-        n = (int)sizeof pk_s;
-    }
+    int i, from, n = plat_store_load(OBJ_SCENES, &pk_s, sizeof pk_s);
+    for (from = PK_COUNT_31; from <= PV_COUNT_33; from += PV_COUNT_33 - PK_COUNT_31)
+        if (n == (int)(sizeof pk_s - sizeof(int16_t) * PV_SCENES * (uint32_t)(P_COUNT - from))
+            && pk_s.magic == 0x504B5700u + (uint32_t)from) {
+            pv_scenes_grow(&pk_s.scn[0][0], PV_SCENES, from);        /* an older version's: the same scenes, and what
+                                                                      * it did not have yet as a fresh scene has it */
+            pk_s.magic = PK_MAGIC;
+            n = (int)sizeof pk_s;
+            break;
+        }
     if (n != (int)sizeof pk_s || pk_s.magic != PK_MAGIC) {
         pk_factory();
         return;
@@ -217,7 +228,10 @@ static void pk_val_text(pk_txt *o, int id, int v)
         pk_ts(o, pv_fx[clamp(v, 0, FX_COUNT - 1)].name);
         break;
     default:
-        pk_ti(o, v);
+        if (id == P_PATTERN && !v)
+            pk_ts(o, "NEW");                                 /* (every PLAY rolls one) */
+        else
+            pk_ti(o, v);
         break;
     }
 }
@@ -230,7 +244,9 @@ static struct {
     uint32_t bt_t[NB];                   /* when each button went down */
     uint8_t bt_used[NB], bt_long[NB];    /* something was done with it while held; its long hold has fired */
     uint16_t pads_midi;                  /* the black keys held by MIDI notes */
-    uint8_t page;                        /* PG_PLAY .. PG_TAPE */
+    uint8_t page;                        /* PG_PLAY .. PG_TAPE, or PG_DICE (the GHOST page's second) */
+    uint8_t fill_pg;                     /* ARP is held: the knobs are the FILL page's */
+    uint8_t pat;                         /* the pattern the last PLAY rolled, 1 to 99 (0: none yet) */
     uint8_t run;                         /* PLAY, as the app asked for it */
     uint8_t touch;                       /* TOUCH as applied, +1 (0: not yet) */
     uint8_t all;                         /* draw everything again */
@@ -412,13 +428,13 @@ static int pk_key_fx(int key) { return clamp(pv_val[P_KEY(key)], 0, FX_COUNT - 1
 
 /* What the four knobs turn. With a black key held (key >= 0) they are that key's: its effect's settings on K1 to K3,
  * where the effect has them, and its lock on K4 (P_LOCKS stands for it here: the lock is three numbers, pk_lock's).
- * Otherwise the page picked. -1: the knob has nothing. */
-static int pk_page_for(int key) { return key >= 0 && key < PV_NKEYS ? PG_KEY : pk_ui.page; }
+ * Otherwise, while ARP is held, the FILL page; otherwise the page picked. -1: the knob has nothing. */
+static int pk_page_for(int key) { return key >= 0 && key < PV_NKEYS ? PG_KEY : pk_ui.fill_pg ? PG_FILL : pk_ui.page; }
 static int pk_page(void) { return pk_page_for(pk_k.pad); }
 static int pk_slot_id(int key, int slot)
 {
     if (key < 0 || key >= PV_NKEYS)
-        return pv_param_at(pk_ui.page, slot);
+        return pv_param_at(pk_page_for(-1), slot);
     if (slot == 3)
         return P_LOCKS;
     return pv_fxp[pk_key_fx(key)][slot].name ? P_KEYP(key, slot) : -1;
@@ -553,6 +569,23 @@ static void pk_save(void)                /* the settings as they are become the 
     }
 }
 
+/* FX and SAVE held: the factory's sixteen scenes again, as this version has them (an update keeps the scenes that
+ * were saved, so this is the way to its new ones). TOUCH is the panel's and stays. */
+static void pk_restore(void)
+{
+    int i, cur = pk_s.cur, touch = pv_val[P_TOUCH];
+    pk_factory();
+    pk_s.cur = (uint8_t)cur;
+    for (i = 0; i < PV_SCENES; i++)
+        pk_s.scn[i][P_TOUCH] = (int16_t)touch;
+    if (plat_store_save(OBJ_SCENES, &pk_s, sizeof pk_s) != 0) {
+        app_say("SAVE", "FAILED");
+        return;
+    }
+    pv_ev_reset(pk_s.scn[cur]);
+    app_say("FACTORY", "SCENES");
+}
+
 static uint32_t pk_dice(void)            /* new dice for the ghost */
 {
 #ifdef PLAT_HOST
@@ -591,8 +624,10 @@ static void pk_act(int a, int on, uint32_t now)
     switch (a) {
     case A_PLAY:
         pk_ui.run = (uint8_t)!pk_ui.run;
-        if (pk_ui.run)
-            pv_seed(pk_dice());
+        if (pk_ui.run) {                             /* new dice, and they have a number: PATTERN can ask for them again */
+            pk_ui.pat = (uint8_t)(1u + (pk_dice() >> 8) % 99u);
+            pv_seed(pv_pattern_seed(pk_ui.pat));
+        }
         pv_ev_play(pk_ui.run);
         app_say(pk_ui.run ? "PLAY" : "STOP", "");
         break;
@@ -610,6 +645,7 @@ static void pk_act(int a, int on, uint32_t now)
         break;
     case A_FILL:
         pv_ev_fill(on);
+        pk_ui.fill_pg = (uint8_t)on;                 /* (and the knobs are the FILL page's while it is held) */
         if (on)
             app_say("FILL", "");
         break;
@@ -626,15 +662,18 @@ static void pk_act(int a, int on, uint32_t now)
         pk_say_num("RESET: SCENE", "", pk_s.cur + 1);
         break;
     case A_SAVE:
-        pk_save();
+        if (pk_ui.btn >> B_FX & 1u)                  /* with FX held too: the factory's scenes */
+            pk_restore();
+        else
+            pk_save();
         break;
     case A_PG_PLAY:
         pk_ui.page = PG_PLAY;
         app_say("PLAY", "PAGE");
         break;
-    case A_PG_GHOST:
-        pk_ui.page = PG_GHOST;
-        app_say("GHOST", "PAGE");
+    case A_PG_GHOST:                                 /* and again: the DICE page behind it */
+        pk_ui.page = pk_ui.page == PG_GHOST ? PG_DICE : PG_GHOST;
+        app_say(pv_page_name[pk_ui.page], "PAGE");
         break;
     case A_PG_FEEL:
         pk_ui.page = PG_FEEL;
@@ -706,6 +745,11 @@ static void pk_turn(uint32_t ki, int32_t e, uint32_t now)
         pk_ui.lit_t[PK_KNOB[ki].arg & 3] = now | 1u;
         if (id == P_LOCKS) {
             pk_lock(key, e, fast);
+            break;
+        }
+        if (id == P_PATTERN && !pv_val[id] && e > 0 && pk_ui.pat) {
+            pk_set(id, pk_ui.pat);                   /* from NEW, to the right: the dice that play now are kept */
+            pk_say_num("PATTERN", "KEPT", pk_ui.pat);
             break;
         }
         pk_nudge(id, e, fast);
@@ -876,9 +920,10 @@ static void pk_leds(uint32_t now)
         b |= 1u << B_ARP;
     if (la | pa)                                     /* a key is locked, all the way or part of it: FX frees them all */
         b |= 1u << B_FX;
-    if (pk_page() == pk_ui.page)                     /* the page's own button (the table says which) */
+    if (pk_page() == pk_ui.page && (pk_ui.page != PG_DICE || (now >> 8 & 1u)))   /* the page's own button (the table
+                                                      * says which); the DICE page is the GHOST button's, blinking */
         for (i = 0; i < PK_NBTN; i++)
-            if (PK_BTN[i].tap == A_PG_PLAY + (pk_ui.page - PG_PLAY))
+            if (PK_BTN[i].tap == A_PG_PLAY + ((pk_ui.page == PG_DICE ? (int)PG_GHOST : (int)pk_ui.page) - PG_PLAY))
                 b |= 1u << PK_BTN[i].btn;
     if (pk_dirty)
         b |= 1u << B_SAVE;
@@ -1160,15 +1205,21 @@ static void pk_draw_tabs(int all)
     pk_ui.h_tabs = h;
     cv_begin(240, 16, C_BLACK);
     cv_rect(0, 0, 240, 1, C_LINE);
-    if (fx >= 0) {                                   /* a black key is held: its effect and what it does */
-        int32_t x = cv_text(6, 2, &FONT_XS, pv_fx[fx].name, C_WHITE);
-        cv_text(x + 8, 2, &FONT_XS, pv_fx[fx].what, C_GRAY);
+    if (fx >= 0 || pg == PG_FILL) {                  /* a black key is held: its effect and what it does; ARP: the same */
+        int32_t x = cv_text(6, 2, &FONT_XS, fx >= 0 ? pv_fx[fx].name : pv_page_name[pg], C_WHITE);
+        cv_text(x + 8, 2, &FONT_XS, fx >= 0 ? pv_fx[fx].what : "THAT COMES BY ITSELF", C_GRAY);
     } else {
-        for (i = PG_PLAY; i <= PG_TAPE; i++) {
-            int x = (i - PG_PLAY) * 48, w = text_w(&FONT_XS, pv_page_name[i]);
-            if (i == pg)
+        for (i = PG_PLAY; i <= PG_TAPE; i++) {       /* (the GHOST button has two pages: its tab names the one shown,
+                                                      * and two pips say which of the two it is) */
+            int at = i == pg || (i == PG_GHOST && pg == PG_DICE), x = (i - PG_PLAY) * 48;
+            const char *nm = pv_page_name[at ? pg : i];
+            if (at)
                 cv_rect(x + 1, 2, 46, 14, C_HI);
-            cv_text(x + (48 - w) / 2, 2, &FONT_XS, pv_page_name[i], i == pg ? C_BLACK : C_GRAY);
+            cv_text(x + (48 - text_w(&FONT_XS, nm)) / 2, 2, &FONT_XS, nm, at ? C_BLACK : C_GRAY);
+            if (i == PG_GHOST) {
+                cv_rect(x + 40, 5, 3, 3, pg == PG_DICE ? C_GRAY : at ? C_BLACK : C_GRAY);
+                cv_rect(x + 40, 10, 3, 3, pg == PG_DICE ? C_BLACK : C_GRAY);
+            }
         }
     }
     cv_blit(0, 134);
@@ -1181,7 +1232,7 @@ static void pk_draw_knobs(uint32_t now, int all)
 {
     int key = pk_k.pad, pg = pk_page_for(key), lock = pg == PG_KEY ? pv_lock_get(pv_val, key) : 0, i, id[4];
     int beat = 0, beats = pg == PG_KEY ? pv_lock_beats(key, &beat) : 0;
-    uint32_t h = pk_h(pk_h(PK_H0, (uint32_t)pg), pg == PG_KEY ? (uint32_t)(key * 64 + pk_key_fx(key)) : 0u), lit[4];
+    uint32_t h = pk_h(pk_h(PK_H0, (uint32_t)pg), pg == PG_KEY ? (uint32_t)(key * 64 + pk_key_fx(key)) : pk_ui.pat), lit[4];
     if (lock > 0 && lock < PV_LOCK_ON)
         h = pk_h(h, (uint32_t)(beats << 4 | beat));
     for (i = 0; i < 4; i++) {
@@ -1221,7 +1272,12 @@ static void pk_draw_knobs(uint32_t now, int all)
         v = pv_val[id[i]];
         pk_val_text(&t, id[i], v);
         cv_text(x, 2, &FONT_XS, p->name, C_GRAY);
-        cv_text(x, 13, &FONT_B, t.t, lit[i] ? C_WHITE : C_HI);
+        w = cv_text(x, 13, &FONT_B, t.t, lit[i] ? C_WHITE : C_HI);
+        if (id[i] == P_PATTERN && !v && pk_ui.pat) { /* NEW: and the number of the one that plays */
+            pk_t0(&t);
+            pk_ti(&t, pk_ui.pat);
+            cv_text(w + 3, 17, &FONT_XS, t.t, C_GRAY);
+        }
         cv_rect(x, 30, 50, 1, C_LINE);
         if (p->kind == PK_BI || p->kind == PK_ST) {  /* from the middle */
             w = v * 25 / (p->hi > 0 ? p->hi : 1);
@@ -1312,6 +1368,8 @@ static void pk_draw_status(uint32_t now, int all)
                        : "K4 LOCKS IT. SELECT: ANOTHER")
          : pv_ui.fill ? "FILL" : pv_ui.keep ? "KEEP: SEQ FREES IT"
          : (pk_locked() | pk_parted()) ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE KIT"
+         : pk_ui.page == PG_GHOST ? "LFO AGAIN: THE DICE PAGE"
+         : pk_ui.page == PG_DICE ? (pv_val[P_PATTERN] ? "K1 LEFT: NEW DICE EVERY PLAY" : "K1 RIGHT KEEPS THESE DICE")
          : pk_dirty ? "HOLD SAVE: SAVE IT" : "HOLD HOME: RESET";
     if (!all && hint == pk_ui.hint_was && now - pk_ui.sta_t < 200u)
         return;
@@ -1404,31 +1462,31 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
     pk_wait = 0;
 }
 
-/* The script's own command "as31": the store written over with the scenes as PIKOVIBE FM-1 3.1 kept them (its count
- * of numbers a scene, its mark, no part locks). A "reboot" after it is this version starting on an FM-1 that ran 3.1:
- * the scenes must be there all the same (pk_load grows them). */
+/* The script's own commands "as31" and "as33": the store written over with the scenes as PIKOVIBE FM-1 3.1, or 3.2
+ * and 3.3, kept them (that version's count of numbers a scene, in its order, and its mark). A "reboot" after it is this
+ * version starting on an FM-1 that ran the older one: the scenes must be there all the same (pk_load grows them). */
 int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
 {
     static struct {
         uint32_t magic;
         uint8_t cur, rsv[3];
-        int16_t scn[PV_SCENES][PK_COUNT_31];
+        int16_t scn[PV_SCENES * PV_COUNT_33];
     } old;
-    int i, j;
+    int i, j, from = !strcmp(cmd, "as31") ? PK_COUNT_31 : !strcmp(cmd, "as33") ? PV_COUNT_33 : 0;
     (void)a;
     (void)b;
     (void)c;
     (void)d;
-    if (strcmp(cmd, "as31"))
+    if (!from)
         return 0;
     memset(&old, 0, sizeof old);
-    old.magic = 0x504B5700u + PK_COUNT_31;
+    old.magic = 0x504B5700u + (uint32_t)from;
     old.cur = pk_s.cur;
     for (i = 0; i < PV_SCENES; i++)
-        for (j = 0; j < PK_COUNT_31; j++)
-            old.scn[i][j] = pk_s.scn[i][j];
-    if (plat_store_save(OBJ_SCENES, &old, sizeof old) != 0)
-        printf("as31: the store did not take it\n");
+        for (j = 0; j < from; j++)                   /* (the keys and the locks came right after its 23 panel settings) */
+            old.scn[i * from + j] = pk_s.scn[i][j < PV_NGLOBAL_33 ? j : j + (P_NGLOBAL - PV_NGLOBAL_33)];
+    if (plat_store_save(OBJ_SCENES, &old, sizeof old - sizeof(int16_t) * PV_SCENES * (uint32_t)(PV_COUNT_33 - from)) != 0)
+        printf("%s: the store did not take it\n", cmd);
     return 1;
 }
 
@@ -1491,6 +1549,8 @@ int app_expect(const char *what, int *got)
         *got = pv_ui.run;
     else if (!strcmp(what, "page"))
         *got = pk_page();
+    else if (!strcmp(what, "pattern"))               /* the number of the dice that play: PATTERN's, or the last PLAY's */
+        *got = pv_val[P_PATTERN] ? pv_val[P_PATTERN] : pk_ui.pat;
     else if (!strcmp(what, "scene"))
         *got = pk_s.cur + 1;
     else if (!strcmp(what, "dirty"))

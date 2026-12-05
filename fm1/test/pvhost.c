@@ -5,6 +5,7 @@
  *
  * A script is one command a line ('#' starts a comment):
  *   seed N                  the ghost's dice
+ *   pseed N                 ... as the firmware's PLAY rolls them: the dice of pattern N (what PATTERN N asks for)
  *   set NAME VALUE          a panel setting by its name in pv_map.h without the P_ (GHOST, KIT, SECT ...), in display units
  *   fx KEY EFFECT           black key KEY takes the effect (ROLL, WAH ...), with the effect's own defaults
  *   kset KEY NAME VALUE     a setting of the effect on the key, by its name on the screen (RATE, DEPTH ...)
@@ -12,7 +13,8 @@
  *                           of the beats), off; every lock off
  *                           KEY is 1..11 from the left, or an effect's name: the first key that holds it
  *   beats KEY TEXT          a line in the trace: "# FRAME TEXT MASK BEAT", the key's part lock as pv_lock_beats has it
- *   grow FROM               pv_scenes_grow on sixteen made-up scenes of FROM numbers; the script ends there if it is wrong
+ *   grow FROM               pv_scenes_grow on sixteen made-up scenes of FROM numbers (68: 3.1's, 70: 3.2's and 3.3's);
+ *                           the script ends there if it is wrong
  *   store                   the settings as they are become the scene (what reset and scene go back to)
  *   scene                   the stored scene, on the next bar          scene now: at once
  *   reset                   RESET to the stored scene
@@ -89,18 +91,22 @@ static void lock_set(int key, int level)                   /* a key's lock, or e
 }
 static int grow_ok(int from)                               /* sixteen rows of `from` numbers, grown in place */
 {
-    static int16_t rows[16 * P_COUNT];
-    if (from <= 0 || from >= P_COUNT)
+    static int16_t rows[16 * P_COUNT], def[P_COUNT];
+    if (from < PV_NGLOBAL_33 || from > PV_COUNT_33)
         return 0;
+    pv_defaults(def);
     for (int i = 0; i < 16 * from; i++)
         rows[i] = (int16_t)(1000 + i);
     for (int i = 16 * from; i < 16 * P_COUNT; i++)
         rows[i] = -1;
     pv_scenes_grow(rows, 16, from);
     for (int i = 0; i < 16; i++)
-        for (int j = 0; j < P_COUNT; j++)
-            if (rows[i * P_COUNT + j] != (j < from ? 1000 + i * from + j : 0))
+        for (int j = 0; j < P_COUNT; j++) {                /* the old settings, the new ones' defaults, the keys and locks */
+            int o = j < PV_NGLOBAL_33 ? j : j - (P_NGLOBAL - PV_NGLOBAL_33);
+            int want = j >= PV_NGLOBAL_33 && j < P_NGLOBAL ? def[j] : o < from ? 1000 + i * from + o : 0;
+            if (rows[i * P_COUNT + j] != want)
                 return 0;
+        }
     return 1;
 }
 static void put16(FILE *f, int v) { fputc(v & 255, f); fputc((v >> 8) & 255, f); }
@@ -208,6 +214,8 @@ int main(int argc, char **argv)
             continue;
         if (!strcmp(w[0], "seed") && nw > 1)
             pv_seed((uint32_t)strtoul(w[1], 0, 0));
+        else if (!strcmp(w[0], "pseed") && nw > 1)           /* as PLAY rolls them: the dice of pattern N */
+            pv_seed(pv_pattern_seed(atoi(w[1])));
         else if (!strcmp(w[0], "set") && nw > 2) {
             int id = param(w[1]);
             pv_val[id] = (int16_t)pv_clamp(id, atoi(w[2]));
