@@ -12,7 +12,7 @@ kits.txt names the kits and, under each, its sections:
     FILL  FILE  [bpm=N] [from=BEAT] [lead=BEATS]              a fill: one bar (4 beats); lead: that many beats of the
                                                               bar come from A's second bar (a fill that starts late)
 (FILE is looked up in the SAMPLE_DIRs, as a path under one of them or by its name alone; its tempo is in its path,
-..._bpmN..., or bpm=N. A 44,100 Hz or a 22,050 Hz WAV.)
+..._bpmN..., or bpm=N. A 44,100 Hz or a 22,050 Hz WAV; rate=14700 keeps a dark old record in two thirds of the room.)
 
 Every section becomes mono IMA ADPCM, with:
   - the same loudness for all (RMS over its loud parts, peaks held by a look-ahead limiter),
@@ -341,6 +341,16 @@ def parse_list(path):
     return kits
 
 
+def resample_loop(x, up, down):
+    """x is a loop: up zeros-and-all for one sample, filtered round its seam, then every down-th sample"""
+    z = np.zeros(len(x) * up)
+    z[::up] = x
+    h = lowpass_fir(0.46 / max(up, down), taps=255 * up + 1 - up % 2) * up
+    k = len(h) // 2
+    y = np.convolve(np.concatenate([z[-k:], z, z[:k]]), h, mode="valid")
+    return y[::down]
+
+
 def cut(e, dirs, rate_out):
     """the entry's bars from its file, at rate_out: float samples, exactly beats long"""
     x, rate = read_wav(find(e["file"], dirs))
@@ -355,8 +365,9 @@ def cut(e, dirs, rate_out):
     fade = int(0.003 * rate)                               # the cut's end leans into its start
     if a + n != len(loop) or e["from"]:
         y[-fade:] *= np.linspace(1.0, 0.0, fade)
-    if rate % rate_out:
-        raise SystemExit(f"{e['file']}: {rate} Hz cannot become {rate_out} Hz here")
+    if rate % rate_out:                                    # 22,050 Hz to 14,700: two thirds
+        g = math.gcd(rate, rate_out)
+        return resample_loop(y, rate_out // g, rate // g)
     d = rate // rate_out
     return decimate_loop(y, d) if d > 1 else y
 

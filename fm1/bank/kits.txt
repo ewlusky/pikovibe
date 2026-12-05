@@ -10,26 +10,31 @@ A     cw/cw_amen02_165.wav        bpm=165
 B     cw/cw_amen08_165.wav        bpm=165
 C     cw/cw_amen16_167.wav        bpm=167 from=8
 FILL  cw/cw_amen06_169.wav        bpm=169 from=4
-KIT JUNGLE
-A     huge/cw_amen_jungle.wav     bpm=175
-B     huge/cw_amen_funk1.wav      bpm=174.92
-C     huge/cw_amen_funk2.wav      bpm=175
-FILL  huge/cw_amen_finger.wav     bpm=170 from=4
-KIT PUNK
-A     PUNK_bpm166/A_beats8.wav
-B     PUNK_bpm166/B_beats8.wav
-C     PUNK_bpm166/C_beats8.wav
-D     PUNK_bpm166/D_beats4.wav
-FILL  PUNK_bpm166/FILL1_beats4.wav
+KIT THINK
+A     THINK_bpm113/A_beats8.wav
+B     THINK_bpm113/B_beats8.wav
+KIT INDIE
+A     INDIE_bpm162/A_beats4.wav   rate=14700
+B     INDIE_bpm162/C_beats8.wav   rate=14700
+FILL  INDIE_bpm162/FILL1_beats4.wav rate=14700
 KIT FUNK
 A     DRAMATIZED_bpm124/A_beats8.wav
 B     DRAMATIZED_bpm124/B_beats8.wav
-C     DRAMATIZED_bpm124/C_beats8.wav
 FILL  DRAMATIZED_bpm124/FILL1_beats4.wav
-KIT NEON
-A     NEON_bpm110/A_beats8.wav
-B     NEON_bpm110/B_beats8.wav
-KIT DRAMA
-A     DRAMA_bpm92/A_beats8.wav
-B     DRAMA_bpm92/B_beats8.wav
-FILL  DRAMA_bpm92/FILL1_beats4.wav lead=1.75
+KIT CHAMP
+A     CHAMP_bpm110/A_beats8.wav   rate=14700
+B     CHAMP_bpm110/C_beats8.wav   rate=14700
+KIT SOIREE
+A     SOIREE_bpm97/A_beats8.wav   rate=14700
+B     SOIREE_bpm97/D_beats8.wav   rate=14700
+FILL  SOIREE_bpm97/FILL1_beats4.wav rate=14700
+KIT APACHE
+A     APACHE_bpm116/A_beats8.wav  rate=14700
+B     APACHE_bpm116/B_beats8.wav  rate=14700
+KIT SCORPIO
+A     SCORPIO_bpm119/A_beats8.wav
+B     SCORPIO_bpm119/D_beats8.wav rate=14700
+FILL  SCORPIO_bpm119/FILL1_beats4.wav rate=14700
+KIT DRUMMER
+A     DRUMMER_bpm101/A_beats8.wav rate=14700
+B     DRUMMER_bpm101/B_beats8.wav rate=14700

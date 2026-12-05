@@ -62,7 +62,7 @@ reboot
 wait 700
 expect scene 3
 expect v.GHOST 35
-expect v.TEMPO 166
+expect v.TEMPO 162
 expect v.KIT 2
 expect v.key1 0
 expect v.key1.1 8
@@ -86,7 +86,7 @@ shot from33.png
 turn PRESET -1
 expect scene 2
 wait 100
-expect v.TEMPO 175
+expect v.TEMPO 113
 expect v.KIT 1
 expect v.FEVERY 0
 turn PRESET 14
@@ -96,7 +96,7 @@ expect v.GHOST 0
 expect v.key11 10
 expect v.locks 0
 # FX and SAVE held together: the factory's sixteen scenes, as this version has them. Scene 3 is as it came, scene 2
-# has its fill every eight bars, scene 14 its named pattern; and they are in the store: there after a restart
+# has the ghost all in every four bars (its kit has no fill), scene 14 its named pattern; and they are in the store: there after a restart
 turn PRESET -13
 expect scene 3
 wait 100
@@ -117,7 +117,7 @@ expect dirty 0
 turn PRESET -1
 expect scene 2
 wait 100
-expect v.FEVERY 3
+expect v.FEVERY 2
 reboot
 wait 700
 expect scene 3
@@ -126,7 +126,7 @@ expect v.key1.1 6
 turn PRESET -1
 expect scene 2
 wait 100
-expect v.FEVERY 3
+expect v.FEVERY 2
 turn PRESET 12
 expect scene 14
 wait 100
