@@ -37,7 +37,7 @@ reboot
 wait 700
 expect scene 3
 expect v.GHOST 35
-expect v.TEMPO 166
+expect v.TEMPO 162
 expect v.KIT 2
 expect v.locks 256
 expect v.lock9 4
@@ -50,7 +50,7 @@ shot from31.png
 turn PRESET -1
 expect scene 2
 wait 100
-expect v.TEMPO 175
+expect v.TEMPO 113
 expect v.KIT 1
 turn PRESET 14
 expect scene 16

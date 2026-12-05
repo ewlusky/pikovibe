@@ -74,7 +74,8 @@ def follow(r, skip_pads=0, nb=4):
         d[d > blen[bi] / 2] -= blen[bi]
         d[d < -blen[bi] / 2] += blen[bi]
         sp = d / n
-        if (np.abs(sp) > 1.6).any():
+        mid = float(np.median(sp))                           # a short jump too (a slice's start moved onto its hit, a
+        if (np.abs(sp) > 1.6).any() or (np.abs(sp - mid) > 0.4 * max(abs(mid), 0.25)).any():   # few samples on)
             jump += 1
             continue
         pos = np.concatenate([head[k - nb + j] + sp[j] * np.arange(n) for j in range(nb)])
@@ -673,20 +674,22 @@ def test_sections():
     """A kit's grooves. SECTION and KIT change on the next eighth note and in place (no step lost, the bar's own step),
     the sound is the new groove at the playhead, a kit with fewer grooves takes its last, a one-bar groove plays twice
     in the two bars, and the ghost's cuts to another groove stay inside the kit."""
-    punk = next(k for k in KITS if k.nsec == 4)
+    big = max(KITS, key=lambda k: k.nsec)                  # the kit with the most grooves (three, or four)
     small = next(k for k in KITS if k.nsec == 2)
-    r = Run(start(punk.sec[0]) + f"wait 2.3b\nset SECT 1\nwait 3.9b\nset SECT 2\nwait 5.1b\nset SECT 3\nwait 9b\nset KIT {small.index}\nwait 4.2b\n", block=32)
+    r = Run(start(big.sec[0]) + "wait 2.3b\nset SECT 1\nwait 3.9b\nset SECT 2\nwait 5.1b\n" + ("set SECT 3\n" if big.nsec > 3 else "")
+            + f"wait 9b\nset KIT {small.index}\nwait 4.1b\n", block=32)
     t = r.t
     ch = np.flatnonzero((np.diff(t["sect"]) != 0) | (np.diff(t["kit"]) != 0)) + 1
     landed = [(int(t["steps"][k]), int(t["kit"][k]), int(t["sect"][k])) for k in ch]
-    # asked for in steps 4, 12, 22 and 40: each is there on the step after, and the kit of two grooves takes its last
-    want = [(5, punk.index, 1), (13, punk.index, 2), (23, punk.index, 3), (41, small.index, 1)]
+    # asked for in steps 4, 12, (22) and 40: each is there on the step after, and the kit of two grooves takes its last
+    want = [(5, big.index, 1), (13, big.index, 2)] + ([(23, big.index, 3)] if big.nsec > 3 else []) + [(41, small.index, 1)]
     in_place = all(t["steps"][k] == t["steps"][k - 1] + 1 and t["base_slice"][k] == t["steps"][k] % 16 for k in ch)
     plays = step_brk(t, 0, 10 ** 9)
     right = all(b == KITS[int(t["kit"][k])].sec[int(t["sect"][k])] for k in new_steps(t)[:-1] for b in [plays[int(t["steps"][k])]])
     ok, bad, jump, _, worst = follow(r)
     # the one-bar groove: the playhead crosses the screen once in two bars, and the second bar is the first again
-    d = Run(start(punk.sec[3]) + "wait 16b\n", block=32)
+    one = next(i for k in KITS for i in k.sec if BANK[i].beats == 4)
+    d = Run(start(one) + "wait 16b\n", block=32)
     ks = new_steps(d.t)
     ks = ks[d.t["steps"][ks] < 32]
     grid = max(abs(float(d.t["head"][k]) / 65535.0 - (d.t["steps"][k] % 16) / 16.0) for k in ks)
@@ -699,7 +702,7 @@ def test_sections():
     seen = set(int(b) for b in g.t["brk"][g.t["slice"] >= 0])
     inside = seen <= set(amen.sec + amen.fill) and len(seen) > 1
     say("sections", landed == want and in_place and right and bad == 0 and ok > 3000 and grid < 0.03 and twice > 0.98 and inside,
-        f"asked for in the middle of a step, SECTION B, C, D and another KIT each landed on the next step, in place: {landed == want and in_place}; "
+        f"asked for in the middle of a step, SECTION {', '.join('BCD'[:big.nsec - 1])} and another KIT each landed on the next step, in place: {landed == want and in_place}; "
         f"every step played the groove shown: {right}; {ok} windows at the playhead, {bad} off (worst match {worst:.2f}); "
         f"a one-bar groove's playhead is within {100 * grid:.1f} % of its place across two bars and the second bar is the first again (match {twice:.3f}); "
         f"the ghost all in read {len(seen)} of the kit's {len(amen.sec) + len(amen.fill)} sections and none of another kit's: {inside}")

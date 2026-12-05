@@ -36,11 +36,11 @@ static uint8_t pk_dirty;                 /* the settings differ from the scene a
 #define PK_K(a, b, c, d, e, f, g, h, i, j, k) {FX_##a, FX_##b, FX_##c, FX_##d, FX_##e, FX_##f, FX_##g, FX_##h, FX_##i, FX_##j, FX_##k}
 static const uint8_t PK_LAYOUT[PV_SCENES][PV_NKEYS] = {
     /*  1 AMEN    */ PK_K(ROLL, BEND, STOP, SCRATCH, STRETCH, SWEEP, CRUSH, COMB, ECHO, VERB, REVERSE),
-    /*  2 JUNGLE  */ PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET, SWEEP, PHASE, COMB, ECHO, VERB, REVERSE),
-    /*  3 PUNK    */ PK_K(ROLL, HALF, BEND, STOP, SHUFFLE, SWEEP, FUZZ, PUMP, ECHO, VERB, KILL),
+    /*  2 THINK   */ PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET, SWEEP, PHASE, COMB, ECHO, VERB, REVERSE),
+    /*  3 INDIE   */ PK_K(ROLL, HALF, BEND, STOP, SHUFFLE, SWEEP, FUZZ, PUMP, ECHO, VERB, KILL),
     /*  4 FUNK    */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, FUZZ, ECHO, VERB, KILL),
-    /*  5 NEON    */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, RADIO, WOW, NOISE, ECHO, VERB, REVERSE),
-    /*  6 DRAMA   */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
+    /*  5 CHAMP   */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, RADIO, WOW, NOISE, ECHO, VERB, REVERSE),
+    /*  6 SOIREE  */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
     /*  7 RUSH    */ PK_K(ROLL, ROLL, LIFE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
     /*  8 WARP    */ PK_K(ROLL, CHAOS, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
     /*  9 SWUNG   */ PK_K(ROLL, EUCLID, BEND, STOP, WAH, SWEEP, UNISON, PUMP, ECHO, VERB, HALF),
@@ -57,42 +57,45 @@ static const struct {
     uint8_t scene, id;
     int16_t v;
 } PK_FACTORY[] = {
-    /* The kits, in the bank's order: 0 AMEN, 1 JUNGLE, 2 PUNK, 3 FUNK, 4 NEON, 5 DRAMA. P_SECT 0 is groove A. */
+    /* The kits, in the bank's order: 0 AMEN, 1 THINK, 2 INDIE, 3 FUNK, 4 CHAMP, 5 SOIREE, 6 APACHE, 7 SCORPIO,
+     * 8 DRUMMER. P_SECT 0 is groove A. (Kits 1, 2, 4 and 5 took the places of 3.1's JUNGLE, PUNK, NEON and DRAMA: a
+     * scene saved with one of those plays the kit that has its place.) */
     /* 1 AMEN: the defaults */
-    /* 2 JUNGLE */
-    {1, P_KIT, 1}, {1, P_TEMPO, 175}, {1, P_GHOST, 40}, {1, P_CUTS, 70}, {1, P_ROLLS, 60}, {1, P_COLORS, 25},
-    {1, P_FEVERY, 3},                                        /* (its fill by itself, every eight bars) */
-    /* 3 PUNK: a live kit, driven */
-    {2, P_KIT, 2}, {2, P_TEMPO, 166}, {2, P_GHOST, 30}, {2, P_DRIVE, 35}, {2, P_WARPS, 20}, {2, P_ROLLS, 35},
+    /* 2 THINK: the record as it is, a little worn; the kit has no fill, so every four bars the ghost goes all in */
+    {1, P_KIT, 1}, {1, P_TEMPO, 113}, {1, P_GHOST, 30}, {1, P_CUTS, 50}, {1, P_ROLLS, 45}, {1, P_COLORS, 25},
+    {1, P_AGE, 25}, {1, P_FEVERY, 2},
+    /* 3 INDIE: a live kit, driven */
+    {2, P_KIT, 2}, {2, P_TEMPO, 162}, {2, P_GHOST, 30}, {2, P_DRIVE, 35}, {2, P_WARPS, 20}, {2, P_ROLLS, 35},
     /* 4 FUNK: a hand's ghost notes, a fill every four bars */
     {3, P_KIT, 3}, {3, P_TEMPO, 124}, {3, P_GHOST, 20}, {3, P_AGE, 30}, {3, P_DRIVE, 30}, {3, P_HUMAN, 40}, {3, P_FEVERY, 2},
-    /* 5 NEON: machine drums, clean; the kit has no fill, so every four bars the ghost goes all in for half a bar */
-    {4, P_KIT, 4}, {4, P_TEMPO, 110}, {4, P_GHOST, 20}, {4, P_AGE, 0}, {4, P_DRIVE, 25}, {4, P_COLORS, 45}, {4, P_FEVERY, 2},
-    /* 6 DRAMA: a big room; a fill every eight bars, and then its other groove: a song that goes on by itself */
-    {5, P_KIT, 5}, {5, P_TEMPO, 92}, {5, P_GHOST, 35}, {5, P_CUTS, 40}, {5, P_COLORS, 60}, {5, P_KEYP(9, 0), 80},
+    /* 5 CHAMP: the drums and the organ stabs; the kit has no fill, so every four bars the ghost goes all in */
+    {4, P_KIT, 4}, {4, P_TEMPO, 110}, {4, P_GHOST, 20}, {4, P_AGE, 20}, {4, P_DRIVE, 25}, {4, P_COLORS, 45}, {4, P_FEVERY, 2},
+    /* 6 SOIREE: a band in a big room; a fill every eight bars, and then its other groove: a song that goes on by
+     * itself */
+    {5, P_KIT, 5}, {5, P_TEMPO, 97}, {5, P_GHOST, 20}, {5, P_CUTS, 40}, {5, P_COLORS, 45}, {5, P_KEYP(9, 0), 80},
     {5, P_FEVERY, 3}, {5, P_FTHEN, 1},
     /* 7 RUSH: the Amen's B, fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second */
     {6, P_SECT, 1}, {6, P_TEMPO, 174}, {6, P_GHOST, 50}, {6, P_CUTS, 50}, {6, P_ROLLS, 80}, {6, P_COLORS, 45},
     {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7}, {6, P_DRIFT, 60}, {6, P_HUMAN, 30},
-    /* 8 WARP: the jungle kit's C, warps and colours */
-    {7, P_KIT, 1}, {7, P_SECT, 2}, {7, P_TEMPO, 160}, {7, P_GHOST, 65}, {7, P_WARPS, 60}, {7, P_COLORS, 55},
+    /* 8 WARP: APACHE's B, the bongos in warps and colours */
+    {7, P_KIT, 6}, {7, P_SECT, 1}, {7, P_TEMPO, 120}, {7, P_GHOST, 65}, {7, P_WARPS, 60}, {7, P_COLORS, 55},
     {7, P_KEYP(6, 0), 75}, {7, P_KEYP(2, 0), 70},
     /* 9 SWUNG: the funk kit's B with swing, the echo in eighths, EUCLID at three over eight */
     {8, P_KIT, 3}, {8, P_SECT, 1}, {8, P_TEMPO, 130}, {8, P_GHOST, 25}, {8, P_SWING, 25}, {8, P_WARPS, 25},
     {8, P_KEYP(8, 0), 2}, {8, P_KEYP(1, 0), 3}, {8, P_HUMAN, 60}, {8, P_FEVERY, 2}, {8, P_FCHANCE, 60},
-    /* 10 WIDE: DRAMA's B, wide and worn */
-    {9, P_KIT, 5}, {9, P_SECT, 1}, {9, P_TEMPO, 100}, {9, P_GHOST, 20}, {9, P_SWING, 15}, {9, P_AGE, 35},
+    /* 10 WIDE: the DRUMMER's B, wide and worn */
+    {9, P_KIT, 8}, {9, P_SECT, 1}, {9, P_TEMPO, 101}, {9, P_GHOST, 20}, {9, P_AGE, 35},
     {9, P_WIDTH, 70}, {9, P_COLORS, 20},
     /* 11 DUB: the amen in echoes */
     {10, P_TEMPO, 140}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
     {10, P_KEYP(8, 0), 3}, {10, P_KEYP(8, 1), 75}, {10, P_KEYP(8, 2), -30}, {10, P_KEYP(9, 0), 75},
-    /* 12 MASH: the punk kit's blast beat, the ghost nearly all in, its other grooves jammed in more often than not;
-     * nothing comes back (DRIFT 100), and every second bar may end in a short fill and another groove */
-    {11, P_KIT, 2}, {11, P_SECT, 3}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70},
+    /* 12 MASH: INDIE's one bar, faster, the ghost nearly all in, its other groove jammed in more often than not;
+     * nothing comes back (DRIFT 100), and every second bar may end in a short fill and the other groove */
+    {11, P_KIT, 2}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70},
     {11, P_WARPS, 50}, {11, P_COLORS, 40}, {11, P_KEYP(1, 0), 60},
     {11, P_DRIFT, 100}, {11, P_FEVERY, 1}, {11, P_FCHANCE, 50}, {11, P_FSIZE, 0}, {11, P_FTHEN, 2},
-    /* 13 TAPE: the jungle kit's B, bends, brakes and scratches */
-    {12, P_KIT, 1}, {12, P_SECT, 1}, {12, P_TEMPO, 165}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20},
+    /* 13 TAPE: SCORPIO's B, the band in bends, brakes and scratches */
+    {12, P_KIT, 7}, {12, P_SECT, 1}, {12, P_TEMPO, 119}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20},
     {12, P_WARPS, 90}, {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55}, {12, P_PHRASE, 3},
     /* 14 GLITCH: the Amen's C in grains, crushed rolls; one pattern of two bars that never moves: a sequence the
      * dice wrote (PATTERN 14, DRIFT 0), the same at every PLAY */

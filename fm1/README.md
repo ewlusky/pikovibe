@@ -16,7 +16,7 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.4. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+This is version 3.5. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
 of its own. 3.1 turned its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
@@ -30,7 +30,8 @@ dice, so what they play comes round again, and the row of steps on the screen sh
 the dice a page of their own (LFO twice): what the ghost, the rules and the part locks play is a PATTERN with a
 number, PHRASE long, that moves on as fast as DRIFT says, from never to always, and HUMAN plays its hits as a hand
 would. And the fill can come by itself (hold ARP: EVERY so many bars, CHANCE, SIZE, and THEN the next groove), so
-a kit left alone plays on as a song. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
+a kit left alone plays on as a song. 3.5 has new kits, nine of them: the breaks off the records (Think, Apache,
+Scorpio, The Champ, the Funky Drummer), a jazz-hop band and a fast live kit beside the Amen and the funk kit. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
 in stereo, with recorded drums.
 
 ## Install
@@ -75,7 +76,7 @@ factory scenes, because a scene now names a kit and a section.
    for C, both for D.
 9. **ARP is FILL.** Tap it and the kit's fill plays from the next eighth note to the bar line, then the groove is
    back. Hold it and the fill plays on, bar after bar. Tap ARP and then OCT+, and the fill leads into the next
-   groove. A kit with no fill (NEON) has the ghost go all in for as long as ARP is held.
+   groove. A kit with no fill (THINK, CHAMP, APACHE, DRUMMER) has the ghost go all in for as long as ARP is held.
    **While ARP is held the four knobs are the fill's own page.** Turn K1 (EVERY) and the fill comes by itself at the
    end of every 2, 4, 8 or 16 bars. K2 (CHANCE) is how often it really does, K3 (SIZE) how much of that bar it takes,
    and K4 (THEN) what follows it: the same groove, the kit's next one, or any other. EVERY 8 BARS with THEN at NEXT
@@ -295,11 +296,11 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 | Scene | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 AMEN | ROLL | BEND | STOP | SCRATCH | STRETCH | SWEEP | CRUSH | COMB | ECHO | VERB | REVERSE |
-| 2 JUNGLE | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | COMB | ECHO | VERB | REVERSE |
-| 3 PUNK | ROLL | HALF | BEND | STOP | SHUFFLE | SWEEP | FUZZ | PUMP | ECHO | VERB | KILL |
+| 2 THINK | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | COMB | ECHO | VERB | REVERSE |
+| 3 INDIE | ROLL | HALF | BEND | STOP | SHUFFLE | SWEEP | FUZZ | PUMP | ECHO | VERB | KILL |
 | 4 FUNK | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
-| 5 NEON | ROLL | HALF | BEND | STOP | SCRATCH | RADIO | WOW | NOISE | ECHO | VERB | REVERSE |
-| 6 DRAMA | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
+| 5 CHAMP | ROLL | HALF | BEND | STOP | SCRATCH | RADIO | WOW | NOISE | ECHO | VERB | REVERSE |
+| 6 SOIREE | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
 | 7 RUSH | ROLL | ROLL | LIFE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
 | 8 WARP | ROLL | CHAOS | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
 | 9 SWUNG | ROLL | EUCLID | BEND | STOP | WAH | SWEEP | UNISON | PUMP | ECHO | VERB | HALF |
@@ -352,40 +353,48 @@ throw the changes away.
 | | Scene | What it is |
 |---|---|---|
 | 1 | AMEN | the AMEN kit at 165, a little ghost |
-| 2 | JUNGLE | the JUNGLE kit at 175, more cuts and rolls; BOUNCE and TRIPLET on the keys; its fill comes by itself every eight bars |
-| 3 | PUNK | a fast live kit at 166, driven; HALF, SHUFFLE, FUZZ, PUMP and KILL |
+| 2 | THINK | the Think break at 113, the shouts and the tambourine left in, a little worn; BOUNCE and TRIPLET on the keys; the kit has no fill, so every four bars the ghost goes all in for half a bar |
+| 3 | INDIE | a fast live kit at 162, driven; HALF, SHUFFLE, FUZZ, PUMP and KILL |
 | 4 | FUNK | uptempo funk at 124, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL; the ghost's hits as a hand's (HUMAN 40), a fill every four bars |
-| 5 | NEON | electro drums at 110, clean; RADIO, WOW, NOISE; the kit has no fill, so every four bars the ghost goes all in for half a bar |
-| 6 | DRAMA | a roomy soul break at 92; OCTAVE, NOISE and BUILD; every eight bars a fill and then its other groove: left alone it plays on as a song |
+| 5 | CHAMP | The Champ at 110, drums and organ stabs; RADIO, WOW, NOISE; the kit has no fill, so every four bars the ghost goes all in for half a bar |
+| 6 | SOIREE | a band at 97: drums and bass, then the keys, the trumpet and the guitar; OCTAVE, NOISE and BUILD; every eight bars a fill and then its other groove: left alone it plays on as a song |
 | 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), LIFE, RING, CHOP and BUILD; a pattern that moves on fast (DRIFT 60) |
-| 8 | WARP | JUNGLE's C at 160, the ghost bends time and colours it; CHAOS, FM, VOWEL, RING |
+| 8 | WARP | APACHE's B at 120, the bongos bent in time and coloured by the ghost; CHAOS, FM, VOWEL, RING |
 | 9 | SWUNG | FUNK's B at 130, swung; EUCLID, WAH, UNISON, PUMP, HALF; HUMAN 60, and a fill at the end of six in ten of its four bars |
-| 10 | WIDE | DRAMA's B at 100, wide and worn; WOW, WAH, PHASE, PAN |
+| 10 | WIDE | the DRUMMER's B at 101, wide and worn; WOW, WAH, PHASE, PAN |
 | 11 | DUB | the AMEN at 140 in echoes; PHASE, FLANGE, COMB, KILL |
-| 12 | MASH | PUNK's blast beat (D) at 180, the ghost nearly all in; JAM, WALK, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and another groove |
-| 13 | TAPE | JUNGLE's B at 165: bends, brakes and scratches; WOW and FLANGE; a phrase of sixteen bars |
+| 12 | MASH | INDIE's one-bar beat at 180, the ghost nearly all in; JAM, WALK, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and the other groove |
+| 13 | TAPE | SCORPIO's B at 119, the band in bends, brakes and scratches; WOW and FLANGE; a phrase of sixteen bars |
 | 14 | GLITCH | the AMEN's C at 160: grains and crushed rolls; MARKOV, LIFE, FM, RING, CHOP, KILL; PATTERN 14 with DRIFT at 0: two bars the dice wrote once, the same at every PLAY |
 | 15 | HALF | the AMEN at 84, half speed and an octave down; FUZZ and OCTAVE |
 | 16 | BLANK | the AMEN with no ghost: yours to shape |
 
 ## The kits
 
-Six kits. A kit is one set of drums at one tempo: its grooves (two bars each, or one bar played twice) and its fill
+Nine kits. A kit is one set of drums at one tempo: its grooves (two bars each, or one bar played twice) and its fill
 (one bar). Every section is cut on its drum hits and brought to the same loudness, and each slice is marked kick,
 snare or hat, so that when the ghost swaps one for another it still sounds like drumming. When the ghost cuts to
 another section it stays inside the kit. With TIME at TAPE the pitch follows the tempo, as a record's would; at GRAIN
-the pitch stays.
+the pitch stays. Turning ALGORITHM changes the kit and leaves the tempo where it is.
 
 | Kit | Played at | Grooves | Fill | What it is |
 |---|---|---|---|---|
 | AMEN | 165 | A B C | yes | three cuts of the Amen |
-| JUNGLE | 175 | A B C | yes | Amen cuts at jungle speed: a jungle pattern and two funk ones |
-| PUNK | 166 | A B C D | yes | a fast live kit: beat, ride beat, double kick and a one-bar blast beat |
-| FUNK | 124 | A B C | yes | uptempo funk with a fat kick |
-| NEON | 110 | A B | no | electro drums, B just its kick and snare; FILL sends the ghost all in |
-| DRAMA | 92 | A B | yes | a roomy soul break |
+| THINK | 113 | A B | no | Lyn Collins, Think (About It): the drums with the tambourine and the shouts; FILL sends the ghost all in |
+| INDIE | 162 | A B | yes | a fast live kit: a one-bar beat, and the crash beat |
+| FUNK | 124 | A B | yes | uptempo funk with a fat kick |
+| CHAMP | 110 | A B | no | The Mohawks, The Champ: drums with the organ stabs; FILL sends the ghost all in |
+| SOIREE | 97 | A B | yes | a jazz-hop band: A is its drums and bass, B the whole band with keys, trumpet and guitar |
+| APACHE | 116 | A B | no | Incredible Bongo Band, Apache: drums and bongos together |
+| SCORPIO | 119 | A B | yes | Dennis Coffey, Scorpio: A the drums alone, B with congas, bass and guitar |
+| DRUMMER | 101 | A B | no | James Brown, Funky Drummer: Clyde Stubblefield's ghost notes |
 
-This first set of kits was picked by measurement. Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
+The kits are the ones the repository's owner kept after listening to seventy-two. The dark old records (APACHE, CHAMP,
+DRUMMER, SOIREE, INDIE and SCORPIO's B) are kept at 14,700 Hz, which loses nothing they have and makes room for nine.
+In the places of 3.1's JUNGLE, PUNK, NEON and DRAMA are THINK, INDIE, CHAMP and SOIREE: a scene saved with one of the
+old kits plays the kit that has its place, and FX held with SAVE held brings the new factory scenes.
+
+Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 
 ## MIDI
 

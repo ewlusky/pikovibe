@@ -43,7 +43,7 @@ tempo: two to four grooves, A to D, and for most a recorded fill.
   for those.
 - **The ghost stays in the kit.** Its jump into another sample (the Pikocore's tunnel) picks another of the kit's
   sections now, so it never brings in another drummer.
-- **The flash.** Six kits are 729 KB, which is why the app area is the largest fm1-base gives (`app_end = 0xDC000`).
+- **The flash.** Nine kits are 725 KB, which is why the app area is the largest fm1-base gives (`app_end = 0xDC000`).
   An install therefore writes over whatever another firmware kept between 0x97000 and 0xDC000 on that FM-1.
 
 The Drum Pad Machine, which Evan pointed at, works the same way round: a pack is one kit in one key and tempo, and its

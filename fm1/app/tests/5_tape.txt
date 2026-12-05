@@ -2,8 +2,8 @@
 # wipes it; and the picture for the page (docs/screen.png).
 wait 700
 master 4096
-# scene 2 (JUNGLE at 175, the ghost at 40): two bars are 2743 ms
-turn PRESET 1
+# scene 7 (RUSH: the Amen's B at 174, the ghost at 50): two bars are 2759 ms
+turn PRESET 6
 tap PLAY
 wait 3300
 expect tape 0
@@ -34,7 +34,7 @@ turn K3 1
 expect v.TSPEED 2
 turn K2 -10
 expect v.TLEVEL 70
-# another kit over the loop, a key locked (scene 2's eighth: COMB), a slice under a finger: the picture for the page
+# another kit over the loop, a key locked (scene 7's eighth: CHOP), a slice under a finger: the picture for the page
 turn ALGO 2
 key b7 down 100 60
 wait 40
