@@ -439,6 +439,8 @@ static uint32_t keep_t;                  /* the step KEEP took its two bars at *
 /* FILL: the button is down; a press no step has seen yet; the kit's fill plays (to the bar line); which of its fills;
  * the kit has none, so the ghost goes all in instead */
 static uint8_t fill_on, fill_req, fill_run, fill_i, ghost_full;
+static uint8_t gf_run;                   /* a kit with no fill: the ghost all in where its fill would play (a tap of FILL:
+                                          * to the bar line, as a fill; held: on and on) */
 static uint8_t af_run;                   /* a fill that came by itself (the FILL page) is on its way to the bar line */
 
 /* time: one signed speed a sample for every head */
@@ -1346,7 +1348,7 @@ static void section_step(void)
             pv_val[P_SECT] = (int16_t)sc;
         }
     }
-    if (run && ev && !fill_on && !fill_run) {
+    if (run && ev && !fill_on && !fill_run && !gf_run) {
         uint32_t bar = gstep >> 3;
         if (((bar + 1u) & ((1u << ev) - 1u)) == 0u && (gstep & 7u) == 8u - (2u << ival(P_FSIZE)) &&
             dice_hit(dice_lane(rng_seed, 0x46494c4cu), 0u, bar, (uint32_t)ival(P_FCHANCE) * 65536u / 100u))
@@ -1362,8 +1364,14 @@ static void section_step(void)
         fill_run = 1;
         fill_i = 0;
     }
+    /* (a kit with no fill: the ghost goes all in for as long as its fill would have played. Until 3.4 only for as long
+     * as FILL was down, so a quick tap, let go before the next eighth note, did nothing at all) */
+    if (gf_run && (!run || k->nfill || ((gstep & 7u) == 0u && !fill_on)))
+        gf_run = 0;
+    if (!gf_run && run && !k->nfill && (fill_on || fill_req))
+        gf_run = 1;
     fill_req = 0;
-    ghost_full = (uint8_t)((fill_on || af_run) && !k->nfill);
+    ghost_full = (uint8_t)((gf_run || af_run) && !k->nfill);
     want = ival(P_SECT);
     if (!fill_run)
         cur_sect = want;
@@ -2007,7 +2015,7 @@ static void do_reset(void)
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
     kept = 0;
-    fill_on = fill_req = fill_run = fill_i = ghost_full = af_run = 0;
+    fill_on = fill_req = fill_run = fill_i = ghost_full = af_run = gf_run = 0;
     ghost_clear();
     rng = rng_seed;
     nz = 0x9e3779b9u;
@@ -3272,7 +3280,7 @@ void pv_main(int n)
         head_t *h = &HD[cur];
         pv_ui.run = run;
         pv_ui.keep = kept;
-        pv_ui.fill = (uint8_t)(fill_on || fill_req || fill_run || af_run);
+        pv_ui.fill = (uint8_t)(fill_on || fill_req || fill_run || af_run || gf_run);
         pv_ui.kit = (uint8_t)cur_kit;
         pv_ui.sect = (uint8_t)cur_sect;
         pv_ui.step = (uint8_t)(gstep & 15u);
