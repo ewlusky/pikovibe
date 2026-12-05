@@ -193,15 +193,18 @@ def main():
         f.write("rules.wav: the six effects that play by a rule, each locked on a key\n\n" + "\n".join(cues) + "\n")
     print("rules           %5.1f s, %s" % (len(x) / RATE, level(x)))
     # the pattern: the ghost over the Amen with the DICE page's knobs turned one at a time; then the fill by itself
-    steps = [("PATTERN 37, DRIFT 0, PHRASE 2 BARS: the ghost plays the same two bars, four times", "", 32),
-             ("PHRASE 4 BARS: a pattern twice as long, twice round", "set PHRASE 1", 32),
-             ("DRIFT 60: now and then two of its bars are rolled again, and each change is heard twice", "set DRIFT 60", 64),
-             ("DRIFT 100: nothing comes back", "set DRIFT 100", 32),
-             ("RESET (hold HOME): the scene's two bars again, from the top", "reset", 16),
-             ("HUMAN 100: the same cuts, some of them soft, as a hand's ghost notes", "set HUMAN 100", 32)]
-    script, cues, t, beat = "set GHOST 70\nset PATTERN 37\nset DRIFT 0\nset PHRASE 0\nstore\nreset\nplay\n", [], 0, 60.0 / 165.0
-    for what, cmd, beats in steps:
-        script += (cmd + "\n" if cmd else "") + "wait %db\n" % beats
+    # (a DRIFT is turned a beat before its cue: the dice of two bars are thrown at their first step)
+    steps = [("PATTERN 70, DRIFT 0, PHRASE 2 BARS: the ghost plays the same two bars, four times", "", 32, 0),
+             ("PHRASE 4 BARS: a pattern twice as long, twice round", "set PHRASE 1", 32, 0),
+             ("DRIFT 60: its second two bars are rolled again and heard twice, then its first two, twice", "set DRIFT 60", 64, 1),
+             ("DRIFT 100: nothing comes back", "set DRIFT 100", 32, 1),
+             ("RESET (hold HOME): the scene's two bars again, from the top", "reset", 16, 0),
+             ("HUMAN 100: the same cuts, some of them soft, as a hand's ghost notes", "set HUMAN 100", 32, 0)]
+    script, cues, t, beat = "set GHOST 70\nset PATTERN 70\nset DRIFT 0\nset PHRASE 0\nstore\nreset\nplay\n", [], 0, 60.0 / 165.0
+    for i, (what, cmd, beats, early) in enumerate(steps):
+        nxt = steps[i + 1] if i + 1 < len(steps) and steps[i + 1][3] else None
+        script += (cmd + "\n" if cmd and not early else "")
+        script += "wait %db\n%s\nwait 1b\n" % (beats - 1, nxt[1]) if nxt else "wait %db\n" % beats
         cues.append("%5.1f s  %s" % (t * beat, what))
         t += beats
     script += "stop\nwait 2s\n"
