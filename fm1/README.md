@@ -16,7 +16,7 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.6. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+This is version 3.6.1, the release: 3.6's kits and scenes, with the fixes of a QA pass (see the change list at the end). Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
 of its own. 3.1 turned its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
@@ -79,7 +79,8 @@ factory scenes, because a scene now names a kit and a section.
    for C, both for D.
 9. **ARP is FILL.** Tap it and the kit's fill plays from the next eighth note to the bar line, then the groove is
    back. Hold it and the fill plays on, bar after bar. Tap ARP and then OCT+, and the fill leads into the next
-   groove. A kit with no fill (THINK) has the ghost go all in for as long as ARP is held.
+   groove. A kit with no fill (THINK) has the ghost go all in for as long as ARP is held (a quick tap: for the next
+   eighth note).
    **While ARP is held the four knobs are the fill's own page.** Turn K1 (EVERY) and the fill comes by itself at the
    end of every 2, 4, 8 or 16 bars. K2 (CHANCE) is how often it really does, K3 (SIZE) how much of that bar it takes,
    and K4 (THEN) what follows it: the same groove, the kit's next one, or any other. EVERY 8 BARS with THEN at NEXT
@@ -401,8 +402,9 @@ Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 ## MIDI
 
 Notes play it too, over USB or the MIDI jack: 36 to 51 (C1 up) are the sixteen slices, with velocity; 60 to 70 (C4
-up) are the eleven black keys. To a computer or a phone the FM-1 is also a USB sound card, so it can be recorded with
-no other cable.
+up) are the eleven black keys. ALL NOTES OFF and ALL SOUND OFF (CC 123 and 120, what a DAW sends when it stops) let
+go of everything a note holds. To a computer or a phone the FM-1 is also a USB sound card, so it can be recorded
+with no other cable.
 
 ## What it does with the FM-1's chip
 
@@ -475,3 +477,20 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 3.6.1 (the QA pass)
+
+3.6's kits and scenes, unchanged; what a player could trip over is mended:
+
+- After an update that did not go through (the installer stopped, the wrong file), the sound came back at once
+  instead of staying silent until the FM-1 was switched off and on.
+- SAVE held just after PRESET was turned while playing (the next scene waits for the bar) says SAVE AFTER THE BAR
+  and writes nothing; it used to write the last scene's settings over the next one.
+- WOW and FM fade out with the key instead of jumping back to full depth for a moment (a click and a lurch).
+- BEND at a slow GLIDE gets all the way back to the tape's own speed.
+- A MIDI note let go while a finger holds the same black key is let go; ALL NOTES OFF is obeyed.
+- A save the flash refuses leaves every scene as the store has it (a failed factory restore no longer leaves the
+  factory scenes in memory for the next save to write over yours).
+- On a kit with no fill (THINK), a quick tap of ARP between two steps is heard.
+- Reads one past the end of the sine table and of the delay lines (FM, COMB, ECHO) are gone.
+

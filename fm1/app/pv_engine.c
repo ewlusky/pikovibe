@@ -33,6 +33,8 @@ static inline float fsin(float ph)                         /* ph in turns, any v
     ph -= (float)(int)ph;
     if (ph < 0.0f)
         ph += 1.0f;
+    if (ph >= 1.0f)                                  /* (-1e-9 + 1 rounds to 1.0: SIN[i + 1] would be SIN[1025]) */
+        ph = 0.0f;
     float x = ph * 1024.0f;
     int i = (int)x;
     return SIN[i] + (SIN[i + 1] - SIN[i]) * (x - (float)i);
@@ -1362,8 +1364,10 @@ static void section_step(void)
         fill_run = 1;
         fill_i = 0;
     }
+    /* (fill_req too: a press of FILL between two steps holds the next one, as a kit with a fill plays its fill. Until
+     * 3.5 a kit with no fill read FILL at the step alone, so a tap let go before the next eighth note was lost) */
+    ghost_full = (uint8_t)((fill_on || fill_req || af_run) && !k->nfill);
     fill_req = 0;
-    ghost_full = (uint8_t)((fill_on || af_run) && !k->nfill);
     want = ival(P_SECT);
     if (!fill_run)
         cur_sect = want;
@@ -1970,6 +1974,7 @@ void pv_ev_scene(const int16_t *v, int now)
         scene_due = 1;
     }
 }
+int pv_scene_pending(void) { return scene_due != 0; }
 void pv_ev_reset(const int16_t *v)
 {
     scene_ptr = v;
@@ -2295,7 +2300,10 @@ static void time_fill(int i0, int m)
     }
     for (int i = i0; i < i0 + m; i++) {
         float st, tgt, lvl = 1.0f;
+        float dv_was = divem;
         divem += (dive_tgt - divem) * dive_c;
+        if (divem == dv_was)                               /* (a slow GLIDE stalls in floats up to 3 cents short of */
+            divem = dive_tgt;                              /* where it goes, and the tape would stay off: it is there) */
         if (stop) {
             stopm -= brake_rate;
             if (stopm < 0.0f)
@@ -2657,6 +2665,10 @@ static inline float dl_read(const float *b, int size, int w, float d)
     if (rp < 0.0f)
         rp += (float)size;
     i0 = (int)rp;
+    if (i0 >= size) {                                /* (-1e-6 + size rounds to size: one past the line) */
+        i0 -= size;
+        rp -= (float)size;
+    }
     i1 = i0 + 1 >= size ? 0 : i0 + 1;
     return b[i0] + (b[i1] - b[i0]) * (rp - (float)i0);
 }
@@ -2719,7 +2731,9 @@ static void c_wobble(float *l, float *r, int n)
         ww_live = 0;
         ww_mix = 0.0f;
     } else {
-        float steps = STEPS[fint(FX_WOW, 0) % 7], amp = fpct(FX_WOW, 1) * (a > 0.002f ? a : 1.0f) * 0.01273f * steps * sps;
+        /* (the depth follows the key down to nothing as it is let go: at full depth again while the mix fades out,
+         * the delay would jump and wobble hard for 25 ms after every release) */
+        float steps = STEPS[fint(FX_WOW, 0) % 7], amp = fpct(FX_WOW, 1) * a * 0.01273f * steps * sps;
         float dph = dsong / steps, ph = ph_of(steps), tg = a > 0.002f ? 1.0f : 0.0f, mix = ww_mix;
         int shape = fint(FX_WOW, 2), wp = ww_w;
         if (amp > (float)(WW_N / 2 - 8))
@@ -2763,7 +2777,7 @@ static void c_wobble(float *l, float *r, int n)
         fm_mix = 0.0f;
     } else {
         float f = 8.1757989f * f_exp2((float)fint(FX_FM, 0) * (1.0f / 12.0f));
-        float amp = fpct(FX_FM, 1) * (a > 0.002f ? a : 1.0f) * 0.2387f * SR / f, inc = f * ISR, ph = fm_ph;
+        float amp = fpct(FX_FM, 1) * a * 0.2387f * SR / f, inc = f * ISR, ph = fm_ph;   /* (as WOW's, to nothing) */
         float tg = a > 0.002f ? 1.0f : 0.0f, mix = fm_mix;
         int wp = fm_w;
         if (amp > (float)(FM_N / 2 - 8))
@@ -3117,6 +3131,10 @@ static void colours(float *l, float *r, int n)
                     if (rp < 0.0f)
                         rp += (float)CB_N;
                     a = (int)rp;
+                    if (a >= CB_N) {                 /* (as dl_read: a rounding up to the end is the start) */
+                        a -= CB_N;
+                        rp -= (float)CB_N;
+                    }
                     f = rp - (float)a;
                     b = a + 1 >= CB_N ? 0 : a + 1;
                     d = cb_buf[c][a] + (cb_buf[c][b] - cb_buf[c][a]) * f;
@@ -3164,6 +3182,7 @@ static void colours(float *l, float *r, int n)
                     rp += (float)EC_N;
                 a = (int)rp;
                 f = rp - (float)a;
+                a &= EC_N - 1;                       /* (as dl_read: a rounding up to the end is the start) */
                 b = (a + 1) & (EC_N - 1);
                 ta = ((float)ec_buf[a] + ((float)ec_buf[b] - (float)ec_buf[a]) * f) * (1.0f / 32767.0f);
                 rp = (float)ec_w - 2.0f * ec_t - wob;
@@ -3171,6 +3190,7 @@ static void colours(float *l, float *r, int n)
                     rp += (float)EC_N;
                 a = (int)rp;
                 f = rp - (float)a;
+                a &= EC_N - 1;                       /* (as dl_read: a rounding up to the end is the start) */
                 b = (a + 1) & (EC_N - 1);
                 tb = ((float)ec_buf[a] + ((float)ec_buf[b] - (float)ec_buf[a]) * f) * (1.0f / 32767.0f);
                 fb = tb * ec_r * ec_r;

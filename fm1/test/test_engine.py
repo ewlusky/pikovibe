@@ -1198,10 +1198,68 @@ def test_hands():
         f"({len(a)} frames, {'identical' if same else 'DIFFERENT'}); 41 key events and three of the main loop's in one block all land")
 
 
+# ---------------------------------------------------------------- QA: what an effect does as its key is let go
+def lag_of(a, ref, w0, n=220, most=1400):
+    """the delay (in samples, 0..most) at which ref best matches a's window [w0, w0 + n)"""
+    x = a[w0:w0 + n]
+    best, lag = -2.0, 0
+    for d in range(0, most, 2):
+        c = corr(x, ref[w0 - d:w0 - d + n])
+        if c > best:
+            best, lag = c, d
+    return lag
+
+
+def test_qa_release():
+    """WOW and FM fade out with the key: the wobble's depth follows the key down to nothing. (Until 3.4 the depth went
+    back to full for the last 25 ms of the fade, a jump of the delay by a thousand samples: a click and a lurch after
+    every release.)"""
+    worst = {}
+    for fx in ("WOW", "FM"):
+        s = start(0, f"fx 1 {fx}\nkset 1 DEPTH 100\n") + "wait 8b\n"
+        ref = Run(s + "wait 4b\nmark up\nwait 2b\n", block=128).mono
+        r = Run(s + "pad 1 down\nwait 4b\npad 1 up\nmark up\nwait 2b\n", block=128)
+        up = r.marks["up"]
+        worst[fx] = max(lag_of(r.mono, ref, w) for w in range(up + int(0.06 * RATE), up + int(0.16 * RATE), 110))
+    say("qa release", max(worst.values()) <= 20, "let go at full DEPTH, the wobble fades out where it was: the delay after "
+        "the release is never more than " + ", ".join(f"{fx} {v}" for fx, v in worst.items()) + " samples (a jump back to full "
+        "depth would be a thousand)")
+
+
+def test_qa_glide():
+    """A BEND let go glides back to the tape's own speed and gets there. (Until 3.4 a slow GLIDE stalled in floating
+    point up to 3 cents short of it, so the groove never again matched itself: 0.08 % slow, a few samples late a step.)"""
+    s = start(0, "kset 2 GLIDE 100\n") + "wait 4b\n"
+    ref = Run(s + "wait 4b\nwait 8s\nmark late\nwait 2s\n", block=128)
+    r = Run(s + "pad 2 down\nwait 4b\npad 2 up\nwait 8s\nmark late\nwait 2s\n", block=128)
+    k = r.marks["late"]
+    a, b = r.mono[k:k + int(2 * RATE)], ref.mono[k:k + int(2 * RATE)]
+    res = float(np.sqrt(((a - b) ** 2).sum() / (b ** 2).sum()))
+    say("qa glide", res < 0.05, f"BEND at GLIDE 100 let go: eight seconds on, the groove is the very groove it was (difference {res:.3f} of its level)")
+
+
+
+def test_qa_nofill_tap():
+    """FILL tapped on a kit with no fill, let go before the next eighth note: the ghost goes all in on the next eighth
+    note, as a kit with a fill plays its fill for a tap. (Until 3.5 FILL was read at the step alone on a kit with no
+    fill, so a tap between two steps was lost: nothing at all happened.)"""
+    none = next(k for k in KITS if not k.nfill)
+    n = Run(start(none.sec[0]) + "wait 9.3b\n" + "fill on\nwait 0.1b\nfill off\nwait 3.9b\n" * 6, block=32)
+    ks = new_steps(n.t)
+    st = n.t["steps"][ks]
+    busy = (n.t["pads_ghost"][ks] != 0) | (n.t["ghost_slice"][ks] >= 0)
+    taps = [19 + 8 * i for i in range(6)]                 # the step after each tap; what the ghost does there may
+    near = np.isin(st, [t + j for t in taps for j in range(3)])   # ring on for two steps more (as when FILL is held)
+    hit = sum(bool(busy[(st >= t) & (st < t + 3)].any()) for t in taps)
+    outside = int(busy[~near].sum())
+    say("qa no-fill tap", hit >= 3 and outside == 0,
+        f"a kit with no fill, FILL tapped six times for a fifth of a step between two steps: the ghost went all in after "
+        f"{hit} of the six taps, and on none of the {int((~near).sum())} steps away from them: {outside == 0}")
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_autofill, test_blocks, test_idle,
-         test_hands]
+         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

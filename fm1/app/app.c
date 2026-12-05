@@ -562,13 +562,22 @@ static void pk_scene(int n)              /* scene n: on the next bar while it pl
 
 static void pk_save(void)                /* the settings as they are become the scene (the sound stops a moment) */
 {
+    int16_t was[P_COUNT];
     int i;
-    for (i = 0; i < P_COUNT; i++)
+    if (pv_scene_pending()) {                        /* PRESET turned while playing: the number is the next scene's, */
+        app_say("SAVE", "AFTER THE BAR");            /* the settings still the last one's; saving now would write */
+        return;                                      /* the last scene's settings over the next one */
+    }
+    for (i = 0; i < P_COUNT; i++) {
+        was[i] = pk_s.scn[pk_s.cur][i];
         pk_s.scn[pk_s.cur][i] = pv_val[i];
+    }
     if (plat_store_save(OBJ_SCENES, &pk_s, sizeof pk_s) == 0) {
         pk_dirty = 0;
         pk_say_num("SCENE", "SAVED", pk_s.cur + 1);
     } else {
+        for (i = 0; i < P_COUNT; i++)                /* (nothing was written: the scene is the one the store has, */
+            pk_s.scn[pk_s.cur][i] = was[i];          /* the one RESET goes back to and a later save keeps) */
         app_say("SAVE", "FAILED");
     }
 }
@@ -583,6 +592,10 @@ static void pk_restore(void)
     for (i = 0; i < PV_SCENES; i++)
         pk_s.scn[i][P_TOUCH] = (int16_t)touch;
     if (plat_store_save(OBJ_SCENES, &pk_s, sizeof pk_s) != 0) {
+        pk_load();                                   /* (nothing was written: the scenes are the store's again, or */
+        pk_s.cur = (uint8_t)cur;                     /* the next save would write the factory's over them) */
+        for (i = 0; i < PV_SCENES; i++)
+            pk_s.scn[i][P_TOUCH] = (int16_t)touch;
         app_say("SAVE", "FAILED");
         return;
     }
@@ -847,11 +860,25 @@ void app_tick(void)
 /* MIDI notes play it too: 36..51 (C1 up) the sixteen slices, 60..70 (C4 up) the eleven black keys */
 static void pk_midi(void)
 {
+    static uint16_t sl_midi;                         /* the slices a MIDI note holds down */
     uint32_t pkt;
     int port;
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xF0u, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
         int down;
+        if (st == 0xB0u && (d1 == 120u || d1 == 123u)) {   /* ALL SOUND OFF / ALL NOTES OFF (a DAW's stop, a cable
+                                                      * pulled by a host that says so): what MIDI holds is let go */
+            uint32_t p;
+            for (p = 0; p < 16u; p++)
+                if (sl_midi >> p & 1u)
+                    pv_ev_key((int)p, 0, 0);
+            sl_midi = 0;
+            for (p = 0; p < PV_NKEYS; p++)
+                if ((pk_ui.pads_midi >> p & 1u) && !(pk_k.pads >> p & 1u))
+                    pv_ev_pad((int)p, 0);
+            pk_ui.pads_midi = 0;
+            continue;
+        }
         if (st == 0x90u && d2)
             down = 1;
         else if (st == 0x80u || st == 0x90u)
@@ -860,10 +887,18 @@ static void pk_midi(void)
             continue;
         if (d1 >= 36u && d1 < 52u) {
             pv_ev_key((int)d1 - 36, down, (int)d2);
+            if (down)
+                sl_midi |= (uint16_t)(1u << (d1 - 36u));
+            else
+                sl_midi &= (uint16_t)~(1u << (d1 - 36u));
         } else if (d1 >= 60u && d1 < 60u + PV_NKEYS) {
             uint32_t p = d1 - 60u;
-            if (pk_k.pads >> p & 1u)
-                continue;                            /* (a finger holds it: the finger's) */
+            if (pk_k.pads >> p & 1u) {                /* (a finger holds it: the finger's. A note let go meanwhile is
+                                                      * let go all the same, or the key would show held for good) */
+                if (!down)
+                    pk_ui.pads_midi &= (uint16_t)~(1u << p);
+                continue;
+            }
             pv_press[p] = PV_NOPRESS;
             pv_ev_pad((int)p, down);
             if (down)
@@ -1435,6 +1470,8 @@ static void pk_draw(uint32_t now)
 
 void app_ui_init(void)
 {
+    pk_quiet = 0;                                    /* (after an update that committed nothing, fm1-base calls this:
+                                                      * app_panic's silence must not outlast it) */
     pk_ui.touch = 0;                                 /* the keys' readings on as TOUCH says */
     pk_touch_apply();
     lcd_fill(0, 0, 240, 240, C_BLACK);
