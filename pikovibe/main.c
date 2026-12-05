@@ -144,7 +144,7 @@ static int live_kit[2], live_brk[2];     /* LIVE's kit and section in each bank 
 static char bank_name[2][24];
 
 /* ---- control -> audio: one ring ---- */
-enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_LETGO, Q_TEMPO };
+enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_LETGO, Q_TEMPO, Q_RUN };
 typedef struct {
     uint8_t t, id, down, pad;
     int32_t v;
@@ -251,6 +251,10 @@ static void q_apply(const qev_t *e)
         break;
     case Q_TEMPO:
         pk_set(P_TEMPO, e->v);
+        break;
+    case Q_RUN:                          /* the host's transport (the DAW, a MIDI clock): start and stop with it */
+        if ((e->v != 0) != (pk_ui.run != 0))
+            pk_act(A_PLAY, 1, pl_now);
         break;
     default:
         break;
@@ -1225,6 +1229,12 @@ void vibe_on_event(const vibe_event *e)
     case VIBE_EV_MIDI:                   /* as the FM-1 takes it: notes 36-51 the slices, 60-70 the effect keys */
         put(Q_MIDI, 0, 0, (int32_t)((uint32_t)(e->midi[0] >> 4) | (uint32_t)e->midi[0] << 8 | (uint32_t)e->midi[1] << 16
                                     | (uint32_t)e->midi[2] << 24));
+        return;
+    case VIBE_EV_TRANSPORT:              /* the DAW or a MIDI clock: its tempo, its start and stop */
+        if (e->id == VIBE_TRANSPORT_TEMPO && e->value >= 60.0f && e->value <= 300.0f)
+            put(Q_TEMPO, 0, 1, (int32_t)(e->value + 0.5f));
+        else if (e->id == VIBE_TRANSPORT_PLAY)
+            put(Q_RUN, 0, 1, e->down ? 1 : 0);
         return;
     case VIBE_EV_PEDAL:                  /* the foot: FILL while it is down */
         if (e->id == VIBE_PEDAL_SWITCH)
