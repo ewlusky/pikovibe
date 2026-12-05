@@ -16,8 +16,10 @@
  * The effects are a library (pv_map.h PV_FX) and the eleven black keys are places for them: a key holds an effect, its
  * three settings and a lock. A key is the same for the player and the ghost: "on" and a depth x (the key's pressure,
  * or what the ghost chose), so whatever the ghost does is something the player could have done. An effect sounds
- * once however many keys hold it: the key pressed last gives it its settings. */
+ * once however many keys hold it: the key pressed last gives it its settings. A lock can be a part lock: the effect
+ * is on for some of the beats, which ones by dice that can be played again (pv_dice.h; "the part locks" below). */
 #include "pv_engine.h"
+#include "pv_dice.h"
 
 void *memset(void *, int, size_t);
 void *memcpy(void *, const void *, size_t);
@@ -136,7 +138,7 @@ static const uint8_t KEY_DEF[PV_NKEYS] = {
 #undef X
 };
 static const pv_pinfo_t INFO_FX = { PG_KEY, 4, PK_FX, 0, FX_COUNT - 1, 0, "EFFECT", "", "the effect the key holds" };
-static const pv_pinfo_t INFO_LOCKS = { PG_KEY, 3, PK_NUM, 0, (1 << PV_NKEYS) - 1, 0, "LOCK", "", "the keys locked on" };
+static const pv_pinfo_t INFO_LOCKS = { PG_KEY, 3, PK_NUM, 0, (1 << PV_NKEYS) - 1, 0, "LOCK", "", "the keys' locks, a bit a key" };
 volatile int16_t pv_val[P_COUNT];
 volatile uint8_t pv_press[PV_NKEYS];
 volatile pv_ui_t pv_ui;
@@ -192,7 +194,35 @@ void pv_defaults(int16_t *v)
         v[i] = pv_pinfo[i].def;
     for (i = 0; i < PV_NKEYS; i++)
         pv_key_set(v, i, KEY_DEF[i]);
-    v[P_LOCKS] = 0;
+    v[P_LOCKS] = v[P_ODDS] = v[P_ODDS + 1] = 0;
+}
+int pv_lock_get(const volatile int16_t *v, int key)
+{
+    if (key < 0 || key >= PV_NKEYS)
+        return 0;
+    if ((v[P_LOCKS] >> key) & 1)
+        return PV_LOCK_ON;
+    return ((v[P_ODDS] >> key) & 1) | (((v[P_ODDS + 1] >> key) & 1) << 1);
+}
+void pv_lock_put(int16_t *v, int key, int level)
+{
+    int bit;
+    if (key < 0 || key >= PV_NKEYS)
+        return;
+    bit = 1 << key;
+    level = level < 0 ? 0 : level > PV_LOCK_ON ? PV_LOCK_ON : level;
+    v[P_LOCKS] = (int16_t)(level == PV_LOCK_ON ? v[P_LOCKS] | bit : v[P_LOCKS] & ~bit);
+    v[P_ODDS] = (int16_t)(level < PV_LOCK_ON && (level & 1) ? v[P_ODDS] | bit : v[P_ODDS] & ~bit);
+    v[P_ODDS + 1] = (int16_t)(level < PV_LOCK_ON && (level & 2) ? v[P_ODDS + 1] | bit : v[P_ODDS + 1] & ~bit);
+}
+void pv_scenes_grow(int16_t *rows, int n, int from)
+{
+    int i, j;
+    if (from <= 0 || from >= P_COUNT)
+        return;
+    for (i = n - 1; i >= 0; i--)                           /* the last row first: a row only ever moves up */
+        for (j = P_COUNT - 1; j >= 0; j--)
+            rows[i * P_COUNT + j] = (int16_t)(j < from ? rows[i * from + j] : 0);
 }
 void pv_fix(int16_t *v)
 {
@@ -208,6 +238,8 @@ void pv_fix(int16_t *v)
             v[P_KEYP(k, i)] = (int16_t)in_range(&pv_fxp[fx][i], v[P_KEYP(k, i)]);
     }
     v[P_LOCKS] = (int16_t)(v[P_LOCKS] & ((1 << PV_NKEYS) - 1));
+    for (i = 0; i < 2; i++)                                /* a key locked on has no part lock besides */
+        v[P_ODDS + i] = (int16_t)(v[P_ODDS + i] & ((1 << PV_NKEYS) - 1) & ~v[P_LOCKS]);
 }
 int pv_param_at(int page, int slot)
 {
@@ -392,6 +424,7 @@ static uint32_t key_seq[PV_NKEYS], key_n;    /* the order they were pressed in *
 static uint8_t fx_on[FX_COUNT];
 static float fx_x[FX_COUNT], fx_xs[FX_COUNT];
 static uint8_t kept;
+static uint32_t keep_t;                  /* the step KEEP took its two bars at */
 /* FILL: the button is down; a press no step has seen yet; the kit's fill plays (to the bar line); which of its fills;
  * the kit has none, so the ghost goes all in instead */
 static uint8_t fill_on, fill_req, fill_run, fill_i, ghost_full;
@@ -896,6 +929,7 @@ static void rec_clear(pstep_t *r)
 }
 static void keep_take(void)                                /* the last sixteen steps become the pattern */
 {
+    keep_t = gstep;
     for (uint32_t ph = 0; ph < PV_NSL; ph++) {
         uint32_t a = ph, b = ph + 16u, now = gstep & 31u;
         /* of the two entries with this phase, the one written last */
@@ -1270,6 +1304,60 @@ static void apply(int n)
     }
 }
 
+/* ================================================================ the part locks ================================= */
+/* A key locked part of the way (K4 between its ends) has its effect on for two, four or six of the eight beats of a
+ * two-bar phrase. The dice (pv_dice.h) rank the phrase's beats for the key, each key its own way, and the lock says
+ * how many from the top are on: more lock adds beats to the ones already there, less takes the same ones away. A
+ * ranking is held for PV_LOCK_HOLD phrases before the next one comes, so what the dice did is heard again before it
+ * changes. They are the ghost's dice (pv_seed): PLAY rolls them, RESET starts the same ones from the top. KEEP holds
+ * the two bars it took, the part locks' beats among them. Stopped, the beats are counted on the clock that never
+ * stops, so a part lock still comes and goes under a slice played by hand. */
+static uint32_t lock_step(void)                            /* the step whose beat the part locks go by */
+{
+    uint32_t s = run ? gstep : lfo_step;
+    if (s == 0xFFFFFFFFu)                                  /* PLAY, before its first step: that step */
+        s = 0;
+    if (run && kept)                                       /* the step of the kept two bars that this one repeats */
+        s = keep_t - ((keep_t - s) & 15u);
+    return s;
+}
+static uint32_t lock_pattern(uint32_t seed, int k, int level, uint32_t var)   /* bit b: on for beat b of the phrase */
+{
+    uint32_t lane = dice_lane(seed, 0x4C4F434Bu + (uint32_t)k), m = 0, b;
+    uint32_t n = dice_count(PV_LOCK_BEATS, (uint32_t)level * (65536u / PV_LOCK_ON));
+    for (b = 0; b < PV_LOCK_BEATS; b++)
+        m |= (uint32_t)(dice_rank(lane, var, b, PV_LOCK_BEATS) < n) << b;
+    return m;
+}
+static uint32_t lk_var[PV_NKEYS], lk_seed[PV_NKEYS];       /* what key k's pattern was worked out from, and the pattern: */
+static uint8_t lk_lv[PV_NKEYS], lk_mask[PV_NKEYS];         /* the dice are asked once a ranking, not once a block */
+static int lock_now(int k)                                 /* is key k's lock holding its effect on, this block? */
+{
+    int level = pv_lock_get(pv_val, k);
+    uint32_t beat, var;
+    if (level <= 0 || level >= PV_LOCK_ON)
+        return level > 0;
+    beat = lock_step() >> 1;
+    var = dice_var(beat / PV_LOCK_BEATS, PV_LOCK_HOLD);
+    if (lk_lv[k] != level || lk_var[k] != var || lk_seed[k] != rng_seed) {
+        lk_lv[k] = (uint8_t)level;
+        lk_var[k] = var;
+        lk_seed[k] = rng_seed;
+        lk_mask[k] = (uint8_t)lock_pattern(rng_seed, k, level, var);
+    }
+    return (lk_mask[k] >> (beat % PV_LOCK_BEATS)) & 1;
+}
+int pv_lock_beats(int key, int *beat)
+{
+    int level = pv_lock_get(pv_val, key);
+    uint32_t b = lock_step() >> 1;
+    if (beat)
+        *beat = (int)(b % PV_LOCK_BEATS);
+    if (level <= 0 || level >= PV_LOCK_ON)
+        return 0;
+    return (int)lock_pattern(rng_seed, key, level, dice_var(b / PV_LOCK_BEATS, PV_LOCK_HOLD));
+}
+
 /* ================================================================ the keys ======================================== */
 /* Who holds each key down and how deep, then each effect from the keys that hold it: on when any is, as deep as the
  * deepest, with the settings of the key that counts most (a finger's before a lock's before the ghost's; of two
@@ -1298,7 +1386,7 @@ static void keys_update(void)
             key_gh[k] = 0;
             g_left[k] = 0;
         }
-        key_lock[k] = (uint8_t)((pv_val[P_LOCKS] >> k) & 1);
+        key_lock[k] = (uint8_t)lock_now(k);
         if (key_held[k]) {
             uint8_t pr = pv_press[k];
             if (pr == PV_NOPRESS || k >= PV_PRESS_KEYS) {

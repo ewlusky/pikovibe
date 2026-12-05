@@ -74,18 +74,24 @@ wait 6000
 wavstop
 expect ghost_marks >4
 shot mash.png
-# everything on: a key locked, another key given another effect, KEEP, a knob moved. Hold HOME: all of it back as
-# saved, the bar from its start (scene 12's sixth key holds CRUSH, the library's 18th; the next one is RING)
+# everything on: a key locked, another part locked, a key given another effect, KEEP, a knob moved. Hold HOME: all
+# of it back as saved, the bar from its start (scene 12's sixth key holds CRUSH, the library's 18th; the next one is RING)
 key b5 down 100 60
 wait 40
-turn K4 1
+turn K4 2 20
 turn SELECT 1
 key b5 up
+wait 40
+key b9 down
+wait 40
+turn K4 2
+key b9 up
 wait 40
 tap SEQ
 turn K1 -20
 wait 40
 expect v.locks 32
+expect v.lock10 2
 expect v.key6 18
 expect keep 1
 expect v.GHOST 65
@@ -97,6 +103,7 @@ release HOME
 wait 40
 expect keep 0
 expect v.locks 0
+expect v.odds 0
 expect v.key6 17
 expect v.GHOST 85
 expect dirty 0

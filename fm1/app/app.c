@@ -15,8 +15,11 @@
 
 /* ----------------------------------------------------------------- scenes --- */
 /* what marks the saved scenes as this version's. Another count of settings, or another meaning for one (3.1: the
- * kit and its section, where 3.0 had the break and the pitch, so 0x..56.. became 0x..57..): the factory scenes again */
+ * kit and its section, where 3.0 had the break and the pitch, so 0x..56.. became 0x..57..): the factory scenes again.
+ * 3.2 only added numbers at the end (the part locks, P_ODDS), so 3.1's scenes are kept: pk_load grows them. */
 #define PK_MAGIC (0x504B5700u + (uint32_t)P_COUNT)
+#define PK_COUNT_31 68                   /* the numbers a scene of 3.1 had: this version's up to P_ODDS */
+typedef char pk_31_grows[P_ODDS == PK_COUNT_31 && P_COUNT == PK_COUNT_31 + 2 ? 1 : -1];
 typedef struct {
     uint32_t magic;
     uint8_t cur, rsv[3];
@@ -112,8 +115,14 @@ static void pk_factory(void)
 
 static void pk_load(void)                /* the saved scenes, or the factory's when there are none or they are another version's */
 {
-    int i;
-    if (plat_store_load(OBJ_SCENES, &pk_s, sizeof pk_s) != (int)sizeof pk_s || pk_s.magic != PK_MAGIC) {
+    int i, n = plat_store_load(OBJ_SCENES, &pk_s, sizeof pk_s);
+    if (n == (int)(sizeof pk_s - sizeof(int16_t) * PV_SCENES * (P_COUNT - PK_COUNT_31))
+        && pk_s.magic == 0x504B5700u + PK_COUNT_31) {
+        pv_scenes_grow(&pk_s.scn[0][0], PV_SCENES, PK_COUNT_31);     /* 3.1's: the same scenes, no part locks yet */
+        pk_s.magic = PK_MAGIC;
+        n = (int)sizeof pk_s;
+    }
+    if (n != (int)sizeof pk_s || pk_s.magic != PK_MAGIC) {
         pk_factory();
         return;
     }
@@ -401,7 +410,8 @@ static void pk_speak(uint32_t now)
 static int pk_key_fx(int key) { return clamp(pv_val[P_KEY(key)], 0, FX_COUNT - 1); }   /* the effect a black key holds */
 
 /* What the four knobs turn. With a black key held (key >= 0) they are that key's: its effect's settings on K1 to K3,
- * where the effect has them, and its lock (P_LOCKS) on K4. Otherwise the page picked. -1: the knob has nothing. */
+ * where the effect has them, and its lock on K4 (P_LOCKS stands for it here: the lock is three numbers, pk_lock's).
+ * Otherwise the page picked. -1: the knob has nothing. */
 static int pk_page_for(int key) { return key >= 0 && key < PV_NKEYS ? PG_KEY : pk_ui.page; }
 static int pk_page(void) { return pk_page_for(pk_k.pad); }
 static int pk_slot_id(int key, int slot)
@@ -483,12 +493,40 @@ static void pk_pick(int key, int32_t e)
     app_say(pv_fx[fx].group, pv_fx[fx].name);
 }
 
-/* K4 with a black key held: right locks the key's effect on, left lets it go */
-static void pk_lock(int key, int on)
+/* The locks. A key's lock is free, a part lock (its effect comes and goes: there for a quarter, half or three
+ * quarters of the beats, which ones the engine's dice say) or locked on: pv_lock_get reads it out of three numbers
+ * (P_LOCKS, P_ODDS). They are written here and nowhere else, together, so the engine never sees a key between two. */
+static uint32_t pk_locked(void) { return (uint32_t)pv_val[P_LOCKS]; }                        /* keys locked on */
+static uint32_t pk_parted(void) { return (uint32_t)(pv_val[P_ODDS] | pv_val[P_ODDS + 1]); }  /* keys part locked */
+static void pk_locks_put(int on, int odds0, int odds1)
 {
-    int v = pv_val[P_LOCKS], bit = 1 << key;
-    pk_set(P_LOCKS, on ? v | bit : v & ~bit);
-    app_say(pv_fx[pk_key_fx(key)].name, on ? "LOCKED" : "FREE");
+    uint32_t f;
+    if (on == pv_val[P_LOCKS] && odds0 == pv_val[P_ODDS] && odds1 == pv_val[P_ODDS + 1])
+        return;
+    f = plat_lock();
+    pv_val[P_LOCKS] = (int16_t)on;
+    pv_val[P_ODDS] = (int16_t)odds0;
+    pv_val[P_ODDS + 1] = (int16_t)odds1;
+    plat_unlock(f);
+    pk_dirty = 1;
+}
+
+/* K4 with a black key held. A quick twist goes all the way: right locks the key's effect on, left lets it go. One
+ * click at a time steps through the part locks between: FREE, 25%, 50%, 75%, LOCKED. */
+static const char *const PK_LOCK_SAY[] = {"FREE", "LOCK 25%", "LOCK 50%", "LOCK 75%", "LOCKED"};
+static const char *const PK_LOCK_VAL[] = {"OFF", "25%", "50%", "75%", "ON"};
+typedef char pk_lock_names[sizeof PK_LOCK_SAY / sizeof PK_LOCK_SAY[0] == PV_LOCK_ON + 1
+                           && sizeof PK_LOCK_VAL / sizeof PK_LOCK_VAL[0] == PV_LOCK_ON + 1 ? 1 : -1];
+static void pk_lock(int key, int32_t e, int fast)
+{
+    int16_t v[P_COUNT];
+    int to = fast ? (e > 0 ? PV_LOCK_ON : 0) : clamp(pv_lock_get(pv_val, key) + (int)e, 0, PV_LOCK_ON);
+    v[P_LOCKS] = pv_val[P_LOCKS];
+    v[P_ODDS] = pv_val[P_ODDS];
+    v[P_ODDS + 1] = pv_val[P_ODDS + 1];
+    pv_lock_put(v, key, to);
+    pk_locks_put(v[P_LOCKS], v[P_ODDS], v[P_ODDS + 1]);
+    app_say(pv_fx[pk_key_fx(key)].name, PK_LOCK_SAY[to]);
 }
 
 static void pk_scene(int n)              /* scene n: on the next bar while it plays, at once when stopped */
@@ -574,9 +612,9 @@ static void pk_act(int a, int on, uint32_t now)
         if (on)
             app_say("FILL", "");
         break;
-    case A_UNLOCK:
-        if (pv_val[P_LOCKS]) {
-            pk_set(P_LOCKS, 0);
+    case A_UNLOCK:                                   /* every lock lets go, the part locks too */
+        if (pk_locked() | pk_parted()) {
+            pk_locks_put(0, 0, 0);
             app_say("LOCKS", "ALL FREE");
         } else {
             app_say("NO KEY", "IS LOCKED");
@@ -666,7 +704,7 @@ static void pk_turn(uint32_t ki, int32_t e, uint32_t now)
             break;
         pk_ui.lit_t[PK_KNOB[ki].arg & 3] = now | 1u;
         if (id == P_LOCKS) {
-            pk_lock(key, e > 0);
+            pk_lock(key, e, fast);
             break;
         }
         pk_nudge(id, e, fast);
@@ -818,11 +856,12 @@ static void pk_buttons(uint32_t btn, uint32_t now)
 
 /* the lights. Buttons: lit what is on, the rest glowing. White keys: the slice that sounds lit, where the break is
  * underneath at the middle level, the loop's other slices glowing. Black keys: an effect that is on lit (a locked one
- * at the middle level), the others glowing. */
+ * at the middle level), the others glowing. A part-locked key is told from both: at the middle level on its beats and
+ * dark between them, so it blinks its pattern. */
 static void pk_leds(uint32_t now)
 {
     uint32_t b = 0, kb = 0, km = 0, kd = 0, i, blink = (now >> 7) & 1u, all = (1u << NB) - 1u;
-    uint32_t on = pv_ui.pads_on, la = (uint32_t)pv_val[P_LOCKS], gh = pv_ui.pads_ghost, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
+    uint32_t on = pv_ui.pads_on, la = pk_locked(), pa = pk_parted(), gh = pv_ui.pads_ghost, mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
     int tape = pv_ui.tape, run = pv_ui.run, beat = run && pv_ui.beat, sect = pv_val[P_SECT];
     int start = clamp(pv_val[P_START], 1, 16) - 1, len = clamp(pv_val[P_LENGTH], 1, 16);
     int sl = pv_ui.slice, bs = pv_ui.base_slice;
@@ -834,7 +873,7 @@ static void pk_leds(uint32_t now)
         b |= 1u << B_SEQ;
     if (pv_ui.fill)
         b |= 1u << B_ARP;
-    if (la)                                          /* a key is locked: FX frees them all */
+    if (la | pa)                                     /* a key is locked, all the way or part of it: FX frees them all */
         b |= 1u << B_FX;
     if (pk_page() == pk_ui.page)                     /* the page's own button (the table says which) */
         for (i = 0; i < PK_NBTN; i++)
@@ -856,8 +895,8 @@ static void pk_leds(uint32_t now)
     for (i = 0; i < PV_NKEYS; i++) {
         uint32_t bit = 1u << PK_BK[i];
         if (!(on >> i & 1u))
-            kd |= bit;
-        else if ((la >> i & 1u) && !((mine | gh) >> i & 1u))
+            kd |= (pa >> i & 1u) ? 0u : bit;
+        else if (((la | pa) >> i & 1u) && !((mine | gh) >> i & 1u))
             km |= bit;
         else
             kb |= bit;
@@ -1063,8 +1102,8 @@ static void pk_draw_steps(int all)
 
 static void pk_draw_pads(int all)
 {
-    uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost, la = (uint32_t)pv_val[P_LOCKS], mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
-    uint32_t h = pk_h(pk_h(pk_h(pk_h(PK_H0, on), gh), la), mine);
+    uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost, la = pk_locked(), pa = pk_parted(), mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
+    uint32_t h = pk_h(pk_h(pk_h(pk_h(pk_h(PK_H0, on), gh), la), mine), pa);
     int p;
     for (p = 0; p < PV_NKEYS; p++)
         h = pk_h(h, (uint32_t)pk_key_fx(p));
@@ -1077,18 +1116,22 @@ static void pk_draw_pads(int all)
     for (p = 0; p < PV_NKEYS; p++) {
         const char *tag = pv_fx[pk_key_fx(p)].tag;
         int x = 5 + p * 21, m = (int)(mine >> p & 1u), g = (int)(gh >> p & 1u), l = (int)(la >> p & 1u);
-        int lit = m || g || l;
+        int part = (int)(pa >> p & 1u);                  /* a part lock: filled on its beats, an amber frame between */
+        int lit;
         uint16_t fill = m ? C_WHITE : g ? PK_PINK : PK_AMBER;
+        if (part && (on >> p & 1u))
+            l = 1;
+        lit = m || g || l;
         if (lit) {
             cv_rect(x, 2, 19, 24, fill);
         } else {
-            cv_rect(x, 2, 19, 24, C_LINE);
+            cv_rect(x, 2, 19, 24, part ? PK_AMBER : C_LINE);
             cv_rect(x + 1, 3, 17, 22, C_BLACK);
         }
-        cv_text(x + (19 - text_w(&FONT_T, tag)) / 2, 5, &FONT_T, tag, lit ? C_BLACK : C_GRAY);
+        cv_text(x + (19 - text_w(&FONT_T, tag)) / 2, 5, &FONT_T, tag, lit ? C_BLACK : part ? PK_AMBER : C_GRAY);
         if (m && p < PV_PRESS_KEYS && pv_press[p] != PV_NOPRESS)     /* how hard it is leant on */
             cv_rect(x + 2, 19, 1 + ((int)pv_press[p] * 14 >> 7), 4, C_BLACK);
-        if (l && (m || g))
+        if ((l || part) && (m || g))
             cv_rect(x, 24, 19, 2, PK_AMBER);         /* locked under the finger or the ghost */
     }
     cv_blit(0, 106);
@@ -1118,15 +1161,19 @@ static void pk_draw_tabs(int all)
 }
 
 /* the four knobs: what each one turns (the page's settings; with a black key held, its effect's and its lock), its
- * value (lit while it is turned) and a bar for where it is */
+ * value (lit while it is turned) and a bar for where it is. A part lock shows its eight beats in place of the bar:
+ * the ones the effect is there for, and which beat it is. */
 static void pk_draw_knobs(uint32_t now, int all)
 {
-    int key = pk_k.pad, pg = pk_page_for(key), locked = pg == PG_KEY && (pv_val[P_LOCKS] >> key & 1), i, id[4];
+    int key = pk_k.pad, pg = pk_page_for(key), lock = pg == PG_KEY ? pv_lock_get(pv_val, key) : 0, i, id[4];
+    int beat = 0, beats = pg == PG_KEY ? pv_lock_beats(key, &beat) : 0;
     uint32_t h = pk_h(pk_h(PK_H0, (uint32_t)pg), pg == PG_KEY ? (uint32_t)(key * 64 + pk_key_fx(key)) : 0u), lit[4];
+    if (lock > 0 && lock < PV_LOCK_ON)
+        h = pk_h(h, (uint32_t)(beats << 4 | beat));
     for (i = 0; i < 4; i++) {
         id[i] = pk_slot_id(pg == PG_KEY ? key : -1, i);
         lit[i] = pk_ui.lit_t[i] && now - pk_ui.lit_t[i] < 700u;
-        h = pk_h(h, id[i] < 0 ? 0xFFFFu : id[i] == P_LOCKS ? (uint32_t)locked : (uint32_t)(uint16_t)pv_val[id[i]]);
+        h = pk_h(h, id[i] < 0 ? 0xFFFFu : id[i] == P_LOCKS ? (uint32_t)lock : (uint32_t)(uint16_t)pv_val[id[i]]);
         h = pk_h(h, lit[i]);
     }
     if (!all && h == pk_ui.h_knob)
@@ -1139,11 +1186,20 @@ static void pk_draw_knobs(uint32_t now, int all)
         pk_txt t;
         if (id[i] < 0)
             continue;
-        if (id[i] == P_LOCKS) {                      /* the held key's lock: K4 right on, left off */
+        if (id[i] == P_LOCKS) {                      /* the held key's lock: OFF, a part lock, ON */
             cv_text(x, 2, &FONT_XS, "LOCK", C_GRAY);
-            cv_text(x, 13, &FONT_B, locked ? "ON" : "OFF", locked ? PK_AMBER : lit[i] ? C_WHITE : C_HI);
+            cv_text(x, 13, &FONT_B, PK_LOCK_VAL[lock], lock ? PK_AMBER : lit[i] ? C_WHITE : C_HI);
+            if (lock > 0 && lock < PV_LOCK_ON) {     /* its beats: amber where the effect is there, tall the one it is at */
+                int b;
+                for (b = 0; b < PV_LOCK_BEATS; b++) {
+                    int in = beats >> b & 1, at = b == beat;
+                    cv_rect(x + b * 50 / PV_LOCK_BEATS, at ? 27 : 29, 50 / PV_LOCK_BEATS - 1, at ? 5 : 3,
+                            in ? PK_AMBER : at ? C_GRAY : C_LINE);
+                }
+                continue;
+            }
             cv_rect(x, 30, 50, 1, C_LINE);
-            if (locked)
+            if (lock)
                 cv_rect(x, 29, 50, 3, PK_AMBER);
             continue;
         }
@@ -1238,9 +1294,10 @@ static void pk_draw_status(uint32_t now, int all)
     }
     /* the second line: the hint at once when it changes, the figures five times a second (they would flicker) */
     key = pk_k.pad;
-    hint = key >= 0 ? ((pv_val[P_LOCKS] >> key & 1) ? "K4 LEFT FREES IT" : "K4 LOCKS IT. SELECT: ANOTHER")
+    hint = key >= 0 ? ((pk_locked() >> key & 1u) ? "K4 LEFT FREES IT" : (pk_parted() >> key & 1u) ? "PART LOCK. PLAY: NEW DICE"
+                       : "K4 LOCKS IT. SELECT: ANOTHER")
          : pv_ui.fill ? "FILL" : pv_ui.keep ? "KEEP: SEQ FREES IT"
-         : pv_val[P_LOCKS] ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE KIT"
+         : (pk_locked() | pk_parted()) ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE KIT"
          : pk_dirty ? "HOLD SAVE: SAVE IT" : "HOLD HOME: RESET";
     if (!all && hint == pk_ui.hint_was && now - pk_ui.sta_t < 200u)
         return;
@@ -1275,7 +1332,7 @@ static void pk_draw_status(uint32_t now, int all)
         int32_t rx = 234 - text_w(&FONT_T, c.t);
         if (12 + text_w(&FONT_XS, hint) <= rx)       /* (the hint gives way when the figures need the room) */
             cv_text(6, 3, &FONT_XS, hint, key >= 0 ? C_HI : pv_ui.fill ? PK_PINK : pv_ui.keep ? PK_GREEN
-                    : pv_val[P_LOCKS] ? PK_AMBER : C_DIM);
+                    : (pk_locked() | pk_parted()) ? PK_AMBER : C_DIM);
         cv_text(rx, 5, &FONT_T, c.t, cpu > 85u || over ? PK_RED : C_DIM);
         cv_blit(0, 222);
     }
@@ -1333,8 +1390,38 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
     pk_wait = 0;
 }
 
+/* The script's own command "as31": the store written over with the scenes as PIKOVIBE FM-1 3.1 kept them (its count
+ * of numbers a scene, its mark, no part locks). A "reboot" after it is this version starting on an FM-1 that ran 3.1:
+ * the scenes must be there all the same (pk_load grows them). */
+int app_host_cmd(const char *cmd, const char *a, const char *b, const char *c, const char *d)
+{
+    static struct {
+        uint32_t magic;
+        uint8_t cur, rsv[3];
+        int16_t scn[PV_SCENES][PK_COUNT_31];
+    } old;
+    int i, j;
+    (void)a;
+    (void)b;
+    (void)c;
+    (void)d;
+    if (strcmp(cmd, "as31"))
+        return 0;
+    memset(&old, 0, sizeof old);
+    old.magic = 0x504B5700u + PK_COUNT_31;
+    old.cur = pk_s.cur;
+    for (i = 0; i < PV_SCENES; i++)
+        for (j = 0; j < PK_COUNT_31; j++)
+            old.scn[i][j] = pk_s.scn[i][j];
+    if (plat_store_save(OBJ_SCENES, &old, sizeof old) != 0)
+        printf("as31: the store did not take it\n");
+    return 1;
+}
+
 /* a setting by its name in a script: pv_map.h's P_ name without the P_ (GHOST, TLEVEL), keyN for the effect on black
- * key N (1 to 11, as its number in the library), keyN.M for that key's setting M (1 to 3), locks for the keys locked */
+ * key N (1 to 11, as its number in the library), keyN.M for that key's setting M (1 to 3), locks for the keys locked
+ * on (one bit a key), odds for the keys part locked. A key's lock as K4 shows it is lockN (app_expect: 0 free, 1 to 3
+ * the part locks, 4 locked on). */
 static int pk_name_id(const char *s)
 {
     static const char *const PNAME[P_NGLOBAL] = {
@@ -1348,6 +1435,8 @@ static int pk_name_id(const char *s)
             return i;
     if (!strcmp(s, "locks"))
         return P_LOCKS;
+    if (!strcmp(s, "odds"))
+        return P_ODDS;
     if (s[0] == 'k' && s[1] == 'e' && s[2] == 'y' && s[3] >= '1' && s[3] <= '9') {
         int k = s[3] - '0';
         s += 4;
@@ -1363,12 +1452,21 @@ static int pk_name_id(const char *s)
     return -1;
 }
 
-/* expect NAME VALUE: the app's state by name, or a setting as v.NAME (v.GHOST, v.key3, v.key3.1, v.locks), or as it
- * is in the scene as saved, s.NAME */
+/* expect NAME VALUE: the app's state by name, or a setting as v.NAME (v.GHOST, v.key3, v.key3.1, v.locks, v.lock3),
+ * or as it is in the scene as saved, s.NAME */
 int app_expect(const char *what, int *got)
 {
     int i;
     if ((what[0] == 'v' || what[0] == 's') && what[1] == '.') {
+        if (what[2] == 'l' && what[3] == 'o' && what[4] == 'c' && what[5] == 'k' && what[6] >= '1' && what[6] <= '9') {
+            i = what[6] - '0';                       /* lockN: key N's lock, 0..PV_LOCK_ON */
+            if (what[7] >= '0' && what[7] <= '9')
+                i = i * 10 + (what[7] - '0');
+            if (i > PV_NKEYS)
+                return 0;
+            *got = what[0] == 'v' ? pv_lock_get(pv_val, i - 1) : pv_lock_get(pk_s.scn[pk_s.cur], i - 1);
+            return 1;
+        }
         i = pk_name_id(what + 2);
         if (i < 0)
             return 0;
@@ -1416,6 +1514,17 @@ int app_expect(const char *what, int *got)
         for (i = 0; i < 16; i++)
             n += (pk_ui.st_kind[i] & m) != 0;
         *got = n;
+    }
+    else if (what[0] == 'b' && what[1] == 'e' && what[2] == 'a' && what[3] == 't' && what[4] == 's' && what[5] >= '1'
+             && what[5] <= '9') {                    /* beatsN: of the eight beats, how many key N's part lock is on for */
+        int m, k = what[5] - '0';
+        if (what[6] >= '0' && what[6] <= '9')
+            k = k * 10 + (what[6] - '0');
+        if (k > PV_NKEYS)
+            return 0;
+        m = pv_lock_beats(k - 1, 0);
+        for (*got = 0; m; m &= m - 1)
+            ++*got;
     }
     else if (!strcmp(what, "pads_on"))
         *got = pv_ui.pads_on;

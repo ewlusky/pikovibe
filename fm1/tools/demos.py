@@ -5,8 +5,8 @@
 It reads the factory scenes from app/app.c (each scene's settings and the effects on its eleven keys), plays each
 through the real engine on the bench (test/pvhost.c, as the tests do) and writes a WAV a scene, a tour of the kits
 (each kit's grooves in turn, its fill leading from one to the next), a tour of every effect of the library over the
-plain groove (each with a list of what is heard when), the ghost from nothing to all in, and one file with all the
-scenes.
+plain groove (each with a list of what is heard when), the ghost from nothing to all in, the part locks (effects
+that come and go with the beats, as K4's 25%, 50% and 75% give them), and one file with all the scenes.
 
     demos.py OUTDIR [BARS]      BARS of each scene (default 8)"""
 import os
@@ -129,6 +129,28 @@ def main():
     x = Run(script, block=128).x
     save(os.path.join(out, "ghost-sweep-keep-reset.wav"), x)
     print("ghost sweep     %5.1f s, %s" % (len(x) / RATE, level(x)))
+    # the part locks over the plain Amen, each step for four bars but the first: SWEEP at 50 %, ECHO joins at 25 %,
+    # both at 75 %, KEEP (the pattern of its two bars holds), every lock off. HALF at 50 % on the funk kit after it.
+    steps = [("the plain groove", "", 8), ("SWEEP locked at 50 %: on for four beats of every eight", "lock 6 2", 16),
+             ("ECHO joins at 25 %: two beats of eight, its own dice", "lock 9 1", 16),
+             ("both at 75 %: the beats they had, and more", "lock 6 3\nlock 9 3", 16),
+             ("KEEP: the pattern of these two bars holds", "keep", 16),
+             ("KEEP off and FX: every lock free", "keep\nunlock", 8)]
+    script, cues, t, beat = "set GHOST 0\nfx 6 SWEEP\nfx 9 ECHO\nseed 5\nstore\nreset\nplay\n", [], 0, 60.0 / 165.0
+    for what, cmd, beats in steps:
+        script += (cmd + "\n" if cmd else "") + "wait %db\n" % beats
+        cues.append("%5.1f s  %s" % (t * beat, what))
+        t += beats
+    script += "stop\nwait 2s\n"
+    x = Run(script, block=128).x
+    first = len(x) / RATE
+    script = "set GHOST 0\nset KIT 3\nset TEMPO 124\nfx 2 HALF\nseed 8\nstore\nreset\nplay\nwait 8b\nlock 2 2\nwait 32b\nunlock\nwait 8b\nstop\nwait 2s\n"
+    cues.append("%5.1f s  the funk kit, plain; after two bars HALF locked at 50 %% for eight bars, then free" % (first + 0.6))
+    x = np.concatenate([x, gap, Run(script, block=128).x])
+    save(os.path.join(out, "part-locks.wav"), x)
+    with open(os.path.join(out, "part-locks.txt"), "w") as f:
+        f.write("part-locks.wav: effects locked part of the way, coming and going with the beats\n\n" + "\n".join(cues) + "\n")
+    print("part locks      %5.1f s, %s" % (len(x) / RATE, level(x)))
     save(os.path.join(out, "all-scenes.wav"), np.concatenate(tour))
 
 

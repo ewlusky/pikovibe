@@ -1,6 +1,8 @@
 # PIKOVIBE FM-1 in the host simulator: the eleven black keys and the effects on them. An effect is on while its key is
 # held; the first eight keys read how hard they are leant on. With a key held, K1 to K3 are its effect's settings, K4
-# locks it (right) and lets it go (left), SELECT gives the key another effect. FX lets every lock go.
+# is its lock (a twist to the right locks it on, a twist to the left lets it go; a click at a time: the part locks,
+# 25 %, 50 %, 75 %, where the effect comes and goes with the beats), SELECT gives the key another effect. FX lets every
+# lock go. ("turn K4 2 20" is a twist: two clicks 20 ms apart. "turn K4 1" is one click.)
 wait 700
 master 4096
 turn PRESET 15 20
@@ -38,9 +40,11 @@ turn K3 5
 expect v.key1.3 5
 expect v.DRIVE 20
 expect dirty 1
-# K4 to the right locks it: the key let go, the effect stays on
-turn K4 1
+# a twist of K4 to the right locks it: the key let go, the effect stays on
+turn K4 2 20
 expect v.locks 1
+expect v.lock1 4
+expect v.odds 0
 expect v.GATE 100
 key b0 up
 wait 60
@@ -55,17 +59,78 @@ expect v.GATE 96
 expect v.locks 1
 turn K4 4
 expect v.GATE 100
-# the key held again and K4 to the left: free. More to the left does nothing more
+# the key held again and a twist of K4 to the left: free. More to the left does nothing more
 key b0 down 100 40
 wait 60
 expect page 6
+turn K4 -2 20
+expect v.locks 0
+expect v.lock1 0
+expect v.odds 0
+wait 100
+turn K4 -2
+expect v.lock1 0
+expect v.GATE 100
+# K4 a click at a time: the part locks. Up through 25 %, 50 % and 75 % to locked on, and no further; the effect is
+# there for two, four and six of every eight beats
+turn K4 1
+expect v.lock1 1
+expect v.locks 0
+expect v.odds 1
+expect beats1 2
+expect dirty 1
+turn K4 1
+expect v.lock1 2
+expect beats1 4
+shot part.png
+turn K4 1
+expect v.lock1 3
+expect beats1 6
+turn K4 1
+expect v.lock1 4
+expect v.locks 1
+expect v.odds 0
+expect beats1 0
+turn K4 1
+expect v.lock1 4
+# and down again a click at a time, to free and no further
 turn K4 -1
+expect v.lock1 3
 expect v.locks 0
 turn K4 -2
-expect v.locks 0
-expect v.GATE 100
+expect v.lock1 1
+# from a part lock a twist goes all the way, either way
+turn K4 2 20
+expect v.lock1 4
+wait 100
+turn K4 -1
+expect v.lock1 3
+turn K4 -2 20
+expect v.lock1 0
+wait 100
+# a part lock with the key let go: the key's page is gone, the lock stays, four of its eight beats are the effect's
+# (which beats, and that the sound follows them, is the bench's to check: test/test_engine.py, "odds")
+turn K4 2
+expect v.lock1 2
 key b0 up
 wait 60
+expect page 1
+expect v.lock1 2
+expect beats1 4
+shot part_free.png
+leds
+# with no key held K4 is the page's again, and the part lock stays
+turn K4 -4
+expect v.GATE 96
+expect v.lock1 2
+turn K4 4
+expect v.GATE 100
+# FX lets a part lock go like any lock
+tap FX
+wait 60
+expect v.lock1 0
+expect v.odds 0
+expect v.locks 0
 expect pads_on 0
 expect page 1
 wait 200
@@ -190,60 +255,90 @@ expect pads_on 0
 expect page 1
 expect apart <12
 wavstop
-# two keys locked: both on with nobody holding them. FX lets every lock go
+# two keys locked: both on with nobody holding them, and a third part locked. FX lets every lock go
 key b5 down 100 60
 wait 40
-turn K4 1
+turn K4 2 20
 key b5 up
 wait 40
 key b6 down 100 60
 wait 40
-turn K4 2
+turn K4 3 20
 key b6 up
 wait 60
+key b3 down 100 60
+wait 40
+turn K4 3
+key b3 up
+wait 60
 expect v.locks 96
-expect pads_on 96
+expect v.lock4 3
+expect v.odds 8
+expect beats4 6
 shot locks.png
 leds
 tap FX
 wait 60
 expect v.locks 0
+expect v.odds 0
+expect v.lock4 0
 expect pads_on 0
 # FX with nothing locked changes nothing
 tap FX
 wait 40
 expect v.locks 0
-# a lock is the scene's: SAVE keeps it, another scene has its own, and it is back with the scene
+# a lock is the scene's, a part lock too: SAVE keeps them, another scene has its own, and they are back with the scene
 key b8 down
 wait 40
-turn K4 1
+turn K4 2 20
 key b8 up
 wait 60
+key b2 down
+wait 40
+turn K4 1
+key b2 up
+wait 60
 expect v.locks 256
-expect pads_on 256
+expect v.lock3 1
 press SAVE
 wait 700
 release SAVE
 wait 300
 expect dirty 0
 expect s.locks 256
+expect s.lock3 1
+expect s.lock9 4
 turn PRESET -1
 expect scene 15
 wait 1700
 expect v.locks 0
+expect v.odds 0
 expect v.TEMPO 84
 turn PRESET 1
 expect scene 16
 wait 3200
 expect v.locks 256
+expect v.lock3 1
+expect beats3 2
 expect v.TEMPO 165
-wait 100
-expect pads_on 256
 tap FX
 wait 60
 expect v.locks 0
+expect v.lock3 0
 expect pads_on 0
 expect dirty 1
+# FX freed them here; the scene still has them, and HOME held brings them back as saved
+press HOME
+wait 700
+release HOME
+wait 60
+expect v.locks 256
+expect v.lock3 1
+expect dirty 0
+tap FX
+wait 60
+expect v.locks 0
+expect v.odds 0
 # TOUCH OFF: the keys are plain switches, an effect key has no pressure, a slice plays at one loudness
 tap ENV
 turn K4 -2

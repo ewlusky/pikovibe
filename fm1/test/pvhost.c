@@ -8,8 +8,11 @@
  *   set NAME VALUE          a panel setting by its name in pv_map.h without the P_ (GHOST, KIT, SECT ...), in display units
  *   fx KEY EFFECT           black key KEY takes the effect (ROLL, WAH ...), with the effect's own defaults
  *   kset KEY NAME VALUE     a setting of the effect on the key, by its name on the screen (RATE, DEPTH ...)
- *   lock KEY | unlock KEY | unlock      the key's lock on, off; every lock off
+ *   lock KEY [1|2|3] | unlock KEY | unlock      the key's lock on (or a part lock: a quarter, a half, three quarters
+ *                           of the beats), off; every lock off
  *                           KEY is 1..11 from the left, or an effect's name: the first key that holds it
+ *   beats KEY TEXT          a line in the trace: "# FRAME TEXT MASK BEAT", the key's part lock as pv_lock_beats has it
+ *   grow FROM               pv_scenes_grow on sixteen made-up scenes of FROM numbers; the script ends there if it is wrong
  *   store                   the settings as they are become the scene (what reset and scene go back to)
  *   scene                   the stored scene, on the next bar          scene now: at once
  *   reset                   RESET to the stored scene
@@ -71,6 +74,34 @@ static int pad(const char *s)                              /* a black key: its n
         exit(2);
     }
     return k;
+}
+static void lock_set(int key, int level)                   /* a key's lock, or every key's (key < 0), to level */
+{
+    int16_t v[P_COUNT];
+    for (int i = 0; i < P_COUNT; i++)
+        v[i] = pv_val[i];
+    for (int k = 0; k < PV_NKEYS; k++)
+        if (key < 0 || k == key)
+            pv_lock_put(v, k, level);
+    pv_val[P_LOCKS] = v[P_LOCKS];
+    pv_val[P_ODDS] = v[P_ODDS];
+    pv_val[P_ODDS + 1] = v[P_ODDS + 1];
+}
+static int grow_ok(int from)                               /* sixteen rows of `from` numbers, grown in place */
+{
+    static int16_t rows[16 * P_COUNT];
+    if (from <= 0 || from >= P_COUNT)
+        return 0;
+    for (int i = 0; i < 16 * from; i++)
+        rows[i] = (int16_t)(1000 + i);
+    for (int i = 16 * from; i < 16 * P_COUNT; i++)
+        rows[i] = -1;
+    pv_scenes_grow(rows, 16, from);
+    for (int i = 0; i < 16; i++)
+        for (int j = 0; j < P_COUNT; j++)
+            if (rows[i * P_COUNT + j] != (j < from ? 1000 + i * from + j : 0))
+                return 0;
+    return 1;
 }
 static void put16(FILE *f, int v) { fputc(v & 255, f); fputc((v >> 8) & 255, f); }
 static void put32(FILE *f, uint32_t v) { put16(f, (int)(v & 65535u)); put16(f, (int)(v >> 16)); }
@@ -203,10 +234,19 @@ int main(int argc, char **argv)
             }
             pv_val[P_KEYP(k, i)] = (int16_t)pv_clamp(P_KEYP(k, i), atoi(w[3]));
         } else if (!strcmp(w[0], "lock") && nw > 1)
-            pv_val[P_LOCKS] = (int16_t)(pv_val[P_LOCKS] | (1 << pad(w[1])));
+            lock_set(pad(w[1]), nw > 2 ? atoi(w[2]) : PV_LOCK_ON);
         else if (!strcmp(w[0], "unlock"))
-            pv_val[P_LOCKS] = (int16_t)(nw > 1 ? pv_val[P_LOCKS] & ~(1 << pad(w[1])) : 0);
-        else if (!strcmp(w[0], "store")) {
+            lock_set(nw > 1 ? pad(w[1]) : -1, 0);
+        else if (!strcmp(w[0], "beats") && nw > 2) {
+            int beat = 0, m = pv_lock_beats(pad(w[1]), &beat);
+            if (trace)
+                fprintf(trace, "# %u %s %d %d\n", frames, w[2], m, beat);
+        } else if (!strcmp(w[0], "grow") && nw > 1) {
+            if (!grow_ok(atoi(w[1]))) {
+                fprintf(stderr, "pvhost: pv_scenes_grow from %s numbers a scene went wrong\n", w[1]);
+                return 2;
+            }
+        } else if (!strcmp(w[0], "store")) {
             for (int i = 0; i < P_COUNT; i++)
                 scene[i] = pv_val[i];
         } else if (!strcmp(w[0], "scene"))

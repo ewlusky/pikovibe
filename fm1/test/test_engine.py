@@ -7,7 +7,7 @@ import sys
 
 import numpy as np
 
-from bench import BANK as BANKFILE, FM1, RATE, Run, corr, load_bank, resample
+from bench import BANK as BANKFILE, FM1, RATE, Run, corr, dicetest, load_bank, resample
 
 BANK, KITS = load_bank()
 GROOVES = [i for i, b in enumerate(BANK) if b.sect >= 0]
@@ -421,6 +421,121 @@ def test_keys():
     say("keys", bool(ok), "; ".join(out))
 
 
+# ---------------------------------------------------------------- the dice, and the part locks
+def test_dice():
+    """The dice core (app/pv_dice.h) keeps its promises: dicetest.c counts them."""
+    ok, lines = dicetest()
+    bad = [ln for ln in lines if ln.startswith("FAIL")]
+    say("dice", ok and not bad, lines[-1] + (": " + "; ".join(bad) if bad else
+        " (the same roll for the same question, fair chances, ranks that are a shuffle, thinning that only adds and comes back, variations held, a wanderer with no jumps, the finds)"))
+
+
+def beat_table(r, key, lo, hi):
+    """for the beats lo..hi-1 since PLAY (two steps each): was black key `key`'s effect on (1, 0; -1: it changed in the
+    middle of the beat, or the beat is not there). Read from the third block of the beat on: a lock answers a beat one
+    block after its step, as the ghost's keys do."""
+    beats = r.t["steps"] // 2
+    on = (r.t["pads_on"] >> key) & 1
+    out = []
+    for b in range(lo, hi):
+        idx = np.nonzero((beats == b) & (r.t["run"] == 1))[0]
+        v = on[idx[2:]] if len(idx) > 6 else np.array([0, 1])
+        out.append(int(v[0]) if (v == v[0]).all() else -1)
+    return out
+
+
+def test_odds():
+    """A part lock (K4 between its ends): the effect is on for two, four or six of every eight beats, more lock only
+    adds beats, each pattern plays twice, the same seed plays it again, KEEP holds it, RESET starts it again, and what
+    the screen is told (pv_lock_beats) is what happens."""
+    out, ok = [], True
+    beats = 64
+    def go(lv, seed=9, extra=""):
+        return Run(start(0, f"fx 1 KILL\nkset 1 FADE 0\nseed {seed}\nlock 1 {lv}\n") + extra + f"wait {beats}b\n", block=128)
+    runs = {lv: go(lv) for lv in (1, 2, 3)}
+    tab = {lv: beat_table(runs[lv], 0, 0, beats) for lv in runs}
+    counts = all(sum(tab[lv][p * 8:p * 8 + 8]) == 2 * lv and -1 not in tab[lv] for lv in tab for p in range(beats // 8))
+    nested = all(a <= b <= c for a, b, c in zip(tab[1], tab[2], tab[3]))
+    twice = all(tab[lv][p * 8:p * 8 + 8] == tab[lv][p * 8 + 8:p * 8 + 16] for lv in tab for p in range(0, beats // 8, 2))
+    kinds = len({tuple(tab[2][p * 8:p * 8 + 8]) for p in range(0, beats // 8, 2)})
+    ok &= counts and nested and twice and kinds >= 3
+    out.append(f"on for 2, 4 and 6 of every eight beats: {counts}; more lock only adds beats: {nested}; each pattern plays twice: {twice}, "
+               f"{kinds} different ones in {beats // 16}")
+    # the ends: locked on is every beat, free is none
+    ends = Run(start(0, "fx 1 KILL\nkset 1 FADE 0\nlock 1\n") + "wait 8b\nunlock\nwait 8b\nlock 1 0\nwait 8b\n", block=128)
+    e = beat_table(ends, 0, 0, 24)
+    full = e[:8] == [1] * 8 and e[9:] == [0] * 15
+    ok &= full
+    out.append(f"locked on is every beat and free is none: {full}")
+    # the same seed plays it again, sample for sample; another seed has other beats
+    again = go(2)
+    other = beat_table(go(2, seed=10), 0, 0, beats)
+    replay = np.array_equal(again.x, runs[2].x) and other != tab[2]
+    ok &= replay
+    out.append(f"the same seed is the same sound to the sample, another seed has other beats: {replay}")
+    # the sound: silent (KILL) on the beats that are on, the kit's own on the others
+    dry = Run(start(0) + f"wait {beats}b\n", block=128)
+    spb = RATE * 60 / round(BANK[0].bpm10 / 10)
+    heard = 0
+    for b in range(1, beats):
+        a, z = int(b * spb + 0.25 * spb), int((b + 1) * spb - 0.05 * spb)
+        wet, ref = np.sqrt((runs[2].mono[a:z] ** 2).mean()), np.sqrt((dry.mono[a:z] ** 2).mean())
+        heard += (wet < ref * 0.01) if tab[2][b] else (abs(db(wet) - db(ref)) < 0.5)
+    ok &= heard == beats - 1
+    out.append(f"the effect sounds on the beats that are on and not on the others: {heard} of {beats - 1}")
+    # more lock and back again: the same beats as before
+    r = Run(start(0, "fx 1 KILL\nkset 1 FADE 0\nseed 9\nlock 1 2\n") + "wait 16b\nlock 1 3\nwait 16b\nlock 1 2\nwait 32b\n", block=128)
+    t = beat_table(r, 0, 0, beats)
+    back = t[:16] == tab[2][:16] and t[17:32] == tab[3][17:32] and t[33:] == tab[2][33:]
+    ok &= back
+    out.append(f"turned up and back, the same beats are there: {back}")
+    # KEEP holds the two bars it took; free again, the dice are where they would have been
+    r = Run(start(0, "fx 1 KILL\nkset 1 FADE 0\nseed 9\nlock 1 2\n") + "wait 35e\nkeep\nwait 61e\nkeep\nwait 32b\n", block=128)
+    plain = beat_table(go(2, extra="wait 16b\n"), 0, 0, 80)
+    t = beat_table(r, 0, 0, 80)
+    held = all(t[b] == plain[17 - ((17 - b) % 8)] for b in range(19, 47)) and len({tuple(plain[b:b + 8]) for b in range(16, 48, 8)}) > 1
+    free = t[49:] == plain[49:]
+    ok &= held and free
+    out.append(f"KEEP holds the pattern of its two bars while the dice would have moved on: {held}; free again, they are where they would have been: {free}")
+    # RESET: the scene's part lock from the top, to the sample
+    scene = "fx 1 KILL\nkset 1 FADE 0\nseed 9\nlock 1 2\n"
+    a = Run(start(0, scene) + "wait 32b\n", block=128)
+    b = Run(start(0, scene) + "wait 13b\nlock 1 3\nwait 3b\nmark here\nreset\nwait 32b\n", block=128)
+    x = b.x[b.marks["here"]:]
+    n = min(len(x), len(a.x))
+    reset = n > 300000 and np.array_equal(x[:n], a.x[:n])
+    ok &= reset
+    out.append(f"RESET brings the scene's part lock back and starts its pattern again: {reset}")
+    # what the screen is told is what happens
+    r = Run(start(0, scene) + "wait 1e\n" + "".join(f"beats 1 p{i}\nwait 16b\n" for i in range(4)) + "unlock\nbeats 1 none\nwait 1b\n", block=128)
+    t = beat_table(r, 0, 0, 64)
+    told = 0
+    for k in r.marks:
+        name, mask, beat = k.split()
+        if name == "none":
+            told += int(mask) == 0
+        else:
+            i = int(name[1:])
+            told += [int(mask) >> q & 1 for q in range(8)] == t[i * 16:i * 16 + 8] and int(beat) == 0
+    ok &= told == 5
+    out.append(f"pv_lock_beats says which beats, and which one it is at: {told} of 5")
+    # stopped: the beats are counted on the clock that never stops
+    r = Run(start(0, scene) + "wait 4b\nstop\nkey 5 down\nwait 32b\n", block=128)
+    on = ((r.t["pads_on"] & 1)[r.t["run"] == 0]).astype(float)
+    share = float(on.mean()) if len(on) else 0.0
+    ok &= 0.4 < share < 0.6
+    out.append(f"stopped, it still comes and goes: on {share * 100:.0f} % of the time at 50 %")
+    # scenes a version with fewer numbers kept (3.1: 68 a scene) grow in place
+    grown = True
+    try:
+        Run("grow 68\ngrow 1\ngrow 23\n")
+    except RuntimeError:
+        grown = False
+    ok &= grown
+    out.append(f"3.1's scenes grow into this version's in place: {grown}")
+    say("odds", bool(ok), "; ".join(out))
+
+
 # ---------------------------------------------------------------- levels
 def db(v):
     return 20 * np.log10(max(v, 1e-9))
@@ -642,7 +757,7 @@ def test_hands():
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_keys, test_levels, test_tape, test_scene, test_sections, test_fill, test_blocks, test_idle,
+         test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_blocks, test_idle,
          test_hands]
 
 if __name__ == "__main__":

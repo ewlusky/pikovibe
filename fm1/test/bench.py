@@ -89,11 +89,22 @@ def build():
     os.makedirs(BUILD, exist_ok=True)
     src = [os.path.join(HERE, "pvhost.c"), os.path.join(FM1, "app", "pv_engine.c")]
     if os.path.exists(HOST) and all(os.path.getmtime(HOST) > os.path.getmtime(s) for s in
-                                    src + [os.path.join(FM1, "app", h) for h in ("pv_engine.h", "pv_map.h", "pv_bank.h")]):
+                                    src + [os.path.join(FM1, "app", h) for h in ("pv_engine.h", "pv_map.h", "pv_bank.h", "pv_dice.h")]):
         return
     cc = os.environ.get("CC", "cc")
     subprocess.run([cc, "-std=c99", "-D_POSIX_C_SOURCE=199309L", "-O2", "-Wall", "-Wextra", "-Werror", "-Wdouble-promotion",
                     "-Wfloat-conversion", "-o", HOST] + src, check=True)
+
+
+def dicetest():
+    """The dice core's own bench (dicetest.c, with the engine's flags): -> (every promise held, its lines)."""
+    os.makedirs(BUILD, exist_ok=True)
+    exe = os.path.join(BUILD, "dicetest")
+    cc = os.environ.get("CC", "cc")
+    subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wdouble-promotion", "-Wfloat-conversion", "-o", exe,
+                    os.path.join(HERE, "dicetest.c")], check=True)
+    p = subprocess.run([exe], capture_output=True)
+    return p.returncode == 0, p.stdout.decode().strip().split("\n")
 
 
 class Run:
