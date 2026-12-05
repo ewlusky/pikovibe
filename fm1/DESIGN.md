@@ -366,6 +366,14 @@ groove 0.64) but does after four (0.93): the phrase. The load is 11 to 12 % with
 JAM, SWEEP, CRUSH, COMB, ECHO and VERB all locked. LIFE (START up) shows its steps in pieces, EUCLID at five over
 eight its hits and its rests; FX frees the locks and RESET puts the key's own effect back.
 
+The 3.4 package as built, in the same emulator: it starts and plays (7 % load stopped, 11 to 14 % playing with the
+ghost turned up and the fill coming by itself). LFO twice is the DICE page with its tab's two pips. PLAY shows NEW
+and the number rolled (1, 7 and 40 on three starts); a click of K1 to the right says PATTERN 1 KEPT. With DRIFT at 0
+and PHRASE at 2 BARS the level's shape comes back after two bars (0.95) and after four (0.95), not after one
+(0.70); with DRIFT at 100 it does not (0.43 after two bars, 0.46 after four). ARP held shows the FILL page; with
+EVERY at 2 BARS and THEN at NEXT and no hand on ARP the fill came at the end of each two bars and the groove went
+on to B and to C. FX held with SAVE held put scene 1 back as the factory has it.
+
 ### On the real FM-1
 
 The 3.1 package as built, installed from the install page onto an FM-1 on 4 December 2026 (ten minutes from a Windows
