@@ -157,7 +157,7 @@ expect v.key2 5
 expect v.key2.1 2
 # before the first effect comes the last, and after the last the first
 turn SELECT -6
-expect v.key2 31
+expect v.key2 37
 turn SELECT 1
 expect v.key2 0
 # ROLL on two keys now, each with a rate of its own

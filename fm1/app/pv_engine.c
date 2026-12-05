@@ -112,8 +112,16 @@ static void svf_set(svfc *c, float fc, float q)
     v2 = (i2) + (c).a2 * (i1) + (c).a3 * v3_; (i1) = 2.0f * v1 - (i1); (i2) = 2.0f * v2 - (i2); } while (0)
 
 /* ================================================================ the settings =================================== */
+/* The manual's sentences (what a setting does, what pressure adds) are for the README, which tools/check_map.py
+ * writes from pv_map.h. Nothing on the FM-1 shows them, so they stay out of its image: about 5 KB of the megabyte.
+ * PV_WITH_HELP keeps them, for a host with room to show them. */
+#ifdef PV_WITH_HELP
+#define PV_MAN(s) s
+#else
+#define PV_MAN(s) ""
+#endif
 const pv_pinfo_t pv_pinfo[P_NGLOBAL] = {
-#define X(id, page, slot, name, kind, lo, hi, def, list, help) { page, slot, kind, lo, hi, def, name, list, help },
+#define X(id, page, slot, name, kind, lo, hi, def, list, help) { page, slot, kind, lo, hi, def, name, list, PV_MAN(help) },
     PV_PARAMS(X)
 #undef X
 };
@@ -123,12 +131,12 @@ const char *const pv_page_name[PG_COUNT] = {
 #undef X
 };
 const pv_fxinfo_t pv_fx[FX_COUNT] = {
-#define X(id, name, tag, group, fam, gw, glo, ghi, gsh, x0, floor, what, press, more) { name, tag, group, what, press, fam, gw, glo, ghi, gsh, x0, floor },
+#define X(id, name, tag, group, fam, gw, glo, ghi, gsh, x0, floor, what, press, more) { name, tag, group, what, PV_MAN(press), fam, gw, glo, ghi, gsh, x0, floor },
     PV_FX(X)
 #undef X
 };
 const pv_pinfo_t pv_fxp[FX_COUNT][3] = {
-#define X(fx, k, name, kind, lo, hi, def, list, help) [fx][k] = { PG_KEY, k, kind, lo, hi, def, name, list, help },
+#define X(fx, k, name, kind, lo, hi, def, list, help) [fx][k] = { PG_KEY, k, kind, lo, hi, def, name, list, PV_MAN(help) },
     PV_FXP(X)
 #undef X
 };
@@ -462,13 +470,20 @@ static float g_x0[PV_NKEYS], g_x1[PV_NKEYS];
 static uint8_t g_rest[4];                /* steps of rest: cuts, rolls, warps, colours */
 static int8_t g_cut_slice = -1, g_cut_brk = -1;
 static uint8_t g_cut_left, g_side;
+static uint8_t g_act;                    /* the kept pattern's step: what a rule made of it (pstep_t.act) */
+static float g_amp = 1.0f;               /* ... and how loud */
 
 /* KEEP: what happened at each step */
 typedef struct {
     int8_t slice, brk;
     uint16_t pads;
     uint8_t x[PV_NKEYS];
+    uint8_t act;                         /* what a rule made of it: PA_REST, how its slice started, how many times */
 } pstep_t;
+#define PA_REST 0x80u                    /* nothing started */
+#define PA_AMP 0x08u                     /* its level was its key's depth */
+#define PA_WHO(a) ((int)(((a) >> 4) & 3u) - 1)   /* how the slice started (trig_slice_at's who), -1: the ghost's own way */
+#define PA_RAT(a) ((a) & 7u)             /* the step played this many times, 0: once */
 static pstep_t hist[32], pat[PV_NSL], rec, prec;
 static uint8_t prec_any;
 
@@ -731,6 +746,287 @@ static int shuffle_of(int s)
     return t;
 }
 
+/* ================================================================ the rules ====================================== */
+/* JAM, WALK, MARKOV, EUCLID, LIFE and CHAOS each choose what a step plays by a rule of their own. One of them is in
+ * force at a time: the one whose key counts most (a finger's before a lock's before the ghost's; of two fingers, the
+ * later). What they roll comes from the dice (pv_dice.h) and the step alone, so each is a pattern that comes round,
+ * not noise: the same dice give the same pattern, and a setting turned back gives back what was there.
+ *
+ * KEEP and the rules. What a rule played while a finger or the ghost had its key is in the record of the step, and a
+ * kept pattern plays it again from there: no new roll. A rule that is locked stays on over a kept pattern as any
+ * locked effect does, and still answers its knobs; its time is then the two bars KEEP took, and at their first step
+ * everything it remembers is put back as it was there, so its two bars go round too. */
+static inline int is_rule(int fx) { return fx >= FX_JAM && fx <= FX_CHAOS; }
+/* what the rules remember from step to step */
+typedef struct {
+    float ch_x;                          /* CHAOS: the map's value, 0: not begun */
+    uint32_t lf_seed, lf_g;              /* LIFE: the dice its colony grew from; the generation's number */
+    uint16_t lf_cells;                   /* ... the colony, a bit a step of the two bars; 0: none yet */
+    int8_t fx;                           /* the rule in force at the step before, -1 none */
+    int8_t wk_o;                         /* WALK: how far from its place the groove is, in slices */
+    int8_t mk_last;                      /* MARKOV: the slice it played last */
+    int8_t ch_off, ch_k;                 /* CHAOS: the place it picked in its span, and the steps since */
+    uint8_t wk_ph, eu_ph;                /* WALK, EUCLID: the four-bar phrase they are in */
+    uint8_t eu_k;                        /* EUCLID: which of the groove's kicks and snares is next */
+    uint8_t lf_n;                        /* LIFE: how many cells it began with */
+} rstate_t;
+static rstate_t RS, rs_hist[PV_NSL], rs_keep;   /* now; as each of the last sixteen steps began; as KEEP's two bars began */
+static uint8_t rl_lock;                  /* the rule in force is a lock's alone: KEEP has nothing to keep of it, it stays on */
+static float rl_x;                       /* ... and how deep its key is held */
+static int8_t mk_brk = -1;               /* MARKOV: the section it has learnt */
+static uint8_t mk_t[4][4];               /* ... and how often drum b follows drum a there */
+static uint8_t rat_n, rat_k;             /* a ratchet: the step's slice rat_n times in the step; the next is the rat_k-th */
+static int8_t rat_s, rat_bi;
+static uint8_t ui_dice;                  /* what a rule did at this step, for the screen */
+static int lock_now(int k);
+
+static void rules_clear(void)                              /* PLAY and RESET: every rule from its beginning */
+{
+    memset(&RS, 0, sizeof RS);
+    RS.fx = -1;
+    RS.ch_off = -1;
+    RS.wk_ph = RS.eu_ph = 0xFF;
+    for (int i = 0; i < PV_NSL; i++)
+        rs_hist[i] = RS;
+    rs_keep = RS;
+    rat_n = rat_k = 0;
+}
+static inline uint32_t rule_lane(uint32_t tag) { return dice_lane(rng_seed, tag); }   /* a rule's own dice */
+static inline uint32_t rule_p(float p)                     /* a chance 0..1 as the dice take it: 0 never, 65536 always */
+{
+    return p <= 0.0f ? 0u : p >= 1.0f ? 65536u : (uint32_t)(p * 65536.0f);
+}
+/* the step the rules go by: the clock's, or under KEEP the step of the kept two bars that this one repeats */
+static inline uint32_t rule_step(void) { return kept ? keep_t - ((keep_t - gstep) & 15u) : gstep; }
+/* The rule in force at this step, -1 none. A lock is asked as it is at this step (keys_update hears of a part lock's
+ * beat a block later). A kept pattern holds its keys in the ghost's name: that is no new roll. */
+static int rule_pick(void)
+{
+    uint32_t best = 0;
+    int k, key = -1, gh = !(kept && !ghost_full);
+    for (k = 0; k < PV_NKEYS; k++)
+        if (is_rule(key_fx[k])) {
+            uint32_t r = key_held[k] ? 0x80000000u | (key_seq[k] & 0x0FFFFFFFu) : lock_now(k) ? 0x40000000u | (key_seq[k] & 0x0FFFFFFFu) :
+                         gh && key_gh[k] ? 0x20000000u : 0u;
+            if (r > best) {
+                best = r;
+                key = k;
+            }
+        }
+    rl_lock = (uint8_t)((best >> 30) == 1u);
+    if (key < 0)
+        return -1;
+    {                                                      /* the key's depth, as keys_update has it */
+        const pv_fxinfo_t *f = &pv_fx[key_fx[key]];
+        uint8_t pr = pv_press[key];
+        float x = (float)f->x0 * 0.01f;
+        if ((best >> 31) && pr != PV_NOPRESS && key < PV_PRESS_KEYS) {
+            x = (float)(pr > 127 ? 127 : pr) * (1.0f / 127.0f);
+            if (f->floor)
+                x = 0.25f + 0.75f * x;
+        } else if ((best >> 29) == 1u) {
+            x = key_ghx[key];
+        }
+        if (key_gh[key] && key_ghx[key] > x)
+            x = key_ghx[key];
+        rl_x = x;
+    }
+    return key_fx[key];
+}
+static inline float euclid_amp(float x) { return 0.55f + 0.45f * x; }   /* EUCLID: a hit as loud as its key is pressed */
+/* LIFE: the cells alive to begin with, n of the sixteen, the ones the dice rank first: more START adds to them */
+static uint16_t life_start(int n)
+{
+    uint32_t lane = rule_lane(0x4C494645u);
+    uint16_t c = 0;
+    for (uint32_t i = 0; i < PV_NSL; i++)
+        if (dice_rank(lane, 0u, i, PV_NSL) < (uint32_t)n)
+            c |= (uint16_t)(1u << i);
+    return c;
+}
+static uint16_t life_next(uint16_t c)                      /* a generation on, the two bars a ring */
+{
+    static const uint8_t RULE[6] = { 30, 54, 90, 110, 150, 184 };
+    uint32_t rule = RULE[fint(FX_LIFE, 0) % 6], n = 0;
+    for (int i = 0; i < PV_NSL; i++) {
+        uint32_t l = (c >> ((i + 15) & 15)) & 1u, m = (c >> i) & 1u, r = (c >> ((i + 1) & 15)) & 1u;
+        n |= ((rule >> (l << 2 | m << 1 | r)) & 1u) << i;
+    }
+    return (uint16_t)n;
+}
+/* What the rule plays at this step: the slice; in *bi the section; in *who how it starts (0: as the recording runs,
+ * 1: on its hit, 2: on its hit and swung to a side); in *amp how loud. The slice the groove is at and the section in
+ * force: the rule changes nothing here. -1: nothing starts, and what sounds runs on. */
+static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
+{
+    const pv_brk_t *b = &BR[cur_brk];
+    uint32_t now = rule_step(), ph = now & 31u, phr = (now >> 5) & 0x7Fu, lane;   /* the phrase: four bars */
+    int t = s, i, begins = fx != RS.fx;
+    float x = rl_x;
+    RS.fx = (int8_t)fx;
+    switch (fx) {
+    case FX_JAM: {                                         /* the same place in another of the kit's grooves */
+        const pv_kit_t *k = &KT[cur_kit];
+        int size = 1 << (fint(FX_JAM, 2) & 3), reach = fint(FX_JAM, 1), n = k->nsec + (reach == 2 ? k->nfill : 0), pick;
+        uint32_t w = ph / (uint32_t)size;                  /* the dice are asked once a window of SIZE */
+        lane = rule_lane(0x4A414D20u);
+        if (!fill_run && n > 1 && dice_hit(lane, (uint32_t)size, w, rule_p(fpct(FX_JAM, 0) * x))) {
+            if (reach == 0) {
+                pick = (cur_sect + 1) % k->nsec;
+            } else {
+                pick = (int)dice_pick(lane, (uint32_t)size + 16u, w, (uint32_t)(n - 1));
+                if (pick >= cur_sect)
+                    pick++;
+            }
+            *bi = pick < k->nsec ? k->sec[pick] : k->fill[pick - k->nsec];
+        }
+        *who = 0;
+        break;
+    }
+    case FX_WALK: {                                        /* the groove from a little earlier or later, a step at a time */
+        static const int8_t ST[3] = { 1, 2, 4 }, RG[3] = { 2, 4, 8 };
+        int step = ST[fint(FX_WALK, 0) % 3], range = RG[fint(FX_WALK, 1) % 3];
+        uint32_t w = ph / (uint32_t)step;
+        lane = rule_lane(0x57414C4Bu);
+        if (range < step)
+            range = step;
+        if (RS.wk_ph != phr) {
+            RS.wk_ph = (uint8_t)phr;
+            RS.wk_o = 0;                                   /* every four bars from its own place again */
+        }
+        if (ph != 0u && ph % (uint32_t)step == 0u && dice_hit(lane, (uint32_t)step, w, rule_p(0.3f + 0.7f * x))) {
+            int dir = dice_roll(lane, (uint32_t)step + 8u, w) & 1u ? step : -step;
+            if (RS.wk_o && dice_hit(lane, (uint32_t)step + 16u, w, rule_p(fpct(FX_WALK, 2))))
+                dir = RS.wk_o > 0 ? -step : step;          /* its own place draws it */
+            if (RS.wk_o + dir > range || RS.wk_o + dir < -range)
+                dir = 0;                                   /* at the end of its range it waits (PULL is what turns it) */
+            RS.wk_o = (int8_t)(RS.wk_o + dir);
+        }
+        t = (s + RS.wk_o) & 15;
+        *who = 0;
+        break;
+    }
+    case FX_MARKOV: {                                      /* what follows the drum it played last, as this groove has it */
+        uint32_t lp = 4u << (fint(FX_MARKOV, 1) & 3), q = now & (lp - 1u);
+        int from, want = b->kind[s], tot = 0, r, d;
+        lane = rule_lane(0x4D524B56u);
+        if (mk_brk != cur_brk) {                           /* the groove's habits: which drum follows which */
+            memset(mk_t, 0, sizeof mk_t);
+            for (i = 0; i < PV_NSL; i++)
+                mk_t[b->kind[i] & 3][b->kind[(i + 1) & 15] & 3]++;
+            mk_brk = (int8_t)cur_brk;
+        }
+        if (begins || q == 0u)
+            RS.mk_last = (int8_t)((s + 15) & 15);          /* the line starts where the groove is */
+        from = b->kind[RS.mk_last & 15] & 3;
+        if (dice_hit(lane, lp, q, rule_p(fpct(FX_MARKOV, 0) * x))) {
+            for (i = 0; i < 4; i++)
+                tot += mk_t[from][i];
+            r = (int)dice_pick(lane, lp + 1u, q, (uint32_t)(tot > 0 ? tot : 1));
+            for (i = 0; i < 4 && tot; i++)
+                if ((r -= mk_t[from][i]) < 0) {
+                    want = i;
+                    break;
+                }
+        }
+        if (want == PV_KIND_REST && b->kind[s] != PV_KIND_REST)   /* never a hole where a hit was */
+            want = b->kind[s];
+        for (d = 0; d <= 8; d++) {                         /* that drum, from the nearest place it is played */
+            if (b->kind[(s + d) & 15] == want) {
+                t = (s + d) & 15;
+                break;
+            }
+            if (b->kind[(s + 16 - d) & 15] == want) {
+                t = (s + 16 - d) & 15;
+                break;
+            }
+        }
+        RS.mk_last = (int8_t)t;
+        *who = 1;
+        break;
+    }
+    case FX_EUCLID: {                                      /* HITS as evenly as they go over STEPS */
+        int steps = fint(FX_EUCLID, 1), hits = fint(FX_EUCLID, 0), n = 0, r;
+        uint32_t p;
+        if (steps < 2)
+            steps = 2;
+        if (hits > steps)
+            hits = steps;
+        if (RS.eu_ph != phr) {
+            RS.eu_ph = (uint8_t)phr;
+            RS.eu_k = 0;                                   /* every four bars from the groove's first drum again */
+        }
+        p = (now + (uint32_t)steps - (uint32_t)(fint(FX_EUCLID, 2) % steps)) % (uint32_t)steps;
+        if ((p * (uint32_t)hits) % (uint32_t)steps >= (uint32_t)hits)
+            return -1;
+        for (i = 0; i < PV_NSL; i++)
+            n += b->kind[i] == PV_KIND_KICK || b->kind[i] == PV_KIND_SNARE;
+        if (!n)
+            break;
+        r = RS.eu_k++ % n;                                 /* the groove's kicks and snares, in their order */
+        for (i = 0; i < PV_NSL; i++)
+            if ((b->kind[i] == PV_KIND_KICK || b->kind[i] == PV_KIND_SNARE) && r-- == 0) {
+                t = i;
+                break;
+            }
+        *who = 1;
+        *amp = euclid_amp(x);
+        break;
+    }
+    case FX_LIFE: {                                        /* a live cell plays its step two, three or four times */
+        uint32_t g = now / (4u << (fint(FX_LIFE, 2) & 3));
+        int n = 1 + (int)(fpct(FX_LIFE, 1) * 15.0f + 0.5f);
+        if (!RS.lf_cells || RS.lf_seed != rng_seed || RS.lf_n != n) {   /* a colony from the dice, START of the sixteen */
+            RS.lf_cells = life_start(n);
+            RS.lf_seed = rng_seed;
+            RS.lf_n = (uint8_t)n;
+            RS.lf_g = g;                                   /* (and it is heard before it moves on) */
+        }
+        if (RS.lf_g != g) {                                /* a generation every RATE */
+            uint16_t c = life_next(RS.lf_cells);
+            RS.lf_cells = c == 0u || c == 0xFFFFu || c == RS.lf_cells ? life_start(n) : c;   /* died out, or stands still: again */
+            RS.lf_g = g;
+        }
+        if (((RS.lf_cells >> (now & 15u)) & 1u) && b->kind[s] != PV_KIND_REST)
+            rat_n = (uint8_t)(2 + (x > 0.5f) + (x > 0.85f));
+        *who = 0;
+        break;
+    }
+    case FX_CHAOS: {                                       /* x becomes r x (1 - x): one place, two, four, anywhere */
+        int span = 2 << (fint(FX_CHAOS, 1) & 3), size = 1 << (fint(FX_CHAOS, 2) & 1);
+        if (begins || RS.ch_off < 0 || (now & (uint32_t)(size - 1)) == 0u) {
+            float r = 2.8f + 1.2f * fpct(FX_CHAOS, 0) * x;  /* a light touch: a tight loop; leant on: all of CHAOS */
+            if (!(RS.ch_x > 0.002f && RS.ch_x < 0.998f))   /* not begun, or run aground: a place to start from */
+                RS.ch_x = 0.3f + (float)(dice_u16(rule_lane(0x43484153u), 0u, now) & 255u) * 0.001f;
+            RS.ch_x = r * RS.ch_x * (1.0f - RS.ch_x);
+            RS.ch_off = (int8_t)(RS.ch_x * (float)span);
+            if (RS.ch_off >= span)
+                RS.ch_off = (int8_t)(span - 1);
+            RS.ch_k = 0;
+        } else {
+            RS.ch_k++;
+        }
+        t = ((s & ~(span - 1)) + ((RS.ch_off + RS.ch_k) & (span - 1))) & 15;
+        if (b->kind[t] == PV_KIND_REST && b->kind[s] != PV_KIND_REST)   /* never a hole where a hit was */
+            t = (t + 1) & 15;
+        *who = 2;
+        break;
+    }
+    default:
+        break;
+    }
+    return t;
+}
+/* a ratchet's next hit: the step's slice from its start again */
+static void rat_tick(void)
+{
+    const pv_brk_t *b = &BR[rat_bi];
+    int xf = step_len / (rat_n * 4);
+    trig(rat_bi, rat_s, sl_start(b, rat_s), 0.88f, ((rat_k & 1) ? 0.55f : -0.55f) * width, 1.0f, 1.0f,
+         xf > XF ? XF : xf < 16 ? 16 : xf);
+    rat_k++;
+}
+
 /* ================================================================ the ghost ====================================== */
 static void g_press(int key, int steps, float x0, float x1)
 {
@@ -895,6 +1191,12 @@ static void ghost_step(void)
         g_cut_slice = q->slice;
         g_cut_brk = (int8_t)(in_kit(q->brk) ? q->brk : -1);   /* a tunnel kept from another kit is this kit's own slice */
         g_cut_left = q->slice >= 0 ? 1 : 0;
+        g_act = q->act;
+        g_amp = 1.0f;
+        if (g_act & PA_AMP)                                /* EUCLID's hit: as loud as its key was pressed */
+            for (p = 0; p < PV_NKEYS; p++)
+                if (key_gh[p] && key_fx[p] == FX_EUCLID)
+                    g_amp = euclid_amp(key_ghx[p]);
         return;
     }
     if (g <= 0.001f)
@@ -930,6 +1232,7 @@ static void rec_clear(pstep_t *r)
 static void keep_take(void)                                /* the last sixteen steps become the pattern */
 {
     keep_t = gstep;
+    rs_keep = rs_hist[(gstep + 1u) & 15u];                 /* what the rules remembered when these two bars began */
     for (uint32_t ph = 0; ph < PV_NSL; ph++) {
         uint32_t a = ph, b = ph + 16u, now = gstep & 31u;
         /* of the two entries with this phase, the one written last */
@@ -939,9 +1242,10 @@ static void keep_take(void)                                /* the last sixteen s
     if (run) {                                             /* and this step, so far */
         pstep_t *q = &pat[gstep & 15u];
         q->pads |= rec.pads;
-        if (rec.slice >= 0) {
+        if (rec.slice >= 0 || rec.act) {
             q->slice = rec.slice;
             q->brk = rec.brk;
+            q->act = rec.act;
         }
     }
 }
@@ -983,22 +1287,22 @@ static void section_step(void)
 }
 static void step_tick(void)
 {
+    rat_n = rat_k = 0;                                     /* a ratchet is its step's */
+    ui_dice = 0;
     /* the step that ends goes into the record */
     if (run) {
         hist[gstep & 31u] = rec;
-        if (kept && prec_any) {                          /* played over a kept pattern: it joins it */
-            pstep_t *q = &pat[gstep & 15u];
-            if (prec.slice >= 0) {
-                q->slice = prec.slice;
-                q->brk = -1;
-            }
-            q->pads |= prec.pads;
-            for (int p = 0; p < PV_NKEYS; p++)
-                if (prec.x[p] > q->x[p])
-                    q->x[p] = prec.x[p];
+        if (kept && prec.slice >= 0) {                     /* a slice played over a kept pattern joins it; an effect */
+            pstep_t *q = &pat[gstep & 15u];                /* pressed over it is heard and not kept */
+            q->slice = prec.slice;
+            q->brk = -1;
+            q->act = 0;
         }
         gstep++;
         base_step = (base_step + 1) % loop_len;
+        if (kept && ((keep_t - gstep) & 15u) == 15u)       /* KEEP's two bars from their first step again: the rules too */
+            RS = rs_keep;
+        rs_hist[gstep & 15u] = RS;
     }
     lfo_step++;
     rec_clear(&rec);
@@ -1018,6 +1322,7 @@ static void step_tick(void)
         pv_ui.scene_gen++;
     }
     section_step();
+    g_act = 0;
     if (run)
         ghost_step();
     if (carry_slice >= 0) {                                /* a key pressed just before the step belongs to it */
@@ -1029,6 +1334,8 @@ static void step_tick(void)
         rec.slice = g_cut_slice;
         rec.brk = g_cut_brk;
     }
+    if (rec.slice == g_cut_slice)
+        rec.act = g_act;
     if (hold_heads && HD[cur].on && HD[cur].gt > 0.0f)     /* a tape that is held is left alone; with none, there is one to hold */
         return;
     if (roll_on)                                           /* a repeater keeps its own time */
@@ -1060,16 +1367,65 @@ static void step_tick(void)
         if (gstep % W[fint(FX_HALF, 0) % 3] != 0u)
             return;
     }
-    if (g_cut_slice >= 0) {
-        trig_slice_at(g_cut_brk >= 0 ? g_cut_brk : cur_brk, g_cut_slice, 0.0f, 1.0f, 2);
-    } else {
-        int s = base_slice(), t = fx_on[FX_SHUFFLE] ? shuffle_of(s) : s;
-        if (t != s) {                                      /* SHUFFLE: another slice stands in, and KEEP keeps it */
-            trig_slice_at(cur_brk, t, 0.0f, 1.0f, 2);
-            rec.slice = (int8_t)t;
-            rec.brk = -1;
+    {
+        int s = base_slice(), bi = cur_brk, who = 2, t = s, rule = rule_pick(), mine;
+        float amp = 1.0f;
+        if (rule >= 0) {                                   /* a rule decides, when it has something to say */
+            t = rule_slice(rule, s, &bi, &who, &amp);
         } else {
-            trig_slice_at(cur_brk, s, 0.0f, 1.0f, 0);
+            if (g_act & PA_REST)                           /* a kept pattern: what the rule made of the step then */
+                t = -1;
+            else
+                rat_n = (uint8_t)PA_RAT(g_act);
+        }
+        mine = rule >= 0 && !rl_lock;                      /* a finger's or the ghost's: KEEP keeps what it plays */
+        if (rule < 0)
+            RS.fx = -1;
+        if (t < 0) {                                       /* (nothing starts: what sounds runs on) */
+            if (HD[cur].on)
+                HD[cur].life = -1;
+            ui_dice = PV_DICE_REST;
+            if (mine) {
+                rec.slice = -1;
+                rec.brk = -1;
+                rec.act = PA_REST;
+            }
+            return;
+        }
+        if (rule >= 0 && (t != s || bi != cur_brk || amp != 1.0f)) {
+            trig_slice_at(bi, t, 0.0f, amp, who);
+            if (mine) {
+                rec.slice = (int8_t)t;
+                rec.brk = (int8_t)(bi != cur_brk ? bi : -1);
+                rec.act = (uint8_t)((who + 1) << 4 | (amp != 1.0f ? PA_AMP : 0u));
+            }
+            ui_dice = PV_DICE_CUT;
+            if (rule == FX_EUCLID)
+                HD[cur].life = -1;                         /* (it sounds until the next hit) */
+        } else if (g_cut_slice >= 0) {
+            bi = g_cut_brk >= 0 ? g_cut_brk : cur_brk;
+            t = g_cut_slice;
+            trig_slice_at(bi, t, 0.0f, PA_WHO(g_act) >= 0 ? g_amp : 1.0f, PA_WHO(g_act) >= 0 ? PA_WHO(g_act) : 2);
+            if (PA_WHO(g_act) >= 0) {
+                ui_dice = PV_DICE_CUT;
+                HD[cur].life = -1;                         /* (a rule's: it sounds until the next thing starts) */
+            }
+        } else {
+            t = fx_on[FX_SHUFFLE] ? shuffle_of(s) : s;
+            if (t != s) {                                  /* SHUFFLE: another slice stands in, and KEEP keeps it */
+                trig_slice_at(cur_brk, t, 0.0f, 1.0f, 2);
+                rec.slice = (int8_t)t;
+                rec.brk = -1;
+            } else {
+                trig_slice_at(cur_brk, s, 0.0f, 1.0f, 0);
+            }
+        }
+        if (rat_n) {                                       /* LIFE: this step's slice again, by the clock */
+            rat_s = (int8_t)t;
+            rat_bi = (int8_t)bi;
+            rat_k = 1;
+            if (mine)
+                rec.act = (uint8_t)((rec.act & ~7u) | rat_n);
         }
     }
 }
@@ -1575,6 +1931,7 @@ static void do_reset(void)
             fx_p[fx][k] = (int16_t)in_range(&pv_fxp[fx][k], pv_val[P_KEYP(i, k)]);
     }
     hold_heads = roll_on = rev_was = trp_on = half_on = 0;
+    rules_clear();
     trp_j = 3;
     halfm = 1.0f;
     bld_u = 0.0f;
@@ -1656,6 +2013,7 @@ static void events(void)
                 step_acc = 0.0f;
                 beat_off = 0;
                 ghost_clear();
+                rules_clear();
                 rng = rng_seed;
                 tp_beat0 = 0;                              /* the loop starts again with the break */
                 tp_pos0 = 0.0f;
@@ -2773,6 +3131,15 @@ void pv_main(int n)
                 trp_at = (float)trp_j * sps * 0.666667f;
             }
         }
+        if (rat_k && rat_k < rat_n && run && !nheld) {     /* a ratchet's second, third and fourth */
+            if (step_pos * (int32_t)rat_n >= step_len * (int32_t)rat_k)
+                rat_tick();
+            if (rat_k < rat_n) {
+                left = (step_len * (int32_t)rat_k + (int32_t)rat_n - 1) / (int32_t)rat_n - step_pos;
+                if (left < m)
+                    m = left;
+            }
+        }
         left = step_len - step_pos;
         if (left < m)
             m = left;
@@ -2816,6 +3183,8 @@ void pv_main(int n)
         pv_ui.steps = run ? gstep : 0u;
         pv_ui.base_slice = (int8_t)(run ? base_slice() : -1);
         pv_ui.ghost_slice = g_cut_slice;
+        pv_ui.dice = ui_dice;
+        pv_ui.rat = rat_n;
         pv_ui.key_slice = (int8_t)(nheld ? held[cyc < nheld ? cyc : 0] : -1);
         if (h->on && h->gt > 0.0f) {
             pv_ui.brk = (uint8_t)h->bi;

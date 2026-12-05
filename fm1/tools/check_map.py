@@ -277,7 +277,7 @@ def check(text, app, engine, doc):
             bad("%s: its depth or its floor is out of range" % f["id"])
         if f["floor"] and not f["press"]:
             bad("%s: it answers pressure and the manual does not say how" % f["id"])
-        if not re.search(r"\b(fx_on|fx_xs|fx_x)\[%s\]" % f["id"], engine):
+        if not re.search(r"\b(fx_on|fx_xs|fx_x)\[%s\]" % f["id"], engine) and not re.search(r"\bcase %s:" % f["id"], engine):   # (a rule: by its case)
             bad("%s is read by nobody (pv_engine.c)" % f["id"])
     seen = set()
     for p in fxps:

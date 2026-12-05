@@ -262,9 +262,20 @@ def test_keep():
     for ph, sl, bk, pads in free[8:]:
         fb.setdefault(ph, set()).add((sl, bk, pads))
     loose = sum(len(v) > 1 for v in fb.values())
-    say("keep", held and varied and loose >= 6,
+    # played over a kept pattern: an effect is heard and not kept, a slice joins it
+    pad = PADS[0]
+    o = Run(start(0, "set GHOST 60\nseed 4\n") + f"wait 17b\nkeep\nmark locked\nwait 16b\nmark press\npad {pad} down 100\nwait 3b\npad {pad} up\n"
+            "wait 5.25b\nkey 12 down\nwait 1k\nkey 12 up\nwait 7.75b\nmark after\nwait 16b\n", block=64)
+    was = {ph: (sl, bk, pads) for ph, sl, bk, pads in step_table(o, o.marks["locked"], 32)[16:]}
+    during = step_table(o, o.marks["press"], 6)
+    now = {ph: (sl, bk, pads) for ph, sl, bk, pads in step_table(o, o.marks["after"], 24)[4:20]}
+    heard = sum(pads != was[ph][2] for ph, sl, bk, pads in during)
+    joined = [ph for ph in now if now[ph] != was[ph]]
+    over = heard >= 4 and len(joined) == 1 and now[joined[0]][0] == 11 and now[joined[0]][2] == was[joined[0]][2]
+    say("keep", held and varied and loose >= 6 and over,
         f"kept: {sum(len(v) == 1 for v in by.values())} of 16 steps the same every time round over {len(rows[16:]) // 16} rounds; "
-        f"free again: {loose} of 16 steps change")
+        f"free again: {loose} of 16 steps change; an effect held over the pattern sounded in {heard} of 6 steps and is not in it after, "
+        f"a slice played over it is: {over}")
 
 
 # ---------------------------------------------------------------- one job a control
@@ -357,13 +368,16 @@ def test_library():
             alt = st["hi"] if abs(st["hi"] - st["d"]) >= abs(st["lo"] - st["d"]) else st["lo"]
             y = go(e, f"kset 1 {st['name']} {alt}\n")[a0:a1]
             nsets += 1
+            if np.array_equal(y, hold) and st["lo"] != st["d"] != st["hi"]:     # (a limit that these two bars never reached:
+                alt = st["lo"] + st["hi"] - alt                                 # the other end, then)
+                y = go(e, f"kset 1 {st['name']} {alt}\n")[a0:a1]
             if np.array_equal(y, hold):
                 bad.append(f"{e['name']} {st['name']} changes nothing")
             for other, z in alts.items():
                 if np.array_equal(y, z):
                     bad.append(f"{e['name']} {st['name']} and {other} do the same")
             alts[st["name"]] = y
-    say("library", not bad and len(lib) == 32 and lo[0] > -24 and hi[0] < -8,
+    say("library", not bad and len(lib) == 38 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound, held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
 
@@ -630,6 +644,12 @@ def new_steps(t):
     return np.flatnonzero(np.diff(t["steps"]) != 0) + 1
 
 
+def all_steps(t):
+    """the same, and the row PLAY began in: there the first step starts, and the count of steps says 0 as before it"""
+    go = np.flatnonzero(np.diff(np.concatenate([[0], t["run"]])) > 0)
+    return np.concatenate([go[:1], new_steps(t)]) if len(go) and t["steps"][go[0]] == 0 else new_steps(t)
+
+
 def step_brk(t, lo, hi):
     """which section each of the steps lo..hi-1 played: the one its reader was in, three blocks into the step"""
     ks = new_steps(t)
@@ -721,6 +741,232 @@ def test_fill():
 
 
 # ---------------------------------------------------------------- any block size
+# ---------------------------------------------------------------- the rules
+M32 = 0xFFFFFFFF
+
+
+def dice_mix(x):
+    """pv_dice.h, written again here: the rules' models roll the engine's dice"""
+    x ^= x >> 16
+    x = (x * 0x85EBCA6B) & M32
+    x ^= x >> 13
+    x = (x * 0xC2B2AE35) & M32
+    return x ^ (x >> 16)
+
+
+def dice_lane(seed, lane):
+    return dice_mix(seed ^ ((lane * 0x9E3779B9 + 0x7F4A7C15) & M32))
+
+
+def dice_roll(lane, a, b):
+    return dice_mix(dice_mix(lane ^ ((a * 0x9E3779B1 + 0x3C6EF372) & M32)) ^ ((b * 0x85EBCA77 + 0x165667B1) & M32))
+
+
+def dice_u16(lane, a, b):
+    return dice_roll(lane, a, b) >> 16
+
+
+def dice_pick(lane, a, b, n):
+    return (dice_u16(lane, a, b) * n) >> 16
+
+
+def dice_rank(lane, a, i, n):
+    mine = dice_roll(lane, a, i)
+    return sum(o > mine or (o == mine and j < i) for j in range(n) for o in [dice_roll(lane, a, j)])
+
+
+def rule_p(pct):
+    """a chance in per cent as the engine hands it to the dice: of 65536, in single precision"""
+    p = np.float32(pct) * np.float32(0.01)
+    return 0 if p <= 0 else 65536 if p >= 1 else int(p * np.float32(65536.0))
+
+
+def step_rows(r):
+    """what each step was, three blocks into it: step -> (the slice sounding, its section, the rule's mark, the times it plays)"""
+    t = r.t
+    return {int(t["steps"][k]): (int(t["slice"][k + 3]), int(t["brk"][k + 3]), int(t["dice"][k + 3]), int(t["rat"][k + 3]))
+            for k in all_steps(t) if k + 3 < len(t["steps"])}
+
+
+def rule_run(fx, sets="", brk=0, bars=8, seed=7, extra="", head=""):
+    """the rule locked on the first key from the first step on: (the run, a row a step: step, slice, section, dice, rat)"""
+    ks = "".join(f"kset 1 {k} {v}\n" for k, v in (sets.items() if isinstance(sets, dict) else []))
+    r = Run(DRY + sel(brk) + f"seed {seed}\nfx 1 {fx}\n{ks}lock 1\n{extra}store\nreset\n{head}play\nwait {bars * 4}b\n", block=32)
+    row = step_rows(r)
+    rows = [(g,) + row[g] for g in range(bars * 8)]
+    return r, rows
+
+
+def test_rules():
+    """JAM, WALK, MARKOV, EUCLID, LIFE and CHAOS: each plays what its rule says (three of them against the rule written
+    again here), the same dice give the same pattern and other dice another, the pattern comes round, the sound is at
+    the playhead and as loud as the groove, KEEP keeps it and the ghost may reach for it."""
+    bad = []
+    amen = KITS[0]
+    b0 = BANK[amen.sec[0]]
+    drum = [i for i in range(16) if b0.kind[i] in (1, 2)]
+
+    # JAM: the same place in another groove, by the dice, a window at a time
+    for size, reach, chance in ((1, 1, 40), (0, 0, 100), (2, 2, 70), (3, 1, 0)):
+        _, rows = rule_run("JAM", dict(CHANCE=chance, REACH=["NEXT", "ANY", "FILLS"].index(["NEXT", "ANY", "FILLS"][reach]), SIZE=size))
+        n = amen.nsec + (amen.nfill if reach == 2 else 0)
+        for g, sl, bk, dice, _ in rows:
+            w = (g & 31) // (1 << size)
+            lane = dice_lane(7, 0x4A414D20)
+            want = amen.sec[0]
+            if dice_u16(lane, 1 << size, w) < rule_p(chance):
+                pick = 1 % amen.nsec if reach == 0 else dice_pick(lane, (1 << size) + 16, w, n - 1)
+                if reach and pick >= 0:
+                    pick += 1
+                want = amen.sec[pick] if pick < amen.nsec else amen.fill[pick - amen.nsec]
+            if (sl, bk) != (g % 16, want) or (dice == 1) != (bk != amen.sec[0]):
+                bad.append(f"JAM size {size} reach {reach} chance {chance}: step {g} played slice {sl} of section {bk}, the rule says {g % 16} of {want}")
+                break
+    # EUCLID: HITS over STEPS, each the groove's next kick or snare; the steps between start nothing
+    for hits, steps, turn in ((5, 8, 0), (3, 8, 0), (7, 16, 3), (4, 7, 1), (16, 16, 0), (1, 5, 0)):
+        _, rows = rule_run("EUCLID", dict(HITS=hits, STEPS=steps, TURN=turn))
+        k = 0
+        last = None
+        for g, sl, bk, dice, _ in rows:
+            if g % 32 == 0:
+                k = 0
+            p = (g + steps - turn % steps) % steps
+            hit = (p * min(hits, steps)) % steps < min(hits, steps)
+            if hit:
+                last = drum[k % len(drum)]
+                k += 1
+            ok = sl == last if last is not None else True
+            if not ok or (not hit and dice != 2):
+                bad.append(f"EUCLID {hits} over {steps} turned {turn}: step {g} sounds slice {sl} (mark {dice}), the rule says {last}{'' if hit else ', nothing new'}")
+                break
+    # LIFE: the colony, a generation every RATE, a live cell's step twice
+    for rule_i, start_pct, rate_i in ((3, 25, 1), (0, 50, 0), (2, 0, 1), (5, 40, 2), (4, 100, 3)):
+        _, rows = rule_run("LIFE", dict(RULE=rule_i, START=start_pct, RATE=rate_i), bars=16)
+        rule = [30, 54, 90, 110, 150, 184][rule_i]
+        n = 1 + int(start_pct * 0.01 * 15.0 + 0.5)
+        lane = dice_lane(7, 0x4C494645)
+
+        def first():
+            return sum(1 << i for i in range(16) if dice_rank(lane, 0, i, 16) < n)
+
+        cells = first()
+        for g, sl, bk, _, rat in rows:
+            if g and g % (4 << rate_i) == 0:              # (the colony it starts with is heard first)
+                nx = 0
+                for i in range(16):
+                    nb = ((cells >> ((i + 15) % 16)) & 1) << 2 | ((cells >> i) & 1) << 1 | ((cells >> ((i + 1) % 16)) & 1)
+                    nx |= ((rule >> nb) & 1) << i
+                cells = first() if nx in (0, 0xFFFF, cells) else nx
+            want = 2 if (cells >> (g % 16)) & 1 and b0.kind[g % 16] != 0 else 0
+            if rat != want or sl != g % 16:
+                bad.append(f"LIFE rule {rule} start {start_pct} rate {rate_i}: step {g} is played {rat or 1} times, the colony says {want or 1}")
+                break
+    # WALK: whole STEPs from its place, never past RANGE, home at every fourth bar
+    for step_i, range_i in ((1, 1), (0, 0), (2, 2), (0, 2)):
+        _, rows = rule_run("WALK", dict(STEP=step_i, RANGE=range_i, PULL=30), extra="press 1 127\n")
+        st, rg = (1, 2, 4)[step_i], max((2, 4, 8)[range_i], (1, 2, 4)[step_i])
+        offs = [((sl - g + 8) % 16) - 8 for g, sl, _, _, _ in rows]
+        if any(o % st for o in offs) or max(abs(o) for o in offs) > rg or any(offs[i] for i in range(0, len(offs), 32)) or \
+                not any(offs) or any(bk != amen.sec[0] for _, _, bk, _, _ in rows):
+            bad.append(f"WALK step {st} range {rg}: it strays by {sorted(set(offs))}")
+    # MARKOV: at WILD 0 the groove; wilder, another line of the same drums, never a hole where a hit was
+    _, tame = rule_run("MARKOV", dict(WILD=0))
+    _, wild = rule_run("MARKOV", dict(WILD=100, LOOP=1))
+    if any(sl != g % 16 for g, sl, _, _, _ in tame):
+        bad.append("MARKOV at WILD 0 is not the groove")
+    moved = sum(sl != g % 16 for g, sl, _, _, _ in wild)
+    holes = sum(b0.kind[sl] == 0 and b0.kind[g % 16] != 0 for g, sl, _, _, _ in wild)
+    if moved < len(wild) // 5 or holes:
+        bad.append(f"MARKOV at WILD 100 moves {moved} of {len(wild)} steps and leaves {holes} holes")
+    # CHAOS: one place, then two, then no pattern; always inside its span
+    per = {}
+    for c in (0, 30, 100):
+        _, rows = rule_run("CHAOS", dict(CHAOS=c, SPAN=2, SIZE=0), bars=16)
+        offs = [sl - (g % 16 & ~7) for g, sl, _, _, _ in rows]
+        if any(not 0 <= o <= 8 for o in offs):                # (a rest's stand-in may be the slice after the span's last)
+            bad.append(f"CHAOS {c} leaves its span: {sorted(set(offs))}")
+        tail = offs[64:]
+        per[c] = next((p for p in (1, 2, 4, 8, 16) if all(tail[i] == tail[i + p] for i in range(len(tail) - p))), 0)
+    if per[0] != 1 or per[30] != 2 or per[100] != 0:
+        bad.append(f"CHAOS at 0, 30 and 100 repeats every {per[0]}, {per[30]} and {per[100]} steps (1, 2 and never are meant)")
+
+    # every rule: a pattern of four bars (EUCLID: of its STEPS), the same dice the same, other dice another
+    table = {}
+    for fx in ("JAM", "WALK", "MARKOV", "EUCLID", "LIFE", "CHAOS"):
+        r, rows = rule_run(fx, bars=16)
+        _, again = rule_run(fx, bars=16)
+        _, other = rule_run(fx, bars=16, seed=8)
+        table[fx] = (r, rows)
+        acts = sum(d != 0 or rat != 0 for _, _, _, d, rat in rows)
+        if rows != again:
+            bad.append(f"{fx}: the same dice, another pattern")
+        if fx not in ("EUCLID", "CHAOS") and [x[1:] for x in rows] == [x[1:] for x in other]:
+            bad.append(f"{fx}: other dice, the same pattern")
+        if fx in ("JAM", "WALK", "MARKOV") and [x[1:] for x in rows[32:64]] != [x[1:] for x in rows[64:96]]:
+            bad.append(f"{fx}: bars 5 to 8 are not bars 9 to 12")
+        if not acts:
+            bad.append(f"{fx}: it changes nothing")
+    # the sound: at the playhead, as loud as the groove, never a gap
+    plain = Run(start(amen.sec[0]) + "wait 64b\n", block=32)
+    ref = rms_db(plain.mono)
+    lv, share = {}, {}
+    for fx, (r, rows) in table.items():
+        ok, off, jump, _, worst = follow(r)
+        lv[fx] = rms_db(r.mono) - ref
+        n = len(r.mono) // 441
+        env = np.abs(r.mono[:n * 441]).reshape(n, 441).max(axis=1)
+        gaps = int((env[50:] < 0.002).sum())
+        share[fx] = ok / max(1, ok + off)                     # (the windows off: a new start's first 3 ms, two readers crossing)
+        if share[fx] < 0.995 or ok < 2000 or abs(lv[fx]) > 4.0 or gaps or np.abs(r.x).max() > 0.98:
+            bad.append(f"{fx}: {off} windows off the playhead of {ok + off} (worst {worst:.2f}), {lv[fx]:+.1f} dB on the groove, {gaps} gaps of 10 ms")
+    # KEEP keeps what a rule played while a finger had it (its places, EUCLID's rests, LIFE's ratchets): the two bars
+    # before KEEP come round again, step for step, with the finger gone and no new roll
+    for fx, sets in (("CHAOS", "kset 1 CHAOS 100\n"), ("EUCLID", ""), ("LIFE", "kset 1 START 40\n"), ("JAM", "kset 1 CHANCE 60\n"), ("MARKOV", "")):
+        r = Run(start(amen.sec[0], f"seed 7\nfx 1 {fx}\n{sets}") + "wait 4b\npad 1 down 127\nwait 8.2b\nkeep\npad 1 up\nwait 32b\n", block=32)
+        row = step_rows(r)
+        played = {g % 16: row[g] for g in range(9, 25)}                 # KEEP came in step 24: steps 9 to 24 are the pattern
+        acts = sum(v[2] != 0 or v[3] != 0 for v in played.values())
+        wrong = [g for g in range(26, 86) if row[g] != played[g % 16]]
+        if wrong or acts < 3:
+            bad.append(f"KEEP and {fx}: of the two bars kept the rule acted in {acts} steps; later steps {wrong[:6]} are not what was kept")
+    # a rule that is locked stays on over a kept pattern and its two bars go round too; FX lets it go, and the groove is back
+    sec0 = amen.sec[0]
+    for fx, sets in (("JAM", "kset 1 CHANCE 60\n"), ("WALK", ""), ("MARKOV", ""), ("EUCLID", ""), ("LIFE", "kset 1 START 40\n"), ("CHAOS", "kset 1 CHAOS 100\n")):
+        r = Run(start(sec0, f"seed 7\nfx 1 {fx}\n{sets}lock 1\n") + "wait 12.2b\nkeep\nwait 24b\nunlock\nwait 8b\n", block=32)
+        row = step_rows(r)
+        played = {g % 16: row[g] for g in range(9, 25)}
+        acts = sum(v[2] != 0 or v[3] != 0 for v in played.values())
+        wrong = [g for g in range(25, 70) if row[g] != played[g % 16]]
+        free = [g for g in range(76, 86) if row[g] != (g % 16, sec0, 0, 0)]
+        if wrong or free or acts < 3:
+            bad.append(f"KEEP and {fx} locked: the rule acted in {acts} of the steps kept; steps {wrong[:6]} are not what was kept; unlocked, steps {free[:6]} are not the groove")
+    # ... and it still answers its knobs there
+    r = Run(start(sec0, "seed 7\nfx 1 JAM\nkset 1 CHANCE 100\nlock 1\n") + "wait 12.2b\nkeep\nwait 8b\nkset 1 CHANCE 0\nwait 8b\n", block=32)
+    row = step_rows(r)
+    if any(row[g][1] == sec0 for g in range(26, 40)) or any(row[g][1] != sec0 for g in range(44, 56)):
+        bad.append("a locked rule's knob turned under KEEP changes nothing")
+    # a part lock's rule plays on the lock's beats, from each beat's first step, and not between them
+    ref = Run(start(sec0, "fx 1 KILL\nkset 1 FADE 0\nseed 9\nlock 1 2\n") + "wait 32b\n", block=128)
+    tab = beat_table(ref, 0, 0, 32)
+    r = Run(start(sec0, "fx 1 JAM\nkset 1 CHANCE 100\nkset 1 SIZE 0\nseed 9\nlock 1 2\n") + "wait 32b\n", block=32)
+    row = step_rows(r)
+    wrong = [g for g in range(62) if (row[g][1] != sec0) != (tab[g // 2] == 1)]
+    if wrong or sum(tab) != 16:
+        bad.append(f"a part lock's rule: steps {wrong[:8]} are not on the lock's beats ({sum(tab)} of 32 beats on)")
+    g = Run(start(amen.sec[0], "set GHOST 100\nset ROLLS 100\nset CUTS 0\nset WARPS 0\nset COLORS 0\nseed 9\nfx 1 JAM\nfx 2 EUCLID\nfx 3 LIFE\n") + "wait 128b\n")
+    thrown = int(np.bitwise_or.reduce(g.t["pads_ghost"])) & 7
+    if thrown != 7:
+        bad.append(f"the ghost reached for keys {thrown:03b} of JAM, EUCLID and LIFE")
+    say("rules", not bad,
+        "JAM, EUCLID and LIFE play step for step what the rule written again in the test says; WALK keeps to its steps and its range and is home "
+        "every fourth bar; MARKOV at WILD 0 is the groove and at 100 moves " + f"{moved} of {len(wild)} steps with no hole; CHAOS repeats every step at 0, "
+        "every second at 30 and never at 100; the same dice give the same pattern; the sound is at the playhead ("
+        + f"{100 * min(share.values()):.2f} % of the windows at least) and within {max(abs(v) for v in lv.values()):.1f} dB of the groove, with no gap; "
+        "KEEP keeps what a finger's rule played, loops a locked rule's two bars and lets it go when the lock does; a part lock's rule "
+        "plays on the lock's beats only; the ghost reaches for a rule"
+        + ("; " + "; ".join(bad) if bad else ""))
+
+
 def test_blocks():
     a = Run(start(0, "set WIDTH 60\n") + "wait 16b\n", block=256).x
     b = Run(start(0, "set WIDTH 60\n") + "wait 16b\n", block=128).x
@@ -757,7 +1003,8 @@ def test_hands():
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_blocks, test_idle,
+         test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_blocks, test_idle,
          test_hands]
 
 if __name__ == "__main__":

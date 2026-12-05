@@ -39,14 +39,14 @@ static const uint8_t PK_LAYOUT[PV_SCENES][PV_NKEYS] = {
     /*  4 FUNK    */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, FUZZ, ECHO, VERB, KILL),
     /*  5 NEON    */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, RADIO, WOW, NOISE, ECHO, VERB, REVERSE),
     /*  6 DRAMA   */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
-    /*  7 RUSH    */ PK_K(ROLL, ROLL, BOUNCE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
-    /*  8 WARP    */ PK_K(ROLL, SHUFFLE, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
-    /*  9 SWUNG   */ PK_K(ROLL, TRIPLET, BEND, STOP, WAH, SWEEP, UNISON, PUMP, ECHO, VERB, HALF),
+    /*  7 RUSH    */ PK_K(ROLL, ROLL, LIFE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
+    /*  8 WARP    */ PK_K(ROLL, CHAOS, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
+    /*  9 SWUNG   */ PK_K(ROLL, EUCLID, BEND, STOP, WAH, SWEEP, UNISON, PUMP, ECHO, VERB, HALF),
     /* 10 WIDE    */ PK_K(ROLL, HALF, BEND, STOP, WOW, WAH, PHASE, PAN, ECHO, VERB, REVERSE),
     /* 11 DUB     */ PK_K(ROLL, HALF, BEND, STOP, SWEEP, PHASE, FLANGE, COMB, ECHO, VERB, KILL),
-    /* 12 MASH    */ PK_K(ROLL, BOUNCE, SHUFFLE, SCRATCH, STRETCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
+    /* 12 MASH    */ PK_K(ROLL, JAM, WALK, SCRATCH, STRETCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
     /* 13 TAPE    */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, STRETCH, WOW, FLANGE, ECHO, VERB, REVERSE),
-    /* 14 GLITCH  */ PK_K(ROLL, SHUFFLE, STRETCH, SCRATCH, CRUSH, FM, RING, CHOP, ECHO, KILL, REVERSE),
+    /* 14 GLITCH  */ PK_K(ROLL, MARKOV, LIFE, SCRATCH, CRUSH, FM, RING, CHOP, ECHO, KILL, REVERSE),
     /* 15 HALF    */ PK_K(ROLL, TRIPLET, BEND, STOP, STRETCH, SWEEP, FUZZ, OCTAVE, ECHO, VERB, REVERSE),
     /* 16 BLANK   */ PK_K(ROLL, BEND, STOP, SCRATCH, STRETCH, SWEEP, CRUSH, COMB, ECHO, VERB, REVERSE),
 };
@@ -73,18 +73,18 @@ static const struct {
     /* 8 WARP: the jungle kit's C, warps and colours */
     {7, P_KIT, 1}, {7, P_SECT, 2}, {7, P_TEMPO, 160}, {7, P_GHOST, 65}, {7, P_WARPS, 60}, {7, P_COLORS, 55},
     {7, P_KEYP(6, 0), 75}, {7, P_KEYP(2, 0), 70},
-    /* 9 SWUNG: the funk kit's B with swing, the echo in eighths */
+    /* 9 SWUNG: the funk kit's B with swing, the echo in eighths, EUCLID at three over eight */
     {8, P_KIT, 3}, {8, P_SECT, 1}, {8, P_TEMPO, 130}, {8, P_GHOST, 25}, {8, P_SWING, 25}, {8, P_WARPS, 25},
-    {8, P_KEYP(8, 0), 2},
+    {8, P_KEYP(8, 0), 2}, {8, P_KEYP(1, 0), 3},
     /* 10 WIDE: DRAMA's B, wide and worn */
     {9, P_KIT, 5}, {9, P_SECT, 1}, {9, P_TEMPO, 100}, {9, P_GHOST, 20}, {9, P_SWING, 15}, {9, P_AGE, 35},
     {9, P_WIDTH, 70}, {9, P_COLORS, 20},
     /* 11 DUB: the amen in echoes */
     {10, P_TEMPO, 140}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
     {10, P_KEYP(8, 0), 3}, {10, P_KEYP(8, 1), 75}, {10, P_KEYP(8, 2), -30}, {10, P_KEYP(9, 0), 75},
-    /* 12 MASH: the punk kit's blast beat, the ghost nearly all in */
+    /* 12 MASH: the punk kit's blast beat, the ghost nearly all in, its other grooves jammed in more often than not */
     {11, P_KIT, 2}, {11, P_SECT, 3}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70},
-    {11, P_WARPS, 50}, {11, P_COLORS, 40},
+    {11, P_WARPS, 50}, {11, P_COLORS, 40}, {11, P_KEYP(1, 0), 60},
     /* 13 TAPE: the jungle kit's B, bends, brakes and scratches */
     {12, P_KIT, 1}, {12, P_SECT, 1}, {12, P_TEMPO, 165}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20},
     {12, P_WARPS, 90}, {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55},
@@ -243,7 +243,8 @@ static struct {
     uint16_t scene_gen;
     uint32_t step_was;
     uint8_t st_kind[16];                 /* what happened at each step of the two bars: 1 a ghost cut, 2 a key, 4 an
-                                          * effect key the ghost held, 8 one I held */
+                                          * effect key the ghost held, 8 one I held, 16 a rule put another slice there,
+                                          * 32 a rule let it go by; the top two bits: a rule played it that many times more */
     int16_t mem[FX_COUNT][3];            /* each effect's settings as a key last had them, for when SELECT comes back
                                           * to it (mem_ok: it has been on a key since the start) */
     uint8_t mem_ok[FX_COUNT];
@@ -930,6 +931,12 @@ static void pk_track(void)
         k |= 4u;
     if (pk_k.pads | pk_ui.pads_midi)
         k |= 8u;
+    if (pv_ui.dice == PV_DICE_CUT)                   /* a rule (JAM, WALK, MARKOV, EUCLID, CHAOS) put another slice there */
+        k |= 16u;
+    else if (pv_ui.dice == PV_DICE_REST)             /* ... or let the step go by (EUCLID) */
+        k |= 32u;
+    if (pv_ui.rat >= 2)                              /* ... or played it two, three or four times (LIFE) */
+        k = (k & 0x3Fu) | (uint32_t)(pv_ui.rat > 4 ? 3 : pv_ui.rat - 1) << 6;
     pk_ui.st_kind[st] = (uint8_t)k;
 }
 
@@ -1090,10 +1097,17 @@ static void pk_draw_steps(int all)
     pk_ui.h_steps = h;
     cv_begin(240, 14, C_BLACK);
     for (i = 0; i < 16; i++) {
-        int k = pk_ui.st_kind[i], on = i == cur, x = i * 15;
+        int k = pk_ui.st_kind[i], on = i == cur, x = i * 15, y = on ? 1 : 3, hh = on ? 9 : 5, r = k >> 6, j;
         uint16_t col = (k & 2) ? (on ? C_WHITE : C_GRAY) : (k & 1) ? (on ? PK_PINK : PK_PINK_DIM)
                      : on ? (lock ? PK_GREEN : C_HI) : lock ? PK_GREEN_DIM : C_LINE;
-        cv_rect(x + 1, on ? 1 : 3, 13, on ? 9 : 5, col);
+        if (k & 32)                                  /* a rule let the step go by: a line where the box would be */
+            cv_rect(x + 1, 5, 13, 1, col);
+        else
+            cv_rect(x + 1, y, 13, hh, col);
+        for (j = 1; j <= r; j++)                     /* a rule played it r + 1 times: the box in as many pieces */
+            cv_rect(x + 1 + 13 * j / (r + 1), y, 1, hh, C_BLACK);
+        if (k & 16)                                  /* a rule put another slice there: a pip */
+            cv_rect(x + 6, 4, 3, 3, PK_AMBER);
         if (k & 12)                                  /* an effect key was held at that step: by you, or by the ghost */
             cv_rect(x + 1, 11, 13, 2, (k & 8) ? C_WHITE : PK_PINK);
     }
@@ -1513,6 +1527,11 @@ int app_expect(const char *what, int *got)
         int n = 0, m = what[0] == 'g' ? 5 : 10;
         for (i = 0; i < 16; i++)
             n += (pk_ui.st_kind[i] & m) != 0;
+        *got = n;
+    } else if (!strcmp(what, "rule_marks")) {        /* ... at which a rule changed what the groove would have played */
+        int n = 0;
+        for (i = 0; i < 16; i++)
+            n += (pk_ui.st_kind[i] & 0xF0) != 0;
         *got = n;
     }
     else if (what[0] == 'b' && what[1] == 'e' && what[2] == 'a' && what[3] == 't' && what[4] == 's' && what[5] >= '1'

@@ -6,7 +6,8 @@ It reads the factory scenes from app/app.c (each scene's settings and the effect
 through the real engine on the bench (test/pvhost.c, as the tests do) and writes a WAV a scene, a tour of the kits
 (each kit's grooves in turn, its fill leading from one to the next), a tour of every effect of the library over the
 plain groove (each with a list of what is heard when), the ghost from nothing to all in, the part locks (effects
-that come and go with the beats, as K4's 25%, 50% and 75% give them), and one file with all the scenes.
+that come and go with the beats, as K4's 25%, 50% and 75% give them), the rules (JAM, WALK, MARKOV, EUCLID, LIFE and
+CHAOS, each locked on a key), and one file with all the scenes.
 
     demos.py OUTDIR [BARS]      BARS of each scene (default 8)"""
 import os
@@ -151,6 +152,45 @@ def main():
     with open(os.path.join(out, "part-locks.txt"), "w") as f:
         f.write("part-locks.wav: effects locked part of the way, coming and going with the beats\n\n" + "\n".join(cues) + "\n")
     print("part locks      %5.1f s, %s" % (len(x) / RATE, level(x)))
+    # the rules over the plain Amen, each locked on the first key for four bars with a bar of the groove between;
+    # then CHAOS turned up, kept and let go; then the funk kit with EUCLID at three over eight and JAM for half the beats
+    steps = [("the plain groove", "", 8),
+             ("JAM: the kit's other grooves cut in, a quarter note at a time (CHANCE 60)", "fx 1 JAM\nkset 1 CHANCE 60\nlock 1", 16),
+             ("the groove", "unlock", 4),
+             ("WALK: the groove wanders off and comes home", "fx 1 WALK\nlock 1", 16),
+             ("the groove", "unlock", 4),
+             ("MARKOV: the groove made up again from its own habits (WILD 80)", "fx 1 MARKOV\nkset 1 WILD 80\nlock 1", 16),
+             ("the groove", "unlock", 4),
+             ("EUCLID: five kicks and snares over eight steps", "fx 1 EUCLID\nlock 1", 8),
+             ("EUCLID: three over eight", "kset 1 HITS 3", 8),
+             ("EUCLID: seven over sixteen", "kset 1 HITS 7\nkset 1 STEPS 16", 8),
+             ("the groove", "unlock", 4),
+             ("LIFE: steps that play twice, by a colony that moves on every bar (START 40)", "fx 1 LIFE\nkset 1 START 40\nlock 1", 16),
+             ("LIFE leant on: three and four times", "press 1 127\npad 1 down", 8),
+             ("the groove", "pad 1 up\nunlock", 4),
+             ("CHAOS at 0: one place, a stutter", "fx 1 CHAOS\nkset 1 CHAOS 0\nlock 1", 4),
+             ("CHAOS at 30: two places", "kset 1 CHAOS 30", 8),
+             ("CHAOS at 55: four", "kset 1 CHAOS 55", 8),
+             ("CHAOS at 100: no pattern", "kset 1 CHAOS 100", 8),
+             ("KEEP: its last two bars go round", "keep", 16),
+             ("KEEP off and FX: the groove", "keep\nunlock", 8)]
+    script, cues, t, beat = "set GHOST 0\nseed 5\nstore\nreset\nplay\n", [], 0, 60.0 / 165.0
+    for what, cmd, beats in steps:
+        script += (cmd + "\n" if cmd else "") + "wait %db\n" % beats
+        cues.append("%5.1f s  %s" % (t * beat, what))
+        t += beats
+    script += "stop\nwait 2s\n"
+    x = Run(script, block=128).x
+    first = len(x) / RATE
+    script = ("set GHOST 0\nset KIT 3\nset TEMPO 124\nfx 1 EUCLID\nkset 1 HITS 3\nfx 2 JAM\nkset 2 CHANCE 100\nseed 8\nstore\nreset\nplay\n"
+              "wait 8b\nlock 1\nwait 16b\nunlock\nlock 2 2\nwait 32b\nunlock\nwait 8b\nstop\nwait 2s\n")
+    cues.append("%5.1f s  the funk kit, plain; after two bars EUCLID at three over eight for four bars; then JAM locked "
+                "at 50 %% for eight bars (another groove on four beats of every eight), then free" % (first + 0.6))
+    x = np.concatenate([x, gap, Run(script, block=128).x])
+    save(os.path.join(out, "rules.wav"), x)
+    with open(os.path.join(out, "rules.txt"), "w") as f:
+        f.write("rules.wav: the six effects that play by a rule, each locked on a key\n\n" + "\n".join(cues) + "\n")
+    print("rules           %5.1f s, %s" % (len(x) / RATE, level(x)))
     save(os.path.join(out, "all-scenes.wav"), np.concatenate(tour))
 
 
