@@ -1,1 +1,9 @@
-{"name": "PIKOVIBE", "version": "2.0.0", "author": "Evan", "description": "A Pikocore-style break mangler: seven kits with grooves A to D and fills, a ghost that cuts and punches 32 effects for you, a tape that grabs the last bars, and LIVE: two bars of your input become a kit", "license": "MIT", "play_keys": false, "touch": "drag"}
+{
+  "name": "PIKOVIBE",
+  "version": "2.0.0",
+  "author": "Evan",
+  "description": "A break machine you play with a ghost, after the Pikocore XL: kits with grooves A to D and fills, 38 punch-in effects, dice you can keep, a tape that grabs the last bars, and LIVE: two bars of your input become a kit",
+  "license": "MIT",
+  "play_keys": false,
+  "touch": "drag"
+}
