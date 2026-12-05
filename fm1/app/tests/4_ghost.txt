@@ -40,17 +40,17 @@ expect brk 0
 wait 1500
 wavstop
 expect ghost_marks 0
-# a kit with no fill (the fifth, CHAMP): ARP held, the ghost is all in; let go, it is gone again
-turn ALGO 4
+# a kit with no fill (the second, THINK): ARP held, the ghost is all in; let go, it is gone again
+turn ALGO 1
 wait 400
-expect kit 4
+expect kit 1
 wav allin.wav
 press ARP
 wait 20
 expect fill 1
 wait 3000
 expect ghost_marks >3
-expect kit 4
+expect kit 1
 shot allin.png
 release ARP
 wait 40
@@ -59,7 +59,7 @@ wait 5000
 wavstop
 expect ghost_marks 0
 expect pads_ghost 0
-turn ALGO -4
+turn ALGO -1
 wait 400
 expect kit 0
 # scene 12 (MASH): asked for while it plays, it is the scene at once and its settings land on the bar
