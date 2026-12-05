@@ -84,7 +84,7 @@ expect v.CUTS 55
 expect v.SWING 10
 expect v.START 5
 shot edited.png
-# the named knobs: the tempo, the kit (it stops at the last one; the fourth kit's groove A is the bank's section 10)
+# the named knobs: the tempo, the kit (it stops at the last one; the fourth kit's groove A is the bank's section 12)
 tap HOME
 turn SELECT 5
 expect v.TEMPO 170
@@ -93,9 +93,9 @@ expect v.KIT 3
 wait 400
 expect kit 3
 expect sect 0
-expect brk 9
+expect brk 11
 turn ALGO 20 90
-expect v.KIT 8
+expect v.KIT 6
 turn ALGO -20 90
 expect v.KIT 0
 # the kit's sections: OCT+ the next groove and round to A, OCT- the one before, both together A. The AMEN has three
@@ -128,17 +128,17 @@ expect v.SECT 0
 release OCT+
 release OCT-
 expect v.SECT 0
-# a kit with fewer grooves takes its last: the AMEN's C, then CHAMP, which has A and B
+# a kit with fewer grooves takes its last: the AMEN's C, then THINK, which has A and B
 tap OCT-
 expect v.SECT 2
-turn ALGO 4
-expect v.KIT 4
+turn ALGO 1
+expect v.KIT 1
 expect v.SECT 1
 wait 400
-expect kit 4
+expect kit 1
 expect sect 1
-expect brk 13
-turn ALGO -4
+expect brk 5
+turn ALGO -1
 expect v.KIT 0
 expect v.SECT 1
 tap OCT-

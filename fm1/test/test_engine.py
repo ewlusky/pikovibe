@@ -49,7 +49,8 @@ def ceiling(x):
 
 def follow(r, skip_pads=0, nb=4):
     """How many 3 ms windows of the sound are the section at the place the playhead said. Windows in which the head
-    jumped, or just after it went to another section, are counted apart: there two readers cross over for 2 ms."""
+    jumped, or just after it went to another section, are counted apart: there two readers cross over for 2 ms. The
+    first windows after PLAY are left out too: the sound fades in over the same 2 ms there."""
     n = r.block
     t = r.t
     ok = bad = jump = quiet = 0
@@ -57,7 +58,9 @@ def follow(r, skip_pads=0, nb=4):
     head = t["head_fine"] / 256.0
     pcm, blen = {}, {}
     xf = -(-96 // n) + 1                                     # the crossfade (96 samples), in blocks, and one for its tail
-    for k in range(nb, len(head)):
+    on = np.flatnonzero(t["slice"] >= 0)
+    first = int(on[0]) if len(on) else 0
+    for k in range(max(nb, first + nb + xf), len(head)):
         bi = int(t["brk"][k])
         if t["slice"][k] < 0 or (t["brk"][k - nb:k + 1] != bi).any() or (t["pads_on"][k - nb:k + 1] & skip_pads).any():
             continue
@@ -688,8 +691,16 @@ def test_sections():
     right = all(b == KITS[int(t["kit"][k])].sec[int(t["sect"][k])] for k in new_steps(t)[:-1] for b in [plays[int(t["steps"][k])]])
     ok, bad, jump, _, worst = follow(r)
     # the one-bar groove: the playhead crosses the screen once in two bars, and the second bar is the first again
-    one = next(i for k in KITS for i in k.sec if BANK[i].beats == 4)
-    d = Run(start(one) + "wait 16b\n", block=32)
+    ones = [i for k in KITS for i in k.sec if BANK[i].beats == 4]
+    if ones:
+        one = ones[0]
+        d = Run(start(one) + "wait 16b\n", block=32)
+    else:                                 # no one-bar groove in the bank just now: the AMEN's fill is its groove A in a copy
+        one = KITS[0].fill[0]
+        blob = bytearray(open(BANKFILE, "rb").read())
+        blob[16 + 256 * len(BANK) + 14] = one
+        d = Run(DRY + f"set KIT 0\nset SECT 0\nset TEMPO {round(BANK[one].bpm10 / 10)}\nstore\nreset\nplay\nwait 16b\n",
+                block=32, bank=bytes(blob))
     ks = new_steps(d.t)
     ks = ks[d.t["steps"][ks] < 32]
     grid = max(abs(float(d.t["head"][k]) / 65535.0 - (d.t["steps"][k] % 16) / 16.0) for k in ks)

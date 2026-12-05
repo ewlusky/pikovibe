@@ -37,7 +37,7 @@ reboot
 wait 700
 expect scene 3
 expect v.GHOST 35
-expect v.TEMPO 162
+expect v.TEMPO 160
 expect v.KIT 2
 expect v.locks 256
 expect v.lock9 4
