@@ -6,7 +6,7 @@
 wait 700
 master 4096
 # a scene changed and saved: scene 3 with more ghost, its ninth key locked on, its second key part locked at 50 %,
-# its first key (ROLL) with another RATE; and two things 3.3 did not have: DRIFT 80, a fill every four bars
+# its first key (ROLL) with another RATE; and two things 3.3 did not have: DRIFT 80, a fill every sixteen bars
 turn PRESET 2
 expect scene 3
 wait 100
@@ -46,7 +46,7 @@ wait 40
 turn K1 2
 release ARP
 wait 40
-expect v.FEVERY 2
+expect v.FEVERY 4
 press SAVE
 wait 700
 release SAVE
