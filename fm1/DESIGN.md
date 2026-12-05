@@ -294,6 +294,13 @@ and the groove is back, held it plays on; with ALGORITHM at NEON, the kit with n
 with STRETCH, OCTAVE, COMB, NOISE and VOWEL all locked, the load was 25 % and nothing clipped. The table below was
 measured on 2.0; the plain groove and the ghost are the same code.
 
+The 3.3 package as built, in the same emulator: it starts and plays (scene 1, -15.1 dBFS, peaks at -5.2, no gaps).
+A key held and SELECT turned six clicks left of ROLL is JAM; with CHANCE at 100 and a twist of K4 it is locked, the
+row of steps shows a cut at all sixteen, and the level's shape no longer comes back after one bar (0.19, the plain
+groove 0.64) but does after four (0.93): the phrase. The load is 11 to 12 % with a rule held or locked and 16 % with
+JAM, SWEEP, CRUSH, COMB, ECHO and VERB all locked. LIFE (START up) shows its steps in pieces, EUCLID at five over
+eight its hits and its rests; FX frees the locks and RESET puts the key's own effect back.
+
 ### On the real FM-1
 
 The 3.1 package as built, installed from the install page onto an FM-1 on 4 December 2026 (ten minutes from a Windows
