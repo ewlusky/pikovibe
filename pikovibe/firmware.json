@@ -1,1 +1,9 @@
-{"name": "PIKOVIBE", "version": "1.1.3", "author": "Evan", "description": "A Pikocore-style breakbeat mangler with a tape loop that always listens, 16 punch-in effects and slices cut on the hits", "license": "MIT", "play_keys": true, "touch": "drag", "stage": {"w": 960, "h": 540}}
+{
+  "name": "PIKOVIBE",
+  "version": "2.0.0",
+  "author": "Evan",
+  "description": "A break machine you play with a ghost, after the Pikocore XL: kits with grooves A to D and fills, 38 punch-in effects, dice you can keep, a tape that grabs the last bars, and LIVE: two bars of your input become a kit",
+  "license": "MIT",
+  "play_keys": false,
+  "touch": "drag"
+}
