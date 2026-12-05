@@ -1,13 +1,14 @@
 # PIKOVIBE for the VIBE FM (pikovibe/, with the FM-1 edition's app and engine from fm1/app): builds the .wasm with
 # the VIBE FM SDK's own build (Zig 0.13.0's clang) at a pinned SDK commit, runs the SDK's vibe-check and the scripts
-# in vibe-test/ (wasmtest: events in, the display as PNG and the sound as WAV out), and prints what came out into the
+# in vibe-test/ (wasmtest: events in, the display as PNG and the sound as WAV out; bank: the FM-1 bank as
+# pikovibe-kits.pvb.wav on a media source), and prints what came out into the
 # log (base64 between @@FILE name bytes and @@END), as the FM-1 workflow does. It releases nothing.
 name: vibe-build
 
 on:
   push:
     branches: ['main', 'claude/**']
-    paths: ['.github/workflows/vibe-build.yml', 'pikovibe/**', 'fm1/app/**', 'vibe-test/**']
+    paths: ['.github/workflows/vibe-build.yml', 'pikovibe/**', 'fm1/app/**', 'fm1/bank/**', 'tools/**', 'vibe-test/**']
   workflow_dispatch:
 
 permissions:
@@ -58,7 +59,9 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/sdk"
           python3 "$GITHUB_WORKSPACE/vibe-test/riff.py" "$GITHUB_WORKSPACE/vibe-test/riff.wav"
-          for s in play kits live; do
+          mkdir -p "$GITHUB_WORKSPACE/vibe-test/bankmedia/pikovibe"
+          python3 "$GITHUB_WORKSPACE/tools/pvb_wav.py" "$GITHUB_WORKSPACE/fm1/bank/bank.bin" "$GITHUB_WORKSPACE/vibe-test/bankmedia/pikovibe/pikovibe-kits.pvb.wav"
+          for s in play kits live bank; do
             echo "=== $s"
             mkdir -p "$RUNNER_TEMP/out/$s"
             node tools/wasmtest.mjs build/pikovibe.wasm "$GITHUB_WORKSPACE/vibe-test/$s.json" "$RUNNER_TEMP/out/$s" 2>&1 | tail -n 25
@@ -75,10 +78,10 @@ jobs:
           put() { [ -f "$1" ] || return 0; echo "@@FILE $2 $(wc -c < "$1")"; base64 -w 0 "$1"; echo; echo "@@END"; }
           put "$RUNNER_TEMP/sdk/build/pikovibe.wasm" pikovibe.wasm
           put "$RUNNER_TEMP/sdk/build/pikovibe.zip" pikovibe.zip
-          for d in "$RUNNER_TEMP"/out/play "$RUNNER_TEMP"/out/kits "$RUNNER_TEMP"/out/live; do
+          for d in "$RUNNER_TEMP"/out/play "$RUNNER_TEMP"/out/kits "$RUNNER_TEMP"/out/live "$RUNNER_TEMP"/out/bank; do
             for f in "$d"/*.png; do [ -f "$f" ] && put "$f" "$(basename "$d")-$(basename "$f")"; done
           done
-          for s in kits live play; do
+          for s in kits live play bank; do
             f="$RUNNER_TEMP/out/$s/audio.wav"
             [ -f "$f" ] && ffmpeg -loglevel error -y -i "$f" -codec:a libmp3lame -b:a 128k "$RUNNER_TEMP/$s.mp3" && put "$RUNNER_TEMP/$s.mp3" "$s.mp3"
           done

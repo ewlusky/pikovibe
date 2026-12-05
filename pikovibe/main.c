@@ -752,7 +752,11 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
             peak = -live_pcm[i];
         ms += live_pcm[i] * live_pcm[i];
     }
-    g = peak > 0.00001f ? 0.70f / peak : 1.0f;  /* the peak at 0.70, but no louder than the kits (RMS about -16 dB) */
+    if (peak < 0.001f) {                /* only silence came in (the input not allowed yet, nothing plugged in): keep the kit */
+        say_ui("LIVE: ONLY SILENCE CAME IN");
+        return;
+    }
+    g = 0.70f / peak;                   /* the peak at 0.70, but no louder than the kits (RMS about -16 dB) */
     ms /= (float)KITS_LIVE_LEN;
     if (g * g * ms > 0.0256f) {
         float r = ms > 1.0f ? ms : 1.0f;    /* the square root of ms (Newton), then 0.16 / it */
@@ -781,14 +785,46 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
     live_req = live_req + 1u;
 }
 
+/* a bank inside a WAV (pikovibe-kits.pvb.wav: a browser takes a WAV as a drop, not a .pvb): its "pvb2" chunk to the
+ * front of file_buf; the bytes, or 0 = an ordinary WAV */
+static uint32_t wav_bank(uint32_t n)
+{
+    uint32_t p = 12u, sz;
+    if (n < 20u || memcmp(file_buf, "RIFF", 4) != 0 || memcmp(file_buf + 8, "WAVE", 4) != 0)
+        return 0;
+    while (p + 8u <= n) {
+        sz = rd32(file_buf + p + 4u);
+        if (memcmp(file_buf + p, "pvb2", 4) == 0) {
+            if (sz > n - p - 8u)
+                return 0;
+            memmove(file_buf, file_buf + p + 8u, sz);
+            return sz;
+        }
+        if (sz > n - p - 8u)
+            break;
+        p += 8u + sz + (sz & 1u);
+    }
+    return 0;
+}
+
 static void file_done(const char *name, uint32_t n)
 {
-    if (ends(name, ".wav")) {
+    const char *base = name;
+    uint32_t k;
+    for (k = 0; name[k]; k++)
+        if (name[k] == '/')
+            base = name + k + 1u;
+    if (ends(name, ".wav") && (k = wav_bank(n)) != 0u) {
+        if (bank_from_file(k, base))
+            say_ui("KITS LOADING");
+        else
+            say_ui("THAT BANK CANNOT BE READ");
+    } else if (ends(name, ".wav")) {
         if (wav_to_live(n))
             say_ui("LOOP INTO LIVE");
         else
             say_ui("THAT WAV CANNOT BE READ");
-    } else if (bank_from_file(n, name)) {
+    } else if (bank_from_file(n, base)) {
         say_ui("KITS LOADING");
     } else {
         say_ui("NOT A PIKOVIBE BANK");
@@ -856,7 +892,11 @@ static int name_seen(const char *nm)     /* (the store's files already taken: by
             i++;
         i++;
     }
-    for (j = 0; nm[j] && n + j < (int)sizeof seen_names - 2; j++)
+    for (j = 0; nm[j]; j++)
+        ;
+    if (n + j + 2 > (int)sizeof seen_names)
+        return 1;                        /* the list is full: no more files (rather than the same one again and again) */
+    for (j = 0; nm[j]; j++)
         seen_names[n + j] = nm[j];
     seen_names[n + j] = '\n';
     seen_names[n + j + 1] = 0;
@@ -899,6 +939,90 @@ static void files_poll(void)
                 file_start(nm, 0, sz);
                 return;
             }
+        }
+    }
+}
+
+/* ---- the media (SDK 13): the VIBE's card or stick, the plugin's media folder, the browser's Media folder ----
+ * In each source's top folder and its "pikovibe" folder: the first bank (*.pvb, or *.pvb.wav) is loaded, once; again
+ * when a source comes (a stick put in). A WAV loop there is not taken: loops come by a drop or by LIVE. */
+static char med_src[8][64], med_buf[4096];
+static int med_nsrc, med_si, med_sub, med_skip, med_state = 0;   /* 0 ask the sources, 1 look in them, 2 rest */
+static void media_scan(void)
+{
+    char folder[96];
+    int r, i, j, k;
+    if (med_state == 2 || job_on)
+        return;
+    if (med_state == 0) {
+        r = vibe_media_sources(med_buf, (int)sizeof med_buf - 1);
+        if (r <= 0) {                    /* -1 no media here; 0 none yet (VIBE_EV_MEDIA says when one comes) */
+            med_state = 2;
+            return;
+        }
+        med_nsrc = 0;
+        for (i = 0; i < r && med_nsrc < 8;) {
+            for (j = 0; i < r && med_buf[i] != '\t' && med_buf[i] != '\n'; i++)
+                if (j < 63)
+                    med_src[med_nsrc][j++] = med_buf[i];
+            med_src[med_nsrc][j] = 0;
+            if (j)
+                med_nsrc++;
+            while (i < r && med_buf[i] != '\n')
+                i++;
+            i++;
+        }
+        med_si = med_sub = med_skip = 0;
+        med_state = 1;
+    }
+    if (med_si >= med_nsrc) {
+        med_state = 2;
+        return;
+    }
+    for (i = 0; i < 63 && med_src[med_si][i]; i++)
+        folder[i] = med_src[med_si][i];
+    if (med_sub)
+        for (j = 0; "/pikovibe"[j]; j++)
+            folder[i++] = "/pikovibe"[j];
+    folder[i] = 0;
+    r = vibe_media_list(folder, med_skip, med_buf, (int)sizeof med_buf - 1);
+    if (r == VIBE_MEDIA_PENDING)
+        return;
+    if (r <= 0) {                        /* no such folder, or no more in it: the next folder, the next source */
+        med_skip = 0;
+        if (++med_sub > 1) {
+            med_sub = 0;
+            med_si++;
+        }
+        return;
+    }
+    for (i = 0; i < r;) {                /* "d\t\t<name>" or "f\t<bytes>\t<name>", one a line */
+        int st = i, bytes = 0, f = med_buf[i] == 'f';
+        char path[96 + 64];
+        while (i < r && med_buf[i] != '\n')
+            i++;
+        med_buf[i < (int)sizeof med_buf ? i : (int)sizeof med_buf - 1] = 0;
+        i++;
+        med_skip++;
+        if (!f || st + 2 >= r)
+            continue;
+        for (j = st + 2; med_buf[j] >= '0' && med_buf[j] <= '9'; j++)
+            bytes = bytes * 10 + (med_buf[j] - '0');
+        if (med_buf[j] != '\t')
+            continue;
+        j++;
+        if (!(ends(med_buf + j, ".pvb") || ends(med_buf + j, ".pvb.wav")))
+            continue;
+        for (k = 0; folder[k]; k++)
+            path[k] = folder[k];
+        path[k++] = '/';
+        for (; med_buf[j] && k < (int)sizeof path - 1; j++)
+            path[k++] = med_buf[j];
+        path[k] = 0;
+        if (!name_seen(path)) {
+            file_start(path, 1, bytes);
+            med_state = 2;               /* one bank is enough */
+            return;
         }
     }
 }
@@ -976,6 +1100,15 @@ void vibe_on_init(float sample_rate)
 void vibe_on_event(const vibe_event *e)
 {
     int fid = -1, b;
+    if (e->type == VIBE_EV_MEDIA) {      /* a source came: look again; something is ready: read on (no draw needed) */
+        if (e->id == VIBE_MEDIA_EV_SOURCES && e->down)
+            med_state = 0;
+        if (e->id == VIBE_MEDIA_EV_DROPPED)
+            files_poll();
+        media_scan();
+        file_job();
+        return;
+    }
     if (e->type == VIBE_EV_SAVE) {       /* the host keeps our state now: the scenes as saved are in the store */
         store_job();
         return;
@@ -1394,7 +1527,9 @@ static void lights(void)
     uint32_t lit = pl_lit_b, mid = pl_mid_b, i;
     int sl = pv_ui.slice, bs = pv_ui.base_slice, start = clamp(pv_val[P_START], 1, 16) - 1, len = clamp(pv_val[P_LENGTH], 1, 16);
     for (i = 0; i < NB; i++) {
-        uint32_t c = i == B_PLAY ? GREEN : i == B_REC ? RED : i == B_ARP ? PINK : i == B_SEQ ? GREEN : i == B_FX ? AMBER : 0xFFFFFF;
+        uint32_t c = i == B_PLAY ? GREEN : i == B_REC ? RED : i == B_ARP ? PINK : i == B_SEQ ? GREEN : i == B_FX ? AMBER
+                   : i == B_EDIT ? PG_COL[PG_SLICE] : i == B_ENV ? PG_COL[PG_FEEL] : i == B_LFO ? PG_COL[PG_GHOST]
+                   : i == B_GLO ? PG_COL[PG_TAPE] : i == B_SAVE ? AMBER : 0xFFFFFF;   /* coloured: a lit white key hides its caption */
         float lv = (lit >> i & 1u) ? 1.0f : (mid >> i & 1u) ? 0.5f : 0.08f;
         if (i == B_PLAY && pv_ui.run)
             lv = pv_ui.beat ? 1.0f : 0.45f;
@@ -1465,6 +1600,7 @@ void vibe_on_draw(uint16_t *fb)
     store_job();
     live_job();
     files_poll();
+    media_scan();
     file_job();
     vg_begin(fb);
     lights();
