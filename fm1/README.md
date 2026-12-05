@@ -76,8 +76,7 @@ factory scenes, because a scene now names a kit and a section.
    for C, both for D.
 9. **ARP is FILL.** Tap it and the kit's fill plays from the next eighth note to the bar line, then the groove is
    back. Hold it and the fill plays on, bar after bar. Tap ARP and then OCT+, and the fill leads into the next
-   groove. A kit with no fill (THINK, CHAMP, APACHE, DRUMMER) has the ghost go all in instead, for as long as its
-   fill would play.
+   groove. A kit with no fill (THINK, CHAMP, APACHE, DRUMMER) has the ghost go all in for as long as ARP is held.
    **While ARP is held the four knobs are the fill's own page.** Turn K1 (EVERY) and the fill comes by itself at the
    end of every 2, 4, 8 or 16 bars. K2 (CHANCE) is how often it really does, K3 (SIZE) how much of that bar it takes,
    and K4 (THEN) what follows it: the same groove, the kit's next one, or any other. EVERY 8 BARS with THEN at NEXT

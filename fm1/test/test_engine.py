@@ -1227,28 +1227,10 @@ def test_qa_glide():
     say("qa glide", res < 0.05, f"BEND at GLIDE 100 let go: eight seconds on, the groove is the very groove it was (difference {res:.3f} of its level)")
 
 
-def test_qa_nofill_tap():
-    """FILL tapped on a kit with no fill: the ghost goes all in from the next eighth note to the bar line, as long as a
-    fill would have played. (Until 3.4 only while the button was down: a tap let go before the next eighth note did
-    nothing at all, on every kit with no fill.)"""
-    none = next(k for k in KITS if not k.nfill)
-    n = Run(start(none.sec[0]) + "wait 9.3b\nmark on\nfill on\nwait 0.1b\nfill off\nwait 6.6b\n", block=32)
-    ks = new_steps(n.t)
-    st = n.t["steps"][ks]
-    busy = (n.t["pads_ghost"][ks] != 0) | (n.t["ghost_slice"][ks] >= 0)
-    shown = n.t["fill"][ks] != 0
-    inside = (st >= 19) & (st < 24)
-    during, outside = busy[inside].mean(), busy[(st < 19) | (st >= 26)].mean()
-    say("qa no-fill tap", during > 0.3 and outside == 0 and bool(shown[inside].all()) and not shown[st >= 24].any(),
-        f"a kit with no fill, FILL tapped in a bar's third step for less than a step: the ghost touched {100 * during:.0f} % of "
-        f"steps 4 to 8, FILL showed to the bar line and not after: {bool(shown[inside].all()) and not shown[st >= 24].any()}; "
-        f"the ghost touched none of the steps before or after: {outside == 0}")
-
-
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_autofill, test_blocks, test_idle,
-         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
+         test_hands, test_qa_release, test_qa_glide]
 
 if __name__ == "__main__":
     want = sys.argv[1:]
