@@ -76,6 +76,7 @@ void pv_ev_fill(int on);                 /* FILL: the kit's fill, from the next 
 void pv_ev_tape(void);                   /* REC: grab, or add a layer */
 void pv_ev_wipe(void);
 void pv_ev_scene(const int16_t *v, int now);   /* v[P_COUNT] stays valid; loads on the next bar, or at once */
+int pv_scene_pending(void);                    /* 1 while a scene waits for the bar (pv_val is still the old one's) */
 void pv_ev_reset(const int16_t *v);      /* back to v at once: the keys, KEEP, the ghost, tails and all */
 /* the same two from the hands: they do what pv_ev_key and pv_ev_pad do */
 void pv_hand_key(int slice, int down, int vel);

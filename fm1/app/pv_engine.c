@@ -33,6 +33,8 @@ static inline float fsin(float ph)                         /* ph in turns, any v
     ph -= (float)(int)ph;
     if (ph < 0.0f)
         ph += 1.0f;
+    if (ph >= 1.0f)                                  /* (-1e-9 + 1 rounds to 1.0: SIN[i + 1] would be SIN[1025]) */
+        ph = 0.0f;
     float x = ph * 1024.0f;
     int i = (int)x;
     return SIN[i] + (SIN[i + 1] - SIN[i]) * (x - (float)i);
@@ -1972,6 +1974,7 @@ void pv_ev_scene(const int16_t *v, int now)
         scene_due = 1;
     }
 }
+int pv_scene_pending(void) { return scene_due != 0; }
 void pv_ev_reset(const int16_t *v)
 {
     scene_ptr = v;
@@ -2662,6 +2665,10 @@ static inline float dl_read(const float *b, int size, int w, float d)
     if (rp < 0.0f)
         rp += (float)size;
     i0 = (int)rp;
+    if (i0 >= size) {                                /* (-1e-6 + size rounds to size: one past the line) */
+        i0 -= size;
+        rp -= (float)size;
+    }
     i1 = i0 + 1 >= size ? 0 : i0 + 1;
     return b[i0] + (b[i1] - b[i0]) * (rp - (float)i0);
 }
@@ -3124,6 +3131,10 @@ static void colours(float *l, float *r, int n)
                     if (rp < 0.0f)
                         rp += (float)CB_N;
                     a = (int)rp;
+                    if (a >= CB_N) {                 /* (as dl_read: a rounding up to the end is the start) */
+                        a -= CB_N;
+                        rp -= (float)CB_N;
+                    }
                     f = rp - (float)a;
                     b = a + 1 >= CB_N ? 0 : a + 1;
                     d = cb_buf[c][a] + (cb_buf[c][b] - cb_buf[c][a]) * f;
@@ -3171,6 +3182,7 @@ static void colours(float *l, float *r, int n)
                     rp += (float)EC_N;
                 a = (int)rp;
                 f = rp - (float)a;
+                a &= EC_N - 1;                       /* (as dl_read: a rounding up to the end is the start) */
                 b = (a + 1) & (EC_N - 1);
                 ta = ((float)ec_buf[a] + ((float)ec_buf[b] - (float)ec_buf[a]) * f) * (1.0f / 32767.0f);
                 rp = (float)ec_w - 2.0f * ec_t - wob;
@@ -3178,6 +3190,7 @@ static void colours(float *l, float *r, int n)
                     rp += (float)EC_N;
                 a = (int)rp;
                 f = rp - (float)a;
+                a &= EC_N - 1;                       /* (as dl_read: a rounding up to the end is the start) */
                 b = (a + 1) & (EC_N - 1);
                 tb = ((float)ec_buf[a] + ((float)ec_buf[b] - (float)ec_buf[a]) * f) * (1.0f / 32767.0f);
                 fb = tb * ec_r * ec_r;

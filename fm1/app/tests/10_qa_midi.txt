@@ -33,3 +33,25 @@ midi 80 3D 00
 wait 3200
 expect pads_on 0
 expect my_marks 0
+# ALL NOTES OFF (CC 123, what a DAW sends when it stops) lets go every slice and black key a MIDI note holds, and
+# leaves a key a finger holds as it is. Until 3.6 it was ignored: a cable pulled mid-note left the effect on.
+midi 90 3C 64
+midi 90 24 64
+key b1 down 100 60
+wait 200
+expect pads_on 2
+expect key_slice 0
+midi B0 7B 00
+wait 200
+expect pads_on 1
+expect key_slice -1
+key b1 up
+wait 200
+expect pads_on 0
+# ALL SOUND OFF (CC 120) the same
+midi 90 3C 64
+wait 200
+expect pads_on 1
+midi B0 78 00
+wait 200
+expect pads_on 0
