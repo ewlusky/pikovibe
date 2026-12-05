@@ -39,7 +39,7 @@ static const uint8_t PK_LAYOUT[PV_SCENES][PV_NKEYS] = {
     /*  2 THINK   */ PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET, SWEEP, PHASE, COMB, ECHO, VERB, REVERSE),
     /*  3 HERO    */ PK_K(ROLL, TRIPLET, BEND, STOP, OCTAVE, SWEEP, CRUSH, PUMP, ECHO, VERB, KILL),
     /*  4 SCORPIO */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, FUZZ, ECHO, VERB, KILL),
-    /*  5 RJ      */ PK_K(ROLL, JAM, CHAOS, STOP, SCRATCH, STRETCH, CRUSH, CHOP, ECHO, VERB, REVERSE),
+    /*  5 RJPASIN */ PK_K(ROLL, JAM, CHAOS, STOP, SCRATCH, STRETCH, CRUSH, CHOP, ECHO, VERB, REVERSE),
     /*  6 BUMP    */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
     /*  7 RUSH    */ PK_K(ROLL, ROLL, LIFE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
     /*  8 WARP    */ PK_K(ROLL, CHAOS, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
@@ -57,7 +57,7 @@ static const struct {
     uint8_t scene, id;
     int16_t v;
 } PK_FACTORY[] = {
-    /* The kits, in the bank's order: 0 AMEN, 1 THINK, 2 HERO, 3 SCORPIO, 4 RJ, 5 BUMP, 6 FATED. P_SECT 0 is groove A.
+    /* The kits, in the bank's order: 0 AMEN, 1 THINK, 2 HERO, 3 SCORPIO, 4 RJPASIN, 5 BUMP, 6 FATED. P_SECT 0 is groove A.
      * (A scene saved by an earlier version with kit 7 or 8 plays the last kit; a section it lacks, the kit's last.) */
     /* 1 AMEN: the defaults */
     /* 2 THINK: the record as it is, a little worn; the kit has no fill, so every four bars the ghost goes all in */
@@ -68,7 +68,7 @@ static const struct {
     {2, P_FEVERY, 2}, {2, P_FTHEN, 1},
     /* 4 SCORPIO: the band, a hand's ghost notes, a fill every four bars */
     {3, P_KIT, 3}, {3, P_TEMPO, 119}, {3, P_GHOST, 20}, {3, P_AGE, 30}, {3, P_DRIVE, 30}, {3, P_HUMAN, 40}, {3, P_FEVERY, 2},
-    /* 5 RJ: RJPasin's guitars over a rolling break, the chords moving through A to D; the ghost in glitches */
+    /* 5 RJPASIN: RJPasin's guitars over a rolling break, the chords moving through A to D; the ghost in glitches */
     {4, P_KIT, 4}, {4, P_TEMPO, 170}, {4, P_GHOST, 45}, {4, P_CUTS, 55}, {4, P_ROLLS, 40}, {4, P_WARPS, 35},
     {4, P_COLORS, 40}, {4, P_FEVERY, 2}, {4, P_FTHEN, 1},
     /* 6 BUMP: late-night jazz on vinyl over a slowed break; a fill every eight bars, and then the next part: a song

@@ -33,7 +33,7 @@ would. And the fill can come by itself (hold ARP: EVERY so many bars, CHANCE, SI
 a kit left alone plays on as a song. 3.5 has new kits, nine of them: the breaks off the records (Think, Apache,
 Scorpio, The Champ, the Funky Drummer), a jazz-hop band and a fast live kit beside the Amen and the funk kit. 3.6 is the bank for the release: seven kits, and all but THINK
 have four grooves, A to D, and a fill the band plays into: the Amen, Think and Scorpio off the records, a chip song
-over a live break (HERO), RJPasin's guitars over a rolling break (RJ), a late-night jazz bump on vinyl (BUMP) and a
+over a live break (HERO), RJPasin's guitars over a rolling break (RJPASIN), a late-night jazz bump on vinyl (BUMP) and a
 game tune over a jungle break (FATED). It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
 in stereo, with recorded drums.
 
@@ -302,7 +302,7 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 | 2 THINK | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | COMB | ECHO | VERB | REVERSE |
 | 3 HERO | ROLL | TRIPLET | BEND | STOP | OCTAVE | SWEEP | CRUSH | PUMP | ECHO | VERB | KILL |
 | 4 SCORPIO | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
-| 5 RJ | ROLL | JAM | CHAOS | STOP | SCRATCH | STRETCH | CRUSH | CHOP | ECHO | VERB | REVERSE |
+| 5 RJPASIN | ROLL | JAM | CHAOS | STOP | SCRATCH | STRETCH | CRUSH | CHOP | ECHO | VERB | REVERSE |
 | 6 BUMP | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
 | 7 RUSH | ROLL | ROLL | LIFE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
 | 8 WARP | ROLL | CHAOS | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
@@ -359,7 +359,7 @@ throw the changes away.
 | 2 | THINK | the Think break at 113, the shouts and the tambourine left in, a little worn; BOUNCE and TRIPLET on the keys; the kit has no fill, so every four bars the ghost goes all in for half a bar |
 | 3 | HERO | the chip song over a live break at 160, driven; TRIPLET, OCTAVE, CRUSH, PUMP and KILL; a fill every four bars and then the next part: left alone it plays the song through |
 | 4 | SCORPIO | the band at 119, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL; the ghost's hits as a hand's (HUMAN 40), a fill every four bars |
-| 5 | RJ | RJPasin's guitars over a rolling break at 170, the chords moving from A to D; JAM, CHAOS, STRETCH, CRUSH, CHOP: the ghost in glitches, and a fill every four bars into the next part |
+| 5 | RJPASIN | RJPasin's guitars over a rolling break at 170, the chords moving from A to D; JAM, CHAOS, STRETCH, CRUSH, CHOP: the ghost in glitches, and a fill every four bars into the next part |
 | 6 | BUMP | late-night jazz on vinyl at 97: upright bass, then the piano, the keys, the trumpet and the guitar over a slowed break; OCTAVE, NOISE and BUILD; every eight bars a fill and then the next part: left alone it plays on as a song |
 | 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), LIFE, RING, CHOP and BUILD; a pattern that moves on fast (DRIFT 60) |
 | 8 | WARP | FATED's B at 186, the game tune bent in time and coloured by the ghost; CHAOS, FM, VOWEL, RING |
@@ -386,7 +386,7 @@ Turning ALGORITHM changes the kit and leaves the tempo where it is.
 | THINK | 113 | A B | no | Lyn Collins, Think (About It): the drums with the tambourine and the shouts; FILL sends the ghost all in |
 | HERO | 160 | A B C D | yes | a chip song (1UP Sample Pack, Hero) over a live break: bass, then keys, organ, synth chords |
 | SCORPIO | 119 | A B C D | yes | Dennis Coffey, Scorpio: A the drums alone, then the congas, bass and guitar come in |
-| RJ | 170 | A B C D | yes | RJPasin's guitar over a rolling drum-and-bass break: rhythm guitar, the lead from C, an octave up at D |
+| RJPASIN | 170 | A B C D | yes | RJPasin's guitar over a rolling drum-and-bass break: rhythm guitar, the lead from C, an octave up at D |
 | BUMP | 97 | A B C D | yes | a late-night bump on vinyl over the Roach Clip break: upright bass, piano, keys, trumpet, guitar |
 | FATED | 193 | A B C D | yes | PPEAK's game tune "fated encounter" over a jungle break |
 

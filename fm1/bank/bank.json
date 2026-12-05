@@ -42,7 +42,7 @@
    "bytes": 124535
   },
   {
-   "name": "RJ5",
+   "name": "RJPASIN",
    "sections": [
     "A",
     "B",
@@ -1197,8 +1197,8 @@
    ]
   },
   {
-   "name": "RJ5 A",
-   "kit": "RJ5",
+   "name": "RJPASIN A",
+   "kit": "RJPASIN",
    "role": "A",
    "file": "RJ5_bpm170/A_beats8.wav",
    "bpm": 170.0,
@@ -1267,8 +1267,8 @@
    ]
   },
   {
-   "name": "RJ5 B",
-   "kit": "RJ5",
+   "name": "RJPASIN B",
+   "kit": "RJPASIN",
    "role": "B",
    "file": "RJ5_bpm170/B_beats8.wav",
    "bpm": 170.0,
@@ -1337,8 +1337,8 @@
    ]
   },
   {
-   "name": "RJ5 C",
-   "kit": "RJ5",
+   "name": "RJPASIN C",
+   "kit": "RJPASIN",
    "role": "C",
    "file": "RJ5_bpm170/C_beats8.wav",
    "bpm": 170.0,
@@ -1407,8 +1407,8 @@
    ]
   },
   {
-   "name": "RJ5 D",
-   "kit": "RJ5",
+   "name": "RJPASIN D",
+   "kit": "RJPASIN",
    "role": "D",
    "file": "RJ5_bpm170/D_beats8.wav",
    "bpm": 170.0,
@@ -1477,8 +1477,8 @@
    ]
   },
   {
-   "name": "RJ5 FILL1",
-   "kit": "RJ5",
+   "name": "RJPASIN FIL",
+   "kit": "RJPASIN",
    "role": "FILL",
    "file": "RJ5_bpm170/FILL1_beats4.wav",
    "bpm": 170.0,

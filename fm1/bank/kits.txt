@@ -18,7 +18,7 @@ B     SCORPIO_bpm119/B_beats8.wav rate=14700
 C     SCORPIO_bpm119/C_beats8.wav rate=11025
 D     SCORPIO_bpm119/D_beats8.wav rate=14700
 FILL  SCORPIO_bpm119/FILL1_beats4.wav rate=11025
-KIT RJ5
+KIT RJPASIN
 A     RJ5_bpm170/A_beats8.wav     rate=14700
 B     RJ5_bpm170/B_beats8.wav     rate=14700
 C     RJ5_bpm170/C_beats8.wav     rate=14700
