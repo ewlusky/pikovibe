@@ -50,6 +50,7 @@ case "$MODE" in
 bank)
     bank ;;
 check)
+    sh "$HERE/app/dicebox-check.sh"     # dicebox (app/db_*.h): copies of ewlusky/fingerpaint dicebox/, never edited here
     "${PYTHON:-python3}" "$HERE/tools/check_map.py"
     "${PYTHON:-python3}" "$HERE/test/test_engine.py" ;;
 prepare)

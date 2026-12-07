@@ -441,7 +441,7 @@ def test_keys():
 
 # ---------------------------------------------------------------- the dice, and the part locks
 def test_dice():
-    """The dice core (app/pv_dice.h) keeps its promises: dicetest.c counts them."""
+    """The dice core (app/db_dice.h, dicebox) keeps its promises: dicetest.c counts them."""
     ok, lines = dicetest()
     bad = [ln for ln in lines if ln.startswith("FAIL")]
     say("dice", ok and not bad, lines[-1] + (": " + "; ".join(bad) if bad else
@@ -773,7 +773,7 @@ M32 = 0xFFFFFFFF
 
 
 def dice_mix(x):
-    """pv_dice.h, written again here: the rules' models roll the engine's dice"""
+    """db_dice.h, written again here: the rules' models roll the engine's dice"""
     x ^= x >> 16
     x = (x * 0x85EBCA6B) & M32
     x ^= x >> 13

@@ -17,9 +17,9 @@
  * three settings and a lock. A key is the same for the player and the ghost: "on" and a depth x (the key's pressure,
  * or what the ghost chose), so whatever the ghost does is something the player could have done. An effect sounds
  * once however many keys hold it: the key pressed last gives it its settings. A lock can be a part lock: the effect
- * is on for some of the beats, which ones by dice that can be played again (pv_dice.h; "the part locks" below). */
+ * is on for some of the beats, which ones by dice that can be played again (db_dice.h; "the part locks" below). */
 #include "pv_engine.h"
-#include "pv_dice.h"
+#include "db_dice.h"                     /* dicebox (ewlusky/fingerpaint dicebox/): the dice, shared by the three firmwares */
 
 void *memset(void *, int, size_t);
 void *memcpy(void *, const void *, size_t);
@@ -757,7 +757,7 @@ static int shuffle_of(int s)
 /* ================================================================ the rules ====================================== */
 /* JAM, WALK, MARKOV, EUCLID, LIFE and CHAOS each choose what a step plays by a rule of their own. One of them is in
  * force at a time: the one whose key counts most (a finger's before a lock's before the ghost's; of two fingers, the
- * later). What they roll comes from the dice (pv_dice.h) and the step alone, so each is a pattern that comes round,
+ * later). What they roll comes from the dice (db_dice.h) and the step alone, so each is a pattern that comes round,
  * not noise: the same dice give the same pattern, and a setting turned back gives back what was there.
  *
  * KEEP and the rules. What a rule played while a finger or the ghost had its key is in the record of the step, and a
@@ -1754,7 +1754,7 @@ static void apply(int n)
 
 /* ================================================================ the part locks ================================= */
 /* A key locked part of the way (K4 between its ends) has its effect on for two, four or six of the eight beats of a
- * two-bar phrase. The dice (pv_dice.h) rank the phrase's beats for the key, each key its own way, and the lock says
+ * two-bar phrase. The dice (db_dice.h) rank the phrase's beats for the key, each key its own way, and the lock says
  * how many from the top are on: more lock adds beats to the ones already there, less takes the same ones away. A
  * ranking is held for PV_LOCK_HOLD phrases at least, so what the dice did is heard again before it changes, and then
  * for as long as DRIFT leaves it (dice_part). They are the pattern's dice: PLAY rolls them, unless PATTERN names them,
