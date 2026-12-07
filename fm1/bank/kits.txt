@@ -1,38 +1,35 @@
-# The public bank: kits anyone may share. AMEN is Cyberworm's royalty-free Amen loops; FUNK, CHIPHERO, DISCO,
-# DNBGTR and BUMP are made in code (pikovibe/kits.c, the VIBE edition's own kits, rendered by tools/kits_render.c);
-# FATED is PPEAK's "fated encounter" (CC BY 4.0) over Cyberworm Amen loops.
 KIT AMEN
 A     cw/cw_amen02_165.wav        bpm=165
 B     cw/cw_amen08_165.wav        bpm=165
 C     cw/cw_amen16_167.wav        bpm=167 from=8
 FILL  cw/cw_amen06_169.wav        bpm=169 from=4
-KIT FUNK
-A     FUNK_bpm113/A_beats8.wav
-B     FUNK_bpm113/B_beats8.wav
-KIT CHIPHERO
-A     CHIPHERO_bpm160/A_beats8.wav    rate=14700
-B     CHIPHERO_bpm160/B_beats8.wav    rate=14700
-C     CHIPHERO_bpm160/C_beats8.wav    rate=14700
-D     CHIPHERO_bpm160/D_beats8.wav    rate=14700
-FILL  CHIPHERO_bpm160/FILL1_beats4.wav rate=14700
-KIT DISCO
-A     DISCO_bpm119/A_beats8.wav   rate=14700
-B     DISCO_bpm119/B_beats8.wav   rate=14700
-C     DISCO_bpm119/C_beats8.wav   rate=11025
-D     DISCO_bpm119/D_beats8.wav   rate=14700
-FILL  DISCO_bpm119/FILL1_beats4.wav rate=14700
-KIT DNBGTR
-A     DNBGUITAR_bpm170/A_beats8.wav     rate=14700
-B     DNBGUITAR_bpm170/B_beats8.wav     rate=14700
-C     DNBGUITAR_bpm170/C_beats8.wav     rate=14700
-D     DNBGUITAR_bpm170/D_beats8.wav     rate=14700
-FILL  DNBGUITAR_bpm170/FILL1_beats4.wav rate=14700
+KIT THINK
+A     THINK_bpm113/A_beats8.wav
+B     THINK_bpm113/B_beats8.wav
+KIT HERO
+A     HERO_bpm160/A_beats8.wav    rate=14700
+B     HERO_bpm160/B_beats8.wav    rate=14700
+C     HERO_bpm160/C_beats8.wav    rate=14700
+D     HERO_bpm160/D_beats8.wav    rate=14700
+FILL  HERO_bpm160/FILL1_beats4.wav rate=11025
+KIT SCORPIO
+A     SCORPIO_bpm119/A_beats8.wav rate=14700
+B     SCORPIO_bpm119/B_beats8.wav rate=14700
+C     SCORPIO_bpm119/C_beats8.wav rate=11025
+D     SCORPIO_bpm119/D_beats8.wav rate=14700
+FILL  SCORPIO_bpm119/FILL1_beats4.wav rate=11025
+KIT RJPASIN
+A     RJ5_bpm170/A_beats8.wav     rate=14700
+B     RJ5_bpm170/B_beats8.wav     rate=14700
+C     RJ5_bpm170/C_beats8.wav     rate=14700
+D     RJ5_bpm170/D_beats8.wav     rate=14700
+FILL  RJ5_bpm170/FILL1_beats4.wav rate=14700
 KIT BUMP
-A     BUMP_bpm97/A_beats8.wav    rate=11025
-B     BUMP_bpm97/B_beats8.wav    rate=11025
-C     BUMP_bpm97/C_beats8.wav    rate=11025
-D     BUMP_bpm97/D_beats8.wav    rate=11025
-FILL  BUMP_bpm97/FILL1_beats4.wav rate=11025
+A     BUMP3_bpm97/A_beats8.wav    rate=11025
+B     BUMP3_bpm97/B_beats8.wav    rate=11025
+C     BUMP3_bpm97/C_beats8.wav    rate=11025
+D     BUMP3_bpm97/D_beats8.wav    rate=11025
+FILL  BUMP3_bpm97/FILL1_beats4.wav rate=11025
 KIT FATED
 A     FATED_bpm193/A_beats8.wav   rate=14700
 B     FATED_bpm193/B_beats8.wav   rate=14700

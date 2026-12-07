@@ -16,7 +16,7 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.7, the public release: 3.6.1's engine, controls and scenes with a bank that anyone may share (see the change list at the end). Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+This is version 3.6.1, the release: 3.6's kits and scenes, with the fixes of a QA pass (see the change list at the end). Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
 of its own. 3.1 turned its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
@@ -31,11 +31,10 @@ the dice a page of their own (LFO twice): what the ghost, the rules and the part
 number, PHRASE long, that moves on as fast as DRIFT says, from never to always, and HUMAN plays its hits as a hand
 would. And the fill can come by itself (hold ARP: EVERY so many bars, CHANCE, SIZE, and THEN the next groove), so
 a kit left alone plays on as a song. 3.5 has new kits, nine of them: the breaks off the records (Think, Apache,
-Scorpio, The Champ, the Funky Drummer), a jazz-hop band and a fast live kit beside the Amen and the funk kit. 3.6 settled on seven kits, all but the second
-with four grooves, A to D, and a fill the band plays into; it carried breaks off records and stems from sample
-packs, which are not ours to share. 3.7 keeps the seven places and fills them with kits that are: Cyberworm's
-royalty-free Amen loops (AMEN), five kits made in code, the VIBE edition's own (FUNK, a chip song CHIPHERO, DISCO,
-drum and bass with a guitar DNBGTR, a dusty BUMP), and PPEAK's game tune over the Amen (FATED). It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
+Scorpio, The Champ, the Funky Drummer), a jazz-hop band and a fast live kit beside the Amen and the funk kit. 3.6 is the bank for the release: seven kits, and all but THINK
+have four grooves, A to D, and a fill the band plays into: the Amen, Think and Scorpio off the records, a chip song
+over a live break (HERO), RJPasin's guitars over a rolling break (RJPASIN), a late-night jazz bump on vinyl (BUMP) and a
+game tune over a jungle break (FATED). It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
 in stereo, with recorded drums.
 
 ## Install
@@ -80,7 +79,7 @@ factory scenes, because a scene now names a kit and a section.
    for C, both for D.
 9. **ARP is FILL.** Tap it and the kit's fill plays from the next eighth note to the bar line, then the groove is
    back. Hold it and the fill plays on, bar after bar. Tap ARP and then OCT+, and the fill leads into the next
-   groove. A kit with no fill (FUNK) has the ghost go all in for as long as ARP is held (a quick tap: for the next
+   groove. A kit with no fill (THINK) has the ghost go all in for as long as ARP is held (a quick tap: for the next
    eighth note).
    **While ARP is held the four knobs are the fill's own page.** Turn K1 (EVERY) and the fill comes by itself at the
    end of every 2, 4, 8 or 16 bars. K2 (CHANCE) is how often it really does, K3 (SIZE) how much of that bar it takes,
@@ -301,10 +300,10 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 | Scene | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 AMEN | ROLL | BEND | STOP | SCRATCH | STRETCH | SWEEP | CRUSH | COMB | ECHO | VERB | REVERSE |
-| 2 FUNK | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | COMB | ECHO | VERB | REVERSE |
-| 3 CHIPHERO | ROLL | TRIPLET | BEND | STOP | OCTAVE | SWEEP | CRUSH | PUMP | ECHO | VERB | KILL |
-| 4 DISCO | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
-| 5 DNBGTR | ROLL | JAM | CHAOS | STOP | SCRATCH | STRETCH | CRUSH | CHOP | ECHO | VERB | REVERSE |
+| 2 THINK | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | COMB | ECHO | VERB | REVERSE |
+| 3 HERO | ROLL | TRIPLET | BEND | STOP | OCTAVE | SWEEP | CRUSH | PUMP | ECHO | VERB | KILL |
+| 4 SCORPIO | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
+| 5 RJPASIN | ROLL | JAM | CHAOS | STOP | SCRATCH | STRETCH | CRUSH | CHOP | ECHO | VERB | REVERSE |
 | 6 BUMP | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
 | 7 RUSH | ROLL | ROLL | LIFE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
 | 8 WARP | ROLL | CHAOS | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
@@ -358,18 +357,18 @@ throw the changes away.
 | | Scene | What it is |
 |---|---|---|
 | 1 | AMEN | the AMEN kit at 165, a little ghost |
-| 2 | FUNK | the funk beat at 113, plucked bass and organ, a little worn; BOUNCE and TRIPLET on the keys; the kit has no fill, so every four bars the ghost goes all in for half a bar |
-| 3 | CHIPHERO | the chip song at 160, driven; TRIPLET, OCTAVE, CRUSH, PUMP and KILL; a fill every four bars and then the next part: left alone it plays the song through |
-| 4 | DISCO | four on the floor at 119, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL; the ghost's hits as a hand's (HUMAN 40), a fill every four bars |
-| 5 | DNBGTR | a rolling break, a reese bass and a plucked guitar at 170, the parts coming in from A to D; JAM, CHAOS, STRETCH, CRUSH, CHOP: the ghost in glitches, and a fill every four bars into the next part |
-| 6 | BUMP | a swung, dusty beat at 97, upright bass and electric piano; OCTAVE, NOISE and BUILD; every eight bars a fill and then the next part: left alone it plays on as a song |
+| 2 | THINK | the Think break at 113, the shouts and the tambourine left in, a little worn; BOUNCE and TRIPLET on the keys; the kit has no fill, so every four bars the ghost goes all in for half a bar |
+| 3 | HERO | the chip song over a live break at 160, driven; TRIPLET, OCTAVE, CRUSH, PUMP and KILL; a fill every four bars and then the next part: left alone it plays the song through |
+| 4 | SCORPIO | the band at 119, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL; the ghost's hits as a hand's (HUMAN 40), a fill every four bars |
+| 5 | RJPASIN | RJPasin's guitars over a rolling break at 170, the chords moving from A to D; JAM, CHAOS, STRETCH, CRUSH, CHOP: the ghost in glitches, and a fill every four bars into the next part |
+| 6 | BUMP | late-night jazz on vinyl at 97: upright bass, then the piano, the keys, the trumpet and the guitar over a slowed break; OCTAVE, NOISE and BUILD; every eight bars a fill and then the next part: left alone it plays on as a song |
 | 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), LIFE, RING, CHOP and BUILD; a pattern that moves on fast (DRIFT 60) |
 | 8 | WARP | FATED's B at 186, the game tune bent in time and coloured by the ghost; CHAOS, FM, VOWEL, RING |
-| 9 | SWUNG | BUMP's C at 100, swung further; EUCLID, WAH, UNISON, PUMP, HALF; HUMAN 60, and a fill at the end of six in ten of its four bars |
-| 10 | WIDE | DISCO's D at 112, the whole band, wide and worn; WOW, WAH, PHASE, PAN |
+| 9 | SWUNG | BUMP's C at 100, the trumpet, swung; EUCLID, WAH, UNISON, PUMP, HALF; HUMAN 60, and a fill at the end of six in ten of its four bars |
+| 10 | WIDE | SCORPIO's D at 112, the whole band, wide and worn; WOW, WAH, PHASE, PAN |
 | 11 | DUB | the AMEN at 140 in echoes; PHASE, FLANGE, COMB, KILL |
-| 12 | MASH | CHIPHERO at 180, the ghost nearly all in; JAM, WALK, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and another part |
-| 13 | TAPE | DISCO's B at 119, the band in bends, brakes and scratches; WOW and FLANGE; a phrase of sixteen bars |
+| 12 | MASH | HERO at 180, the ghost nearly all in; JAM, WALK, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and another part |
+| 13 | TAPE | SCORPIO's B at 119, the band in bends, brakes and scratches; WOW and FLANGE; a phrase of sixteen bars |
 | 14 | GLITCH | the AMEN's C at 160: grains and crushed rolls; MARKOV, LIFE, FM, RING, CHOP, KILL; PATTERN 14 with DRIFT at 0: two bars the dice wrote once, the same at every PLAY |
 | 15 | HALF | the AMEN at 84, half speed and an octave down; FUZZ and OCTAVE |
 | 16 | BLANK | the AMEN with no ghost: yours to shape |
@@ -384,21 +383,19 @@ Turning ALGORITHM changes the kit and leaves the tempo where it is.
 
 | Kit | Played at | Grooves | Fill | What it is |
 |---|---|---|---|---|
-| AMEN | 165 | A B C | yes | three cuts of the Amen, from Cyberworm's royalty-free loops |
-| FUNK | 113 | A B | no | a dry funk beat, plucked bass, organ; FILL sends the ghost all in |
-| CHIPHERO | 160 | A B C D | yes | a chip song: square bass, arpeggios, a lead with slides and late vibrato |
-| DISCO | 119 | A B C D | yes | four on the floor, octave bass, electric piano |
-| DNBGTR | 170 | A B C D | yes | a rolling break, a reese bass, a plucked guitar |
-| BUMP | 97 | A B C D | yes | a swung, dusty beat, upright bass, electric piano |
-| FATED | 193 | A B C D | yes | PPEAK's game tune "fated encounter" over Cyberworm's Amen loops |
+| AMEN | 165 | A B C | yes | three cuts of the Amen |
+| THINK | 113 | A B | no | Lyn Collins, Think (About It): the drums with the tambourine and the shouts; FILL sends the ghost all in |
+| HERO | 160 | A B C D | yes | a chip song (1UP Sample Pack, Hero) over a live break: bass, then keys, organ, synth chords |
+| SCORPIO | 119 | A B C D | yes | Dennis Coffey, Scorpio: A the drums alone, then the congas, bass and guitar come in |
+| RJPASIN | 170 | A B C D | yes | RJPasin's guitar over a rolling drum-and-bass break: rhythm guitar, the lead from C, an octave up at D |
+| BUMP | 97 | A B C D | yes | a late-night bump on vinyl over the Roach Clip break: upright bass, piano, keys, trumpet, guitar |
+| FATED | 193 | A B C D | yes | PPEAK's game tune "fated encounter" over a jungle break |
 
-FUNK, CHIPHERO, DISCO, DNBGTR and BUMP are the VIBE edition's kits made in code (`pikovibe/kits.c`), played into
-recordings (`tools/kits_render.c`) and cut like the others. Every kit here may be shared. A fill is a transition:
-the band plays into it. AMEN and FUNK are kept at 22,050 Hz; the others at 14,700 Hz; BUMP, dusty by
-design, and DISCO's C, with little above 5.5 kHz, at 11,025 Hz. A scene saved by an earlier version plays the kit now in its place (kit 7 or 8:
-the last kit), and FX held with SAVE held brings the factory scenes of this version. The owner's own build of 3.6.1,
-with breaks off records and kits from sample packs, is listed in `bank/kits-owner.txt`; those recordings are not in
-this repository.
+The kits are the ones the repository's owner kept after listening to a hundred and eighteen, picked so that each
+sounds like no other. A fill is a transition: the band plays into it. AMEN and THINK are kept at 22,050 Hz; the
+others at 14,700 Hz, and the darkest parts (BUMP, SCORPIO's C and fill, HERO's fill) at 11,025 Hz, which loses nothing
+they have and makes room for four grooves a kit. A scene saved by an earlier version plays the kit now in its place
+(kit 7 or 8: the last kit), and FX held with SAVE held brings the factory scenes of this version.
 
 Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 
@@ -479,15 +476,7 @@ The dice and the rules owe their ideas to Mr-Roboto's [fm1-tangram](https://gith
 by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte](https://valdlabs.com/) and Ravik
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
-The kits are listed in [bank/SOURCES.md](bank/SOURCES.md): the Amen loops are Dmitriy "Cyberworm" Vasilyev's, offered
-royalty free; "fated encounter" is by PPEAK, under CC BY 4.0.
-
-## Changes in 3.7 (the public bank)
-
-The engine, the controls, the effects and the scenes are 3.6.1's. The bank is new, so that the firmware can be
-shared: the second to sixth kits are made in code (FUNK, CHIPHERO, DISCO, DNBGTR, BUMP in the places of THINK, HERO,
-SCORPIO, RJPASIN and the old BUMP), and FATED's tune now plays over Cyberworm's Amen loops. Each kit has the grooves
-and the fill of the one it replaces, so every scene plays as it did, with the new kit.
+The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
 
 ## Changes in 3.6.1 (the QA pass)
 
