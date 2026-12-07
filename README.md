@@ -9,7 +9,7 @@ There are two editions with one engine:
 
 - **PIKOVIBE for the VIBE FM, 2.0.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
-- **PIKOVIBE for the FM-1, 3.6.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
+- **PIKOVIBE for the FM-1, 3.7** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
 ![PIKOVIBE 2.0 on the VIBE FM](docs/screens.png)
@@ -91,9 +91,9 @@ when it starts, at the FM-1 bank's tempos: drums, a bass and chords of their own
 | 7 | HYPER | 193 | A to D | yes | fast and hard, reese and stabs |
 | 8 | LIVE | | A | | two bars of your input (F3), or a loop you dropped |
 
-**The recorded kits.** The FM-1 edition's seven kits (AMEN, THINK, HERO, SCORPIO, RJPASIN, BUMP and FATED, from
-records and sample packs, cut with fills the band plays into) come as one file,
-[`kits/pikovibe-kits.pvb.wav`](kits/pikovibe-kits.pvb.wav) (740 KB). It is a WAV so that every host takes it: a
+**The recorded kits.** The FM-1 edition's seven kits (AMEN and FATED, Cyberworm's Amen loops and PPEAK's game
+tune over them, and the five kits above played into recordings and cut: FUNK, CHIPHERO, DISCO, DNBGTR and BUMP) come
+as one file, [`kits/pikovibe-kits.pvb.wav`](kits/pikovibe-kits.pvb.wav) (747 KB). It is a WAV so that every host takes it: a
 tenth of a second of silence, and the bank in a chunk of its own. Give it to PIKOVIBE in any of these ways, and
 the recorded kits take the place of the ones made in code (until the firmware starts again):
 
