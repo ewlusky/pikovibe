@@ -40,7 +40,7 @@ expect brk 0
 wait 1500
 wavstop
 expect ghost_marks 0
-# a kit with no fill (the second, FUNK): ARP held, the ghost is all in; let go, it is gone again
+# a kit with no fill (the second, THINK): ARP held, the ghost is all in; let go, it is gone again
 turn ALGO 1
 wait 400
 expect kit 1
