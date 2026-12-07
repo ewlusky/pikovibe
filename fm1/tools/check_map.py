@@ -482,7 +482,7 @@ BREAKS = [
      "P_KIT: on a knob and on buttons, or on neither"),
     ("a factory scene with a kit the bank has not got", "app", "{5, P_KIT, 5}", "{5, P_KIT, 7}", "scene 6: the bank has no kit 8"),
     ("a factory scene with a groove its kit has not got", "app", "{9, P_KIT, 3}, {9, P_SECT, 3}", "{9, P_KIT, 1}, {9, P_SECT, 3}",
-     "scene 10: THINK has no groove D"),
+     "scene 10: FUNK has no groove D"),
     ("a setting and an effect with one name", "map", '"GATE",    PK_PCT,    5, 100, 100', '"ROLL",    PK_PCT,    5, 100, 100',
      "and the effect ROLL share a name"),
     ("two effects with one name", "map", 'X(FX_BOUNCE,  "BOUNCE",', 'X(FX_BOUNCE,  "ROLL",', "two effects share the name ROLL"),

@@ -128,7 +128,7 @@ expect v.SECT 0
 release OCT+
 release OCT-
 expect v.SECT 0
-# a kit with fewer grooves takes its last: the AMEN's C, then THINK, which has A and B
+# a kit with fewer grooves takes its last: the AMEN's C, then FUNK, which has A and B
 tap OCT-
 expect v.SECT 2
 turn ALGO 1
