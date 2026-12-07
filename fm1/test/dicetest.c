@@ -1,11 +1,11 @@
-/* PIKOVIBE for the FM-1 - the dice core (app/pv_dice.h) on the bench: what it promises, counted.
+/* PIKOVIBE for the FM-1 - the dice core (app/db_dice.h) on the bench: what it promises, counted.
  * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
  *
  *   dicetest        a line a promise ("ok ..." or "FAIL ..."), then how many held; exit 1 when one did not */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../app/pv_dice.h"
+#include "../app/db_dice.h"
 
 static int fails, checks;
 static void check(int ok, const char *what, long a, long b)

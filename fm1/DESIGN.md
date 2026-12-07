@@ -55,7 +55,7 @@ Evan asked for "non-deterministic", "probabilistic, generative" playing, after V
 One's stochastic modes, the Hapax's chance effects and Mr-Roboto's fm1-tangram, under his standing rules: one job a
 control, and anything random easy to clear. 3.2 is the first two pieces of that.
 
-**The dice (`app/pv_dice.h`).** One header, whole numbers only, no state. A roll is not the next number out of a
+**The dice (`app/db_dice.h`, dicebox).** One header, whole numbers only, no state. A roll is not the next number out of a
 generator; it is worked out from where it is asked: `dice_roll(lane, a, b)` for a lane (one stream of chance, made
 from the seed and a name) and two numbers, say the bar and the step. That one rule is what makes chance easy to
 live with on an instrument:

@@ -89,7 +89,7 @@ def build():
     os.makedirs(BUILD, exist_ok=True)
     src = [os.path.join(HERE, "pvhost.c"), os.path.join(FM1, "app", "pv_engine.c")]
     if os.path.exists(HOST) and all(os.path.getmtime(HOST) > os.path.getmtime(s) for s in
-                                    src + [os.path.join(FM1, "app", h) for h in ("pv_engine.h", "pv_map.h", "pv_bank.h", "pv_dice.h")]):
+                                    src + [os.path.join(FM1, "app", h) for h in ("pv_engine.h", "pv_map.h", "pv_bank.h", "db_dice.h", "db_ear.h", "db_harm.h", "db_form.h")]):
         return
     cc = os.environ.get("CC", "cc")
     subprocess.run([cc, "-std=c99", "-D_POSIX_C_SOURCE=199309L", "-O2", "-Wall", "-Wextra", "-Werror", "-Wdouble-promotion",

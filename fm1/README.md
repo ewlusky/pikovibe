@@ -22,7 +22,7 @@ of its own. 3.1 turned its ten breaks into six kits with sections: the same drum
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
 lock on is the transpose. 3.2 adds the part lock, the first thing here that plays by chance and is not the ghost: a
 key locked at 25, 50 or 75 % has its effect for that share of the beats, on beats picked by dice that repeat before
-they change (`app/pv_dice.h`, a small set of dice any firmware can use). 3.3 adds six effects that play by a rule
+they change (`app/db_dice.h`, the dice of dicebox, the library of chance FMLOOP and FINGERPAINT share). 3.3 adds six effects that play by a rule
 of their own, the RULE kind at the end of the library: JAM cuts the kit's other grooves in, WALK lets the groove
 wander off and come home, MARKOV plays it again by its own habits, EUCLID spreads its kicks and snares evenly, LIFE
 grows ratchets that live and die, and CHAOS is one knob from a tight loop to no pattern at all. They roll the same
