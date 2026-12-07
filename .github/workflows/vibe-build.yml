@@ -24,6 +24,23 @@ env:
   ZIG_SHA256: d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea
 
 jobs:
+  # the VIBE edition's kits made in code (pikovibe/kits.c) as WAV files, for the FM-1 edition's public bank
+  # (fm1/tools/prep_bank.py): into the log as code-kits.tar.gz
+  kits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The code kits as WAV (tools/kits_render.c)
+        run: |
+          cc -O2 -Wall -o "$RUNNER_TEMP/kits_render" tools/kits_render.c -lm
+          "$RUNNER_TEMP/kits_render" "$RUNNER_TEMP/kits"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/code-kits.tar.gz" kits
+          sha256sum "$RUNNER_TEMP/code-kits.tar.gz"
+          echo "@@FILE code-kits.tar.gz $(wc -c < "$RUNNER_TEMP/code-kits.tar.gz")"; base64 -w 0 "$RUNNER_TEMP/code-kits.tar.gz"; echo; echo "@@END"
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
