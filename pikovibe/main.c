@@ -1422,14 +1422,27 @@ static void draw_steps(void)
 
 /* app.c's picture of an effect, on a key whose effect sounds: dark ink on the key's light */
 static uint32_t ic_fill;
+static int32_t ic_top;                   /* (nothing above it: the key's name is there) */
+static int ic_clip(int32_t *y, int32_t *h)
+{
+    if (*y < ic_top) {
+        *h -= ic_top - *y;
+        *y = ic_top;
+    }
+    return *h > 0;
+}
 static void ic_bright(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)   /* ... or its own colours, unlit */
 {
+    if (!ic_clip(&y, &h))
+        return;
     vg_rect(x, y, w, h, c == C_BLACK ? ic_fill : ((uint32_t)(c >> 11) * 255u / 31u) << 16 | ((uint32_t)(c >> 5 & 63u) * 255u / 63u) << 8 |
             (uint32_t)(c & 31u) * 255u / 31u);
 }
 static void ic_ink(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
 {
     uint32_t lum = (uint32_t)(c >> 11) * 2u + (uint32_t)(c >> 5 & 63u) + (uint32_t)(c & 31u);
+    if (!ic_clip(&y, &h))
+        return;
     vg_rect(x, y, w, h, c == C_BLACK ? ic_fill : lum > 70u ? 0x000000u : 0x6A6A6Au);
 }
 
@@ -1455,6 +1468,7 @@ static void draw_fx(void)
         if (on >> p & 1u) {                      /* it sounds: its picture, moving with the music */
             uint32_t bt = pk_beat8(pl_now);
             ic_fill = lit ? fill : CELL;
+            ic_top = FX_Y + 16;
             pk_icon(lit ? ic_ink : ic_bright, x + 3, FX_Y + 13, 1, fx, (int)(bt >> 8 & 255u), bt >> 16, pv_ui.head, pl_now / 40u);
         } else {
             vg_text(pv_fx[fx].group, x + 1 + w / 2, FX_Y + 19, VG_SMALL, lit ? 0x303030 : DIM, VG_CENTER);

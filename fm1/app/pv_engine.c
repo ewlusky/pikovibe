@@ -3204,7 +3204,8 @@ static void c_level(float *l, float *r, int n)
     } else {
         static const float STEPS[4] = { 4.0f, 2.0f, 1.0f, 0.5f };
         float steps = STEPS[fint(FX_PUMP, 0) & 3], ph = ph_of(steps), dph = dsong / steps;
-        static const float DIPW[4] = { 0.45f, 0.45f, 0.62f, 0.85f }; /* the quick ones dip for more of their step: a stutter */
+        static const float DIPW[4] = { 0.45f, 0.45f, 0.7f, 0.95f };  /* the quick ones dip for more of their step, and come
+                                                                       * back in a line, not a curve: a stutter */
         float depth = a * 0.92f, g = pm_g, t, dw = DIPW[fint(FX_PUMP, 0) & 3];
         int kick = fint(FX_PUMP, 1) & 1, curve = fint(FX_PUMP, 2) & 3;
         for (i = 0; i < n; i++) {
@@ -3221,7 +3222,8 @@ static void c_level(float *l, float *r, int n)
             }
             if (curve == 0) {                              /* DIP: down and back up in under half the time */
                 t = t < dw ? 1.0f - t / dw : 0.0f;
-                t *= t;
+                if (dw < 0.5f)
+                    t *= t;
             }
             else if (curve == 1)                           /* BREATH: down, and slowly all the way back */
                 t = t < 1.0f ? 1.0f - t : 0.0f;
