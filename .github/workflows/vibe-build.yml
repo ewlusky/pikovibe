@@ -1,14 +1,14 @@
 # PIKOVIBE for the VIBE FM (pikovibe/, with the FM-1 edition's app and engine from fm1/app): builds the .wasm with
 # the VIBE FM SDK's own build (Zig 0.13.0's clang) at a pinned SDK commit, runs the SDK's vibe-check and the scripts
 # in vibe-test/ (wasmtest: events in, the display as PNG and the sound as WAV out; bank: the FM-1 bank as
-# pikovibe-kits.pvb.wav on a media source), and prints what came out into the
+# pikovibe-kits.pvb.wav on a media source). The same bank is built into the .wasm (fm1/tools/bank_c.py), and prints what came out into the
 # log (base64 between @@FILE name bytes and @@END), as the FM-1 workflow does. It releases nothing.
 name: vibe-build
 
 on:
   push:
     branches: ['main', 'claude/**']
-    paths: ['.github/workflows/vibe-build.yml', 'pikovibe/**', 'fm1/app/**', 'fm1/bank/**', 'tools/**', 'vibe-test/**']
+    paths: ['.github/workflows/vibe-build.yml', 'pikovibe/**', 'fm1/app/**', 'fm1/bank/**', 'fm1/tools/bank_c.py', 'tools/**', 'vibe-test/**']
   workflow_dispatch:
 
 permissions:
@@ -44,8 +44,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq wabt ffmpeg > /dev/null
 
-      - name: Build
+      - name: Build (the FM-1's nine recorded kits built in, from fm1/bank/bank.bin)
         run: |
+          python3 fm1/tools/bank_c.py fm1/bank/bank.bin pikovibe/pv_bank_data.c ../fm1/app/pv_bank.h
           sh "$RUNNER_TEMP/sdk/tools/build.sh" "$GITHUB_WORKSPACE/pikovibe"
           ls -l "$RUNNER_TEMP/sdk/build/pikovibe.wasm" "$RUNNER_TEMP/sdk/build/pikovibe.zip"
           sha256sum "$RUNNER_TEMP/sdk/build/pikovibe.wasm" "$RUNNER_TEMP/sdk/build/pikovibe.zip"

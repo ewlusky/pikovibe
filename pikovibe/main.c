@@ -125,8 +125,10 @@ static int32_t cv_text(int32_t x, int32_t y, const pk_font_t *f, const char *s, 
 static void cv_blit(uint32_t x, uint32_t y) { (void)x; (void)y; }
 static int32_t text_w(const pk_font_t *f, const char *s) { (void)f; (void)s; return 0; }
 static void lcd_fill(int x, int y, int w, int h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
-const uint8_t pv_bank_data[4] = {0};     /* (app_init's; the VIBE starts the engine with its own bank, vb_start) */
-const uint32_t pv_bank_size = 0;
+/* The FM-1's nine recorded kits, built in: pv_bank_data.c, made from fm1/bank/bank.bin by fm1/tools/bank_c.py before
+ * the build (vibe-build does). Built without it, these stand in and the kits are made in code (kits.c). */
+__attribute__((weak, aligned(4))) const uint8_t pv_bank_data[4] = {0};
+__attribute__((weak)) const uint32_t pv_bank_size = 0;
 
 #define PK_HOST_CLOCK                    /* the host gives its tempo and transport (VIBE_EV_TRANSPORT), not the clock's ticks */
 #include "../fm1/app/app.c"
@@ -582,15 +584,15 @@ static int ends(const char *s, const char *e)
 static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
 static uint32_t rd32(const uint8_t *p) { return rd16(p) | rd16(p + 2) << 16; }
 
-/* the bank in file_buf (n bytes) into the bank that does not play, with LIVE after it; 0 = not a bank */
-static int bank_from_file(uint32_t n, const char *name)
+/* a bank (PVB2, n bytes at src) into bank `to`, with LIVE after it; 0 = not a bank, or no room */
+static int bank_put(uint32_t to, const uint8_t *src, uint32_t n, const char *name)
 {
-    const pv_bank_hdr_t *h = (const pv_bank_hdr_t *)(const void *)file_buf;
-    uint32_t nb, nk, head, off, i, to = bank_cur ^ 1u, shift_by;
+    const pv_bank_hdr_t *h = (const pv_bank_hdr_t *)(const void *)src;
+    uint32_t nb, nk, head, off, i, shift_by;
     uint8_t *m = bank_mem[to];
     pv_brk_t *br;
     pv_kit_t *kt;
-    if (n < 16u || file_buf[0] != 'P' || file_buf[1] != 'V' || file_buf[2] != 'B' || file_buf[3] != '2')
+    if (n < 16u || src[0] != 'P' || src[1] != 'V' || src[2] != 'B' || src[3] != '2')
         return 0;
     nb = h->nbreaks;
     nk = h->nkits;
@@ -599,16 +601,14 @@ static int bank_from_file(uint32_t n, const char *name)
     head = 16u + nb * 256u + nk * 24u;
     if (head > n || n + 256u + 24u + 2u * kits_live_take() + 64u > BANK_CAP)
         return 0;
-    if (bank_req != bank_ack)
-        return 0;
     /* the new table: nb + 1 sections, nk + 1 kits; every offset moves by one section's and one kit's entry */
     shift_by = 256u + 24u;
     memset(m, 0, 16u + (nb + 1u) * 256u + (nk + 1u) * 24u);
-    memcpy(m, file_buf, 16u);
+    memcpy(m, src, 16u);
     br = (pv_brk_t *)(void *)(m + 16);
     kt = (pv_kit_t *)(void *)(br + nb + 1u);
-    memcpy(br, file_buf + 16, nb * 256u);
-    memcpy(kt, file_buf + 16u + nb * 256u, nk * 24u);
+    memcpy(br, src + 16, nb * 256u);
+    memcpy(kt, src + 16u + nb * 256u, nk * 24u);
     for (i = 0; i < nb; i++) {
         if (br[i].adpcm_off < head || br[i].ck_off < head || br[i].adpcm_off + (br[i].len + 1u) / 2u > n
             || br[i].ck_off + (uint32_t)br[i].nck * 4u > n || !br[i].len || !br[i].rate)
@@ -627,7 +627,7 @@ static int bank_from_file(uint32_t n, const char *name)
             if (kt[i].fill[s] >= nb)
                 kt[i].fill[s] = 0;
     }
-    memcpy(m + head + shift_by, file_buf + head, n - head);
+    memcpy(m + head + shift_by, src + head, n - head);
     off = (n + shift_by + 3u) & ~3u;
     off = kits_live(m, off, BANK_CAP, &br[nb], &kt[nk], (uint8_t)nb);
     if (!off)
@@ -641,6 +641,15 @@ static int bank_from_file(uint32_t n, const char *name)
     for (i = 0; i < 23u && name[i]; i++)
         bank_name[to][i] = name[i] >= 'a' && name[i] <= 'z' ? (char)(name[i] - 32) : name[i];
     bank_name[to][i] = 0;
+    return 1;
+}
+
+/* the bank in file_buf (n bytes) into the bank that does not play, and played; 0 = not a bank */
+static int bank_from_file(uint32_t n, const char *name)
+{
+    uint32_t to = bank_cur ^ 1u;
+    if (bank_req != bank_ack || !bank_put(to, file_buf, n, name))
+        return 0;
     bank_next = to;
     VIBE_RELEASE();
     bank_req = bank_req + 1u;
@@ -1086,15 +1095,15 @@ void vibe_on_init(float sample_rate)
     g_sr = sample_rate > 1000.0f ? sample_rate : 48000.0f;
     up2 = g_sr > 50000.0f;
     eng_sr = up2 ? g_sr * 0.5f : g_sr;
-    n = kits_build(bank_mem[0], BANK_CAP);
-    live_kit[0] = ((const pv_bank_hdr_t *)(const void *)bank_mem[0])->nkits - 1;
-    live_brk[0] = ((const pv_bank_hdr_t *)(const void *)bank_mem[0])->nbreaks - 1;
-    {
-        const char *nm = "MADE IN CODE";
+    if (!bank_put(0, pv_bank_data, pv_bank_size, "PIKOVIBE")) {   /* the nine recorded kits, or (built without them) */
+        const char *nm = "MADE IN CODE";                            /* the seven made in code */
+        n = kits_build(bank_mem[0], BANK_CAP);
+        live_kit[0] = ((const pv_bank_hdr_t *)(const void *)bank_mem[0])->nkits - 1;
+        live_brk[0] = ((const pv_bank_hdr_t *)(const void *)bank_mem[0])->nbreaks - 1;
         for (i = 0; nm[i]; i++)
             bank_name[0][i] = nm[i];
+        (void)n;
     }
-    (void)n;
     pl_store_in_n = vibe_store_read("scenes.bin", pl_store_in, (int)sizeof pl_store_in);
     pv_init(bank_mem[0], eng_sr);        /* what app_init does, at the host's rate and on this bank */
     pk_load();

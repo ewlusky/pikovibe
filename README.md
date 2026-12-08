@@ -7,9 +7,9 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.1.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.2.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
-- **PIKOVIBE for the FM-1, 4.0** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
+- **PIKOVIBE for the FM-1, 4.0.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
 ![PIKOVIBE 2.0 on the VIBE FM](docs/screens.png)
@@ -27,6 +27,9 @@ fails the build if it is not heard), a little moving picture of each effect whil
 ghost rests, your hands alone) and KEEP for four, eight or two bars (hold K6). The input now goes through the
 effects and onto the tape (F6 THRU), and SHIFT + F3 records two more bars over the LIVE kit (overdub). SHIFT +
 ENTER (SYNC) stops following the host's tempo, or starts again.
+
+**2.2** plays the FM-1 edition's nine recorded kits from the first press of PLAY: they are built into the
+firmware (1.5 MB in all), so there is nothing to find, drop or load. The sixteen scenes are now exactly the FM-1's.
 
 ## The first minute
 
@@ -87,34 +90,36 @@ the tab line names its effect and says what it does. Then the four values, and t
 
 ## The kits
 
-The firmware holds no recordings (a VIBE FM firmware brings no samples of its own), so it makes seven kits in code
-when it starts, at the FM-1 bank's tempos: drums, a bass and chords of their own, each groove two bars, the fill one.
+The FM-1 edition's nine recorded kits are built in (since 2.2), cut with fills the band plays into, and LIVE after
+them:
 
 | | Kit | Tempo | Grooves | Fill | What it is |
 |---|---|---|---|---|---|
-| 1 | JUNGLE | 165 | A B C | yes | a chopped break, sub bass, a pad |
-| 2 | FUNK | 113 | A B | no | a dry funk beat, plucked bass, organ |
-| 3 | CHIPHERO | 160 | A to D | yes | a chip song: square bass, arpeggios, a lead with slides and late vibrato |
-| 4 | DISCO | 119 | A to D | yes | four on the floor, octave bass, electric piano |
-| 5 | DNBGUITAR | 170 | A to D | yes | a rolling break, a reese bass, a plucked guitar |
-| 6 | BUMP | 97 | A to D | yes | a swung, dusty beat, upright bass, electric piano |
-| 7 | HYPER | 193 | A to D | yes | fast and hard, reese and stabs |
-| 8 | LIVE | | A | | two bars of your input (F3), or a loop you dropped |
+| 1 | AMEN | 165 | A B C | yes | the Amen break |
+| 2 | THINK | 113 | A B | no | the Think break, the shouts and the tambourine left in |
+| 3 | HERO | 160 | A to D | yes | a chip song over a live break, the chords moving from groove to groove |
+| 4 | SCORPIO | 119 | A B C | yes | a band, worn and warm |
+| 5 | RJPASIN | 170 | A to D | yes | guitars over a rolling break, the chords moving from A to D |
+| 6 | BUMP | 97 | A to D | yes | late-night jazz on vinyl over a slowed break |
+| 7 | FATED | 193 | A to D | yes | a game tune over a break |
+| 8 | KENSHIN | 125 | A B C | yes | a guitar over a jazz break, i, iv and v |
+| 9 | APACHE | 116 | A B | no | the Apache break |
+| 10 | LIVE | | A | | two bars of your input (F3), or a loop you dropped |
 
-**The recorded kits.** The FM-1 edition's nine kits (AMEN, THINK, HERO, SCORPIO, RJPASIN, BUMP, FATED, KENSHIN and
-APACHE, from records and sample packs, cut with fills the band plays into) come as one file,
-[`kits/pikovibe-kits.pvb.wav`](kits/pikovibe-kits.pvb.wav) (724 KB). It is a WAV so that every host takes it: a
-tenth of a second of silence, and the bank in a chunk of its own. Give it to PIKOVIBE in any of these ways, and
-the recorded kits take the place of the ones made in code (until the firmware starts again):
+The sixteen scenes are the FM-1's (see [its table](fm1/README.md#scenes)) and play the same kits.
+
+**Another bank.** A bank file (`.pvb.wav`: a tenth of a second of silence and the bank in a chunk of its own, made
+from a bank by `tools/pvb_wav.py`) takes the place of the built-in kits until the firmware starts again. Give it
+to PIKOVIBE in any of these ways:
 
 - **The VIBE**: put it on the card or a USB stick, at the top or in a folder `pikovibe`. It loads when the firmware
   starts or the stick goes in.
 - **The Playground**: drop it onto the page, or add its folder with the page's **Media** button.
 - **The plugin**: drop it onto its window, or put it in the plugin's media folder.
 
-The sixteen scenes are the FM-1's (see [its table](fm1/README.md#scenes)); each plays the kit in its place, so with
-the recorded kits they are exactly the FM-1's. [fm1/bank/SOURCES.md](fm1/bank/SOURCES.md) says where every
-recording comes from.
+[`kits/pikovibe-kits.pvb.wav`](kits/pikovibe-kits.pvb.wav) is the built-in kits as such a file (it is how 2.1 and
+older got them). Built without the bank (see Build), PIKOVIBE makes seven kits in code instead (JUNGLE, FUNK,
+CHIPHERO, DISCO, DNBGUITAR, BUMP, HYPER).
 
 ## LIVE: your own two bars
 
@@ -140,7 +145,7 @@ the tempo is set to it.
 | Sixteen RGB pads | the slices, lit as they sound (white yours, pink the ghost's), or the effect keys, FILL and the grooves |
 | The audio input | LIVE: two bars of what you play become a kit, OVERDUB grows it; THRU puts it through the effects and the tape |
 | Seven encoders, four with rings | the four values of the page (their rings show them), the kit, the scene, the tempo |
-| Media: card, stick, folder, drop | the recorded kits, loops into LIVE |
+| Media: card, stick, folder, drop | another bank, loops into LIVE |
 | The DAW or a MIDI clock | the tempo, start and stop follow it (SYNC) |
 | 96 kHz | runs at any rate the host gives (above 50 kHz the engine runs at half and is brought up) |
 | FOCUS and HOME | every control by DATA and ENTER; HOME shows them all |
@@ -149,9 +154,11 @@ the tempo is set to it.
 
 The `vibe-build` workflow (`.github/workflows/vibe-build.yml`) builds it with the VIBE FM SDK's own build at a
 pinned SDK commit, runs `vibe-check`, and plays the scripts in `vibe-test/` with the SDK's `wasmtest` (the display as
-PNG, the sound as WAV, at 48 and 96 kHz). By hand, with the SDK:
+PNG, the sound as WAV, at 48 and 96 kHz). By hand, with the SDK (the first line builds the kits in, as
+`pikovibe/pv_bank_data.c`, which is not kept in the repository):
 
 ```sh
+python3 /path/to/pikovibe/fm1/tools/bank_c.py /path/to/pikovibe/fm1/bank/bank.bin /path/to/pikovibe/pikovibe/pv_bank_data.c ../fm1/app/pv_bank.h
 sh tools/build.sh /path/to/pikovibe/pikovibe           # -> build/pikovibe.wasm and build/pikovibe.zip
 node tools/vibe-check.mjs build/pikovibe.wasm --manifest /path/to/pikovibe/pikovibe/firmware.json
 python3 /path/to/pikovibe/tools/pvb_wav.py fm1/bank/bank.bin kits/pikovibe-kits.pvb.wav   # the bank as a WAV
@@ -159,7 +166,8 @@ python3 /path/to/pikovibe/tools/pvb_wav.py fm1/bank/bank.bin kits/pikovibe-kits.
 
 `pikovibe/main.c` is the VIBE: it gives the FM-1 app the platform it expects (buttons, keys, knobs, lights, the
 store) and runs the app and the engine in the audio flow, fed by one ring of events from the controls, so the
-engine is never touched by two flows. `pikovibe/kits.c` makes the kits and cuts the LIVE takes.
+engine is never touched by two flows. `pikovibe/kits.c` cuts the LIVE takes (and makes the kits in code when the
+bank is not built in).
 
 ## How it was tested
 

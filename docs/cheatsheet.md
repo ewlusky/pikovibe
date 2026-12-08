@@ -1,6 +1,6 @@
 # PIKOVIBE on one page
 
-A break machine you play with a ghost (after the Pikocore XL). Version 2.1.0 for the VIBE FM. The full manual:
+A break machine you play with a ghost (after the Pikocore XL). Version 2.2.0 for the VIBE FM. The full manual:
 [README](../README.md); every page, effect and scene: [the FM-1 edition's tables](../fm1/README.md#pages-k1-to-k4).
 
 ## Play
@@ -59,10 +59,10 @@ DICE page turn PATTERN one click right to keep the one that plays, DRIFT says ho
 
 ## Kits
 
-Seven made in code (JUNGLE, FUNK, CHIPHERO, DISCO, DNBGUITAR, BUMP, HYPER) and LIVE. The recorded kits of the FM-1
-edition: drop [`pikovibe-kits.pvb.wav`](../kits/pikovibe-kits.pvb.wav) on the Playground or the plugin, add its
-folder with **Media**, or put it on the VIBE's card or stick (at the top or in `pikovibe/`). A WAV loop dropped on
-the page becomes the LIVE kit.
+The FM-1 edition's nine recorded kits, built in: AMEN, THINK, HERO, SCORPIO, RJPASIN, BUMP, FATED, KENSHIN,
+APACHE, and LIVE. Another bank (`.pvb.wav`) dropped on the Playground or the plugin, added with **Media**, or on the
+VIBE's card or stick (at the top or in `pikovibe/`) takes their place. A WAV loop dropped on the page becomes the
+LIVE kit.
 
 ## MIDI
 
