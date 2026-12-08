@@ -689,7 +689,12 @@ static float rp_interval(float *amp, float *st)
         float bend = fbip(FX_ROLL, 1), ramp = fbip(FX_ROLL, 2);
         iv = ROLL_STEPS[idx > 16 ? 16 : idx];
         *st = f_clamp(bend * 2.0f * k, -24.0f, 24.0f);     /* up to two semitones a repeat */
-        *amp = ramp < 0.0f ? f_exp2(ramp * 0.45f * k) : ramp > 0.0f ? f_clamp(1.0f - ramp + ramp * 0.18f * k, 0.12f, 1.0f) : 1.0f;
+        if (ramp != 0.0f) {                                /* RAMP: over the steps since the first repeat, two bars at most */
+            float u = (float)k * iv / (16.0f * (ramp < 0.0f ? -ramp : ramp));
+            *amp = ramp < 0.0f ? f_exp2(-5.0f * u) : f_clamp(0.06f + 0.94f * u, 0.06f, 1.0f);
+        } else {
+            *amp = 1.0f;
+        }
     }
     return iv < lo ? lo : iv;
 }
@@ -1052,7 +1057,7 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
         break;
     }
     case FX_LIFE: {                                        /* a live cell plays its step two, three or four times */
-        uint32_t g = now / (4u << (fint(FX_LIFE, 2) & 3));
+        uint32_t g = now / (16u >> (fint(FX_LIFE, 2) & 3));
         int n = 1 + (int)(fpct(FX_LIFE, 1) * 15.0f + 0.5f);
         if (!RS.lf_cells || RS.lf_seed != rng_seed || RS.lf_n != n) {   /* a colony from the dice, START of the sixteen */
             RS.lf_cells = life_start(n);
@@ -1796,7 +1801,7 @@ static void apply(int n)
     while (t * 2.0f > (float)EC_N - 80.0f)
         t *= 0.5f;
     ec_tgt = t;
-    ec_r = 0.25f + 0.67f * fpct(FX_ECHO, 1);
+    ec_r = fpct(FX_ECHO, 1) * (1.5f - 0.5f * fpct(FX_ECHO, 1)) * 0.9f;   /* REPEATS: one slap to nearly for ever */
     ec_tone = fbip(FX_ECHO, 2);
     ec_wob = f_clamp(0.1f + age, 0.0f, 1.0f) * 9.0f;
     /* VERB */
@@ -1811,7 +1816,7 @@ static void apply(int n)
     }
     vb_damp = 0.08f + 0.9f * (1.0f - fpct(FX_VERB, 1)) * (1.0f - fpct(FX_VERB, 1));
     {
-        static const float GL[4] = { 0.0f, 0.5f, 1.0f, 2.0f };
+        static const float GL[4] = { 0.0f, 1.0f, 0.5f, 0.25f };
         vb_glen = (int)(sps * GL[fint(FX_VERB, 2) & 3] * 0.5f);   /* GATED: in the room's pairs of samples */
     }
     /* the tape loop */
@@ -2523,7 +2528,8 @@ static void c_kill(float *l, float *r, int n)
 }
 
 /* RADIO: one narrow band, driven */
-static float rd1[2], rd2[2];
+static float rd1[2], rd2[2], rd_g = 1.0f, rd_tgt = 1.0f;   /* ... and the station's level as it drops in and out */
+static int rd_left;                      /* ... samples until the station may drop again */
 static void c_radio(float *l, float *r, int n)
 {
     float a = fx_xs[FX_RADIO], g, mk, w, *ch[2];
@@ -2531,20 +2537,33 @@ static void c_radio(float *l, float *r, int n)
     svfc f;
     if (a < 0.002f) {
         rd1[0] = rd1[1] = rd2[0] = rd2[1] = 0.0f;
+        rd_g = rd_tgt = 1.0f;
+        rd_left = 0;
         return;
     }
     svf_set(&f, 300.0f * f_exp2(fpct(FX_RADIO, 0) * 3.6f), 0.7f + fpct(FX_RADIO, 1) * (2.0f + 6.0f * a));
-    g = 1.0f + fpct(FX_RADIO, 2) * 14.0f;
+    g = 1.0f + fpct(FX_RADIO, 2) * fpct(FX_RADIO, 2) * 35.0f;
     mk = 3.5f / (1.0f + fpct(FX_RADIO, 2) * 6.0f);
     w = wet_of(a);
+    {                                                      /* past the middle of GRIT the station drops in and out */
+        float lose = (fpct(FX_RADIO, 2) - 0.5f) * 0.8f;
+        if (rd_left <= 0) {
+            rd_left = 600 + (int)(noise() * 0.5f * 2200.0f + 1100.0f);
+            rd_tgt = lose > 0.0f && noise() * 0.5f + 0.5f < lose ? 0.08f : 1.0f;
+        }
+        rd_left -= n;
+    }
     ch[0] = l;
     ch[1] = r;
     for (k = 0; k < 2; k++) {
-        float *x = ch[k], i1 = rd1[k], i2 = rd2[k], v1, v2;
+        float *x = ch[k], i1 = rd1[k], i2 = rd2[k], v1, v2, rg = rd_g;
         for (i = 0; i < n; i++) {
             SVF_STEP(i1, i2, f, x[i], v1, v2);
-            x[i] += w * (f_tanh(v1 * f.k * g) * mk - x[i]);
+            rg += (rd_tgt - rg) * 0.004f;
+            x[i] += w * (f_tanh(v1 * f.k * g) * mk * rg - x[i]);
         }
+        if (k)
+            rd_g = rg;
         rd1[k] = rest(i1);
         rd2[k] = rest(i2);
     }
@@ -2951,7 +2970,7 @@ static void c_unison(float *l, float *r, int n)
     }
     m = a * 0.75f * (nv == 1 ? 1.0f : nv == 2 ? 0.7f : 0.58f);
     gs = 0.5f + 0.5f * sp;                                 /* a copy of one side: this much on its own side, */
-    go = 0.5f - 0.5f * sp;                                 /* this much on the other */
+    go = 0.5f - 0.75f * sp;                                /* this much on the other (past the middle: turned over) */
     for (i = 0; i < n; i++) {
         float cl = 0.0f, cr = 0.0f;
         un_buf[0][wp] = l[i];
@@ -2999,7 +3018,7 @@ static inline float oc_read(int wp, float ph, int up)
 }
 static void c_octave(float *l, float *r, int n)
 {
-    static const int8_t SHIFT[6] = { -12, -7, -5, 5, 7, 12 }, SEC[7] = { 0, -12, -7, -5, 5, 7, 12 };
+    static const int8_t SHIFT[6] = { -12, -7, -5, 5, 7, 12 }, SEC[7] = { 0, 7, 5, -5, -7, 12, -12 };
     float a = fx_xs[FX_OCTAVE], m, dry, wet, ratio, inc, inc2 = 0.0f, ph = oc_ph, ph2 = oc_ph2, fb = fpct(FX_OCTAVE, 2) * 0.62f, y1 = oc_y;
     int i, wp = oc_w, up, up2 = 0, sec = SEC[fint(FX_OCTAVE, 1) % 7];
     if (a < 0.002f) {
@@ -3073,7 +3092,8 @@ static void c_noise(float *l, float *r, int n)
         if (in < 0.0f)
             in = -in;
         e += (in - e) * (in > e ? 0.2f : 0.002f);
-        g = lvl * (1.0f - ride + ride * (e > 0.2f ? 1.0f : e * 5.0f));
+        g = e < 0.04f ? 0.0f : e > 0.2f ? 1.0f : (e - 0.04f) * 6.25f;
+        g = lvl * (1.0f - ride + ride * 2.2f * g);         /* RIDE: only where the drums hit, and louder there */
         na = noise();
         nb = noise();
         if (type == 1) {                                   /* CRACKLE: dust, and pops now and then */
@@ -3144,10 +3164,10 @@ static void c_level(float *l, float *r, int n)
         pm_g = 1.0f;
         pm_t = 9.0f;
     } else {
-        static const float STEPS[3] = { 4.0f, 2.0f, 1.0f };
-        float steps = STEPS[fint(FX_PUMP, 0) % 3], ph = ph_of(steps), dph = dsong / steps;
-        float depth = a * 0.85f, rel = 0.06f + 0.94f * fpct(FX_PUMP, 2), g = pm_g, t;
-        int kick = fint(FX_PUMP, 1) & 1;
+        static const float STEPS[4] = { 4.0f, 2.0f, 1.0f, 0.5f };
+        float steps = STEPS[fint(FX_PUMP, 0) & 3], ph = ph_of(steps), dph = dsong / steps;
+        float depth = a * 0.85f, g = pm_g, t;
+        int kick = fint(FX_PUMP, 1) & 1, curve = fint(FX_PUMP, 2) & 3;
         for (i = 0; i < n; i++) {
             if (kick) {                                    /* the lows (about 140 Hz): a kick starts it from the top */
                 float lo;
@@ -3156,11 +3176,18 @@ static void c_level(float *l, float *r, int n)
                 if (onset(lo, &pm_ef, &pm_es, 0.999f, 0.0005f) && pm_t > 0.5f)
                     pm_t = 0.0f;
                 pm_t += dsong;
-                t = pm_t / (2.0f * rel);                   /* (CURVE's share of a beat) */
+                t = pm_t * 0.5f;                           /* (a beat from the kick; two with no kick: up again) */
             } else {
-                t = ph / rel;
+                t = ph;
             }
-            t = t < 1.0f ? (1.0f - t) * (1.0f - t) : 0.0f;
+            if (curve == 0)                                /* DIP: down and back up in a third of the time */
+                t = t < 0.34f ? (1.0f - t * 2.94f) * (1.0f - t * 2.94f) : 0.0f;
+            else if (curve == 1)                           /* BREATH: down, and slowly all the way back */
+                t = t < 1.0f ? 1.0f - t : 0.0f;
+            else if (curve == 2)                           /* HOLD: down, and up just before the next */
+                t = t < 0.7f ? 1.0f : t < 0.9f ? (0.9f - t) * 5.0f : 0.0f;
+            else                                           /* BACK: up on the beat, and sinking into the next */
+                t = t < 1.0f ? t * t : t < 2.0f ? 1.0f : 0.0f;
             g += (1.0f - depth * t - g) * 0.03f;
             l[i] *= g;
             r[i] *= g;
@@ -3176,7 +3203,7 @@ static void c_level(float *l, float *r, int n)
         pn_lp[0] = pn_lp[1] = 0.0f;
     } else {
         static const float STEPS[5] = { 8.0f, 4.0f, 2.0f, 1.0f, 0.5f };
-        float steps = STEPS[fint(FX_PAN, 0) % 5], ph = ph_of(steps), dph = dsong / steps, d = a, p = pn_p, sh = fpct(FX_PAN, 1) * 0.9f;
+        float steps = STEPS[fint(FX_PAN, 0) % 5], ph = ph_of(steps), dph = dsong / steps, d = a, p = pn_p, sh = fpct(FX_PAN, 1) * 0.97f;
         int shape = fint(FX_PAN, 2) & 3;
         uint32_t lane = dice_lane(rng_seed, 0x50414E20u);
         for (i = 0; i < n; i++) {
@@ -3200,14 +3227,14 @@ static void c_level(float *l, float *r, int n)
                 t = (float)dice_u16(lane, (uint32_t)((song0 + (float)i * dsong) * 2.0f / steps) & 255u, 0) * (2.0f / 65535.0f) - 1.0f;
             }
             p += (t * d - p) * 0.01f;
-            c = 1.0f - sh * (p < 0.0f ? -p : p);           /* SHADE: the side it leaves, darker */
+            c = 1.0f - sh * (p < 0.0f ? -p : p);           /* SHADE: the side it leaves, darker and less quiet */
             if (p > 0.0f) {
-                pn_lp[0] += c * (l[i] - pn_lp[0]);
-                l[i] = pn_lp[0] * (1.0f - p);
+                pn_lp[0] += c * c * (l[i] - pn_lp[0]);
+                l[i] = pn_lp[0] * (1.0f - p * (1.0f - 0.7f * sh));
                 pn_lp[1] = r[i];
             } else {
-                pn_lp[1] += c * (r[i] - pn_lp[1]);
-                r[i] = pn_lp[1] * (1.0f + p);
+                pn_lp[1] += c * c * (r[i] - pn_lp[1]);
+                r[i] = pn_lp[1] * (1.0f + p * (1.0f - 0.7f * sh));
                 pn_lp[0] = l[i];
             }
             ph += dph;
@@ -3599,8 +3626,8 @@ void pv_verb(int n)
     for (i = 0; i + 1 < n; i += 2) {
         float x = (in[i] + in[i + 1]) * 0.5f, a, y[4], s, ol, orr, e;
         int k, rp;
-        /* GATED: the room open for a sixteenth, an eighth or a beat from each hit (the level leaping over its mean),
-         * and shut hard after */
+        /* GATED: the room open for an eighth, a sixteenth or a thirty-second from each hit (the level leaping over
+         * its mean), and shut hard after */
         e = x < 0.0f ? -x : x;
         vb_es += (e - vb_es) * 0.002f;
         if (vb_glen) {
@@ -3647,8 +3674,9 @@ void pv_verb(int n)
             vb_line[k][vb_w] = x + (y[k] - s) * vb_fb[k];
         if (++vb_w >= VB_N)
             vb_w = 0;
-        ol = (y[0] - y[2] + 0.5f * y[1]) * vb_gate * 0.7f;
-        orr = (y[1] - y[3] + 0.5f * y[2]) * vb_gate * 0.7f;
+        a = vb_gate * (vb_glen ? 1.1f : 0.7f);             /* (gated, the room is a big one) */
+        ol = (y[0] - y[2] + 0.5f * y[1]) * a;
+        orr = (y[1] - y[3] + 0.5f * y[2]) * a;
         vb_wl[i] = (vb_o0l + ol) * 0.5f;
         vb_wl[i + 1] = ol;
         vb_wr[i] = (vb_o0r + orr) * 0.5f;

@@ -202,7 +202,7 @@
 #define PV_FXP(X) \
     X(FX_ROLL,    0, "RATE",     PK_LIST,   0,  12,   6, "1/2|3/8|1/4|3/16|1/8|1/8T|1/16|1/16T|1/32|1/32T|1/64|1/64T|1/128", "how often it repeats; pressure makes it faster") \
     X(FX_ROLL,    1, "BEND",     PK_BI,   -50,  50,   0, "", "each repeat lower (left) or higher (right)") \
-    X(FX_ROLL,    2, "RAMP",     PK_BI,   -50,  50,   0, "", "each repeat quieter (left) or a swell from quiet (right)") \
+    X(FX_ROLL,    2, "RAMP",     PK_BI,   -50,  50,   0, "", "the repeats fade away (left) or swell up from quiet (right), slower further out: up to two bars") \
     X(FX_BOUNCE,  0, "OVER",     PK_LIST,   0,   2,   1, "1/2|1 BAR|2 BARS", "it speeds up over the first half of this and slows down over the second") \
     X(FX_BOUNCE,  1, "TOP",      PK_LIST,   0,   3,   2, "1/16|1/32|1/64|1/128", "the fastest it gets") \
     X(FX_BOUNCE,  2, "BEND",     PK_BI,   -50,  50,   0, "", "the pitch falls (left) or climbs (right) with the speed") \
@@ -247,7 +247,7 @@
     X(FX_KILL,    2, "FLICK",    PK_LIST,   0,   3,   0, "HOLD|1/4|1/8|1/16", "held out, or flicked out and back in time") \
     X(FX_RADIO,   0, "TUNE",     PK_PCT,    0, 100,  50, "", "where the band sits, low to high") \
     X(FX_RADIO,   1, "NARROW",   PK_PCT,    0, 100,  60, "", "how narrow the band is") \
-    X(FX_RADIO,   2, "GRIT",     PK_PCT,    0, 100,  40, "", "how hard the little speaker is driven") \
+    X(FX_RADIO,   2, "GRIT",     PK_PCT,    0, 100,  40, "", "how hard the little speaker is driven; past the middle the station drops in and out") \
     X(FX_FUZZ,    0, "GAIN",     PK_PCT,    0, 100,  60, "", "how hard") \
     X(FX_FUZZ,    1, "BAND",     PK_BI,   -50,  50,   0, "", "only the lows are distorted (left), everything (middle), only the highs (right)") \
     X(FX_FUZZ,    2, "OCTAVE",   PK_PCT,    0, 100,   0, "", "an octave above, as from an octave fuzz") \
@@ -276,26 +276,26 @@
     X(FX_UNISON,  1, "VOICES",   PK_LIST,   0,   2,   0, "2|4|6", "how many copies") \
     X(FX_UNISON,  2, "SPREAD",   PK_PCT,    0, 100,  80, "", "the copies in the middle, or out to the sides") \
     X(FX_OCTAVE,  0, "SHIFT",    PK_LIST,   0,   5,   5, "-12|-7|-5|+5|+7|+12", "the second voice's interval in semitones") \
-    X(FX_OCTAVE,  1, "SECOND",   PK_LIST,   0,   6,   0, "OFF|-12|-7|-5|+5|+7|+12", "a third voice at another interval: a chord") \
+    X(FX_OCTAVE,  1, "SECOND",   PK_LIST,   0,   6,   0, "OFF|+7|+5|-5|-7|+12|-12", "a third voice at another interval: a chord") \
     X(FX_OCTAVE,  2, "CLIMB",    PK_PCT,    0, 100,   0, "", "the voice fed back into itself: it climbs (or falls) on and on") \
     X(FX_CHOP,    0, "RATE",     PK_LIST,   0,   5,   3, "1/4|1/8|1/8T|1/16|1/16T|1/32", "how often it chops") \
     X(FX_CHOP,    1, "RHYTHM",   PK_LIST,   0,   3,   0, "EVEN|3-3-2|OFFBEAT|DICE", "every piece, x..x..x., the offbeats, or a rhythm the dice wrote") \
     X(FX_CHOP,    2, "SOFT",     PK_PCT,    0, 100,   0, "", "hard edges, or a tremolo") \
-    X(FX_PUMP,    0, "RATE",     PK_LIST,   0,   2,   1, "1/2|1/4|1/8", "how often it ducks") \
+    X(FX_PUMP,    0, "RATE",     PK_LIST,   0,   3,   1, "1/2|1/4|1/8|1/16", "how often it ducks") \
     X(FX_PUMP,    1, "SOURCE",   PK_LIST,   0,   1,   0, "BEAT|KICKS", "it ducks on the beat (RATE), or under the kicks that really play") \
-    X(FX_PUMP,    2, "CURVE",    PK_PCT,    0, 100,  50, "", "how long it stays down: a quick dip, or a long breath") \
+    X(FX_PUMP,    2, "CURVE",    PK_LIST,   0,   3,   0, "DIP|BREATH|HOLD|BACK", "a quick dip, a long breath, held down until just before the next, or backwards: it sinks into the next beat") \
     X(FX_PAN,     0, "RATE",     PK_LIST,   0,   4,   3, "1 BAR|1/2|1/4|1/8|1/16", "one trip there and back lasts this long") \
-    X(FX_PAN,     1, "SHADE",    PK_PCT,    0, 100,   0, "", "the side it leaves goes dark, as a speaker turning away") \
+    X(FX_PAN,     1, "SHADE",    PK_PCT,    0, 100,   0, "", "the side it leaves goes dark instead of quiet, as a speaker turning away") \
     X(FX_PAN,     2, "SHAPE",    PK_LIST,   0,   3,   0, "SMOOTH|HARD|HITS|DICE", "gliding, jumping, a side for each hit, or a place the dice pick") \
     X(FX_NOISE,   0, "TYPE",     PK_LIST,   0,   3,   0, "HISS|CRACKLE|BURSTS|RISER", "tape hiss, vinyl, bursts on the backbeat, or a whoosh that climbs while held") \
     X(FX_NOISE,   1, "COLOR",    PK_BI,   -50,  50,  20, "", "dark (left) or bright (right)") \
-    X(FX_NOISE,   2, "RIDE",     PK_PCT,    0, 100,  50, "", "steady (0), or only where the drums are (100)") \
+    X(FX_NOISE,   2, "RIDE",     PK_PCT,    0, 100,   0, "", "steady (0), or only where the drums hit, and louder there (100)") \
     X(FX_ECHO,    0, "TIME",     PK_LIST,   0,   4,   3, "1/16|1/8T|1/8|3/16|1/4", "the time between repeats") \
-    X(FX_ECHO,    1, "REPEATS",  PK_PCT,    0, 100,  55, "", "how long it goes on") \
+    X(FX_ECHO,    1, "REPEATS",  PK_PCT,    0, 100,  55, "", "how long it goes on: one slap (0) to nearly for ever") \
     X(FX_ECHO,    2, "TONE",     PK_BI,   -50,  50, -15, "", "every repeat darker (left) or thinner (right), the first too") \
     X(FX_VERB,    0, "SIZE",     PK_PCT,    0, 100,  55, "", "the room's size") \
     X(FX_VERB,    1, "DAMP",     PK_PCT,    0, 100,  50, "", "how fast the highs die") \
-    X(FX_VERB,    2, "GATED",    PK_LIST,   0,   3,   0, "OFF|1/16|1/8|1/4", "the room cut off this long after each hit: the gated snare") \
+    X(FX_VERB,    2, "GATED",    PK_LIST,   0,   3,   0, "OFF|1/8|1/16|1/32", "the room, bigger, cut off this long after each hit: the gated snare") \
     X(FX_JAM,     0, "CHANCE",   PK_PCT,    0, 100,  40, "", "how often another groove cuts in") \
     X(FX_JAM,     1, "REACH",    PK_LIST,   0,   2,   1, "NEXT|ANY|FILLS", "the kit's next groove, any of its grooves, or its fills as well") \
     X(FX_JAM,     2, "SIZE",     PK_LIST,   0,   3,   1, "1/8|1/4|1/2|1 BAR", "how long each visit lasts") \
@@ -310,7 +310,7 @@
     X(FX_EUCLID,  2, "TURN",     PK_NUM,    0,  15,   0, "", "the pattern starts this many steps later") \
     X(FX_LIFE,    0, "RULE",     PK_LIST,   0,   5,   3, "30|54|90|110|150|184", "how a cell's neighbours decide whether it lives: 30 wild, 90 and 150 in mirrors, 110 in clumps, 184 marches along the bar") \
     X(FX_LIFE,    1, "START",    PK_PCT,    0, 100,  25, "", "how many cells are alive to begin with") \
-    X(FX_LIFE,    2, "RATE",     PK_LIST,   0,   3,   1, "1/2|1 BAR|2 BARS|4 BARS", "how often the colony moves on a generation") \
+    X(FX_LIFE,    2, "RATE",     PK_LIST,   0,   3,   1, "2 BARS|1 BAR|1/2|1/4", "how often the colony moves on a generation") \
     X(FX_CHAOS,   0, "CHAOS",    PK_PCT,    0, 100,  35, "", "one slice (0), two, four, then no pattern at all") \
     X(FX_CHAOS,   1, "SPAN",     PK_LIST,   0,   3,   1, "1/4|1/2|1 BAR|2 BARS", "the stretch of the groove it picks from, around where the groove is") \
     X(FX_CHAOS,   2, "SIZE",     PK_LIST,   0,   1,   0, "1/8|1/4", "how long each pick lasts")
