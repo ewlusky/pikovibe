@@ -147,10 +147,10 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 |---|---|
 | PLAY | Start and stop. Every start rolls new dice, unless the DICE page's PATTERN names one |
 | REC | Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop |
-| SEL | Tap tempo |
-| SEQ | KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free |
+| SEL | Tap tempo. Hold: SYNC on or off. On (as it starts), a MIDI clock that comes in sets the tempo and keeps the bars in line, and its START and STOP start and stop |
+| SEQ | KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free. Hold: KEEP four bars, hold again eight, then two: the bars up to the press |
 | ARP | FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead. While it is held the knobs are the FILL page: the fill that comes by itself |
-| FX | Every lock lets go, the part locks too |
+| FX | Every lock lets go, the part locks too. Hold: PLAIN, the bare break: the ghost goes quiet and KEEP lets go, and every knob stays where it is. Hold again, or turn GHOST: the ghost is back |
 | HOME | PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again |
 | LFO | GHOST page. Again: the DICE page |
 | ENV | FEEL page |

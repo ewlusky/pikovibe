@@ -90,7 +90,8 @@
 /* What a button can do. A button is in PV_BUTTONS once; an action is on one button only. */
 #define PV_ACTIONS(X) \
     X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_KEEP) X(A_FILL) X(A_UNLOCK) X(A_RESET) X(A_SAVE) \
-    X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_SECT_DN) X(A_SECT_UP)
+    X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_SECT_DN) X(A_SECT_UP) \
+    X(A_PLAIN) X(A_KEEPLEN) X(A_SYNC)
 
 /* The fourteen buttons (plat.h's B_*): what a press does, what holds for as long as the button is down, what a long
  * hold does (PV_HOLD_MS). A button with a "while held" job does its press job on release, and only when nothing was
@@ -99,10 +100,10 @@
 #define PV_BUTTONS(X) \
     X(B_PLAY,  "PLAY",  A_PLAY,     A_NONE,  A_NONE,  "Start and stop. Every start rolls new dice, unless the DICE page's PATTERN names one") \
     X(B_REC,   "REC",   A_TAPE,     A_NONE,  A_WIPE,  "Tape: grab the last bars as a loop. Again: add a layer, again: the layer is done. Hold: wipe the loop") \
-    X(B_SEL,   "SEL",   A_TAP,      A_NONE,  A_NONE,  "Tap tempo") \
-    X(B_SEQ,   "SEQ",   A_KEEP,     A_NONE,  A_NONE,  "KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free") \
+    X(B_SEL,   "SEL",   A_TAP,      A_NONE,  A_SYNC,  "Tap tempo. Hold: SYNC on or off. On (as it starts), a MIDI clock that comes in sets the tempo and keeps the bars in line, and its START and STOP start and stop") \
+    X(B_SEQ,   "SEQ",   A_KEEP,     A_NONE,  A_KEEPLEN, "KEEP: the last two bars of cuts and keys, the ghost's and yours, go round and round. Again: free. Hold: KEEP four bars, hold again eight, then two: the bars up to the press") \
     X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead. While it is held the knobs are the FILL page: the fill that comes by itself") \
-    X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_NONE,  "Every lock lets go, the part locks too") \
+    X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_PLAIN, "Every lock lets go, the part locks too. Hold: PLAIN, the bare break: the ghost goes quiet and KEEP lets go, and every knob stays where it is. Hold again, or turn GHOST: the ghost is back") \
     X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again") \
     X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page. Again: the DICE page") \
     X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \

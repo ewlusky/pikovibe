@@ -437,6 +437,8 @@ static uint32_t key_seq[PV_NKEYS], key_n;    /* the order they were pressed in *
 static uint8_t fx_on[FX_COUNT];
 static float fx_x[FX_COUNT], fx_xs[FX_COUNT];
 static uint8_t kept;
+static uint8_t plain;                    /* PLAIN: the ghost quiet, whatever GHOST says */
+static volatile float clk_bpm;           /* a MIDI clock's tempo, fine; 0: none, TEMPO rules */
 static uint32_t keep_t;                  /* the step KEEP took its two bars at */
 /* FILL: the button is down; a press no step has seen yet; the kit's fill plays (to the bar line); which of its fills;
  * the kit has none, so the ghost goes all in instead */
@@ -495,7 +497,12 @@ typedef struct {
 #define PA_AMP 0x08u                     /* its level was its key's depth */
 #define PA_WHO(a) ((int)(((a) >> 4) & 3u) - 1)   /* how the slice started (trig_slice_at's who), -1: the ghost's own way */
 #define PA_RAT(a) ((a) & 7u)             /* the step played this many times, 0: once */
-static pstep_t hist[32], pat[PV_NSL], rec, prec;
+#define KEEP_MAX 64u                     /* KEEP's longest: eight bars */
+#define HIST_N 128u                      /* the steps remembered: KEEP's longest, and room for the hold that asks for it */
+static pstep_t hist[HIST_N], pat[KEEP_MAX], rec, prec;
+static uint32_t keep_n = 16u;            /* KEEP: how many steps it takes, 16, 32 or 64 (two, four or eight bars) */
+static uint32_t keep_at;                 /* the step SEQ was last pressed at */
+#define KM (keep_n - 1u)
 static uint8_t prec_any;
 
 /* a scene on its way */
@@ -800,7 +807,7 @@ typedef struct {
     uint8_t eu_k;                        /* EUCLID: which of the groove's kicks and snares is next */
     uint8_t lf_n;                        /* LIFE: how many cells it began with */
 } rstate_t;
-static rstate_t RS, rs_hist[PV_NSL], rs_keep;   /* now; as each of the last sixteen steps began; as KEEP's two bars began */
+static rstate_t RS, rs_hist[HIST_N], rs_keep;   /* now; as each of the last steps began; as KEEP's bars began */
 static uint8_t rl_lock;                  /* the rule in force is a lock's alone: KEEP has nothing to keep of it, it stays on */
 static float rl_x;                       /* ... and how deep its key is held */
 static int8_t mk_brk = -1;               /* MARKOV: the section it has learnt */
@@ -830,7 +837,7 @@ static void rules_clear(void)                              /* PLAY and RESET: ev
     RS.fx = -1;
     RS.ch_off = -1;
     RS.wk_ph = RS.eu_ph = 0xFF;
-    for (int i = 0; i < PV_NSL; i++)
+    for (uint32_t i = 0; i < HIST_N; i++)
         rs_hist[i] = RS;
     rs_keep = RS;
     rat_n = rat_k = 0;
@@ -848,7 +855,7 @@ static inline uint32_t rule_p(float p)                     /* a chance 0..1 as t
     return p <= 0.0f ? 0u : p >= 1.0f ? 65536u : (uint32_t)(p * 65536.0f);
 }
 /* the step the rules go by: the clock's, or under KEEP the step of the kept two bars that this one repeats */
-static inline uint32_t rule_step(void) { return kept ? keep_t - ((keep_t - gstep) & 15u) : gstep; }
+static inline uint32_t rule_step(void) { return kept ? keep_t - ((keep_t - gstep) & KM) : gstep; }
 /* HUMAN: a hit of the ghost's or of a rule's as a hand would play it at this step, softer and duller by dice that come
  * round with the phrase; mostly nearly as it was, now and then a ghost note, and less so on the beat */
 static float human(float amp)
@@ -1290,7 +1297,7 @@ static void ghost_step(void)
         if (g_rest[i])
             g_rest[i]--;
     if (kept && !ghost_full) {                           /* the pattern plays, nothing is thrown */
-        const pstep_t *q = &pat[gstep & 15u];
+        const pstep_t *q = &pat[gstep & KM];
         for (p = 0; p < PV_NKEYS; p++) {
             key_gh[p] = (uint8_t)((q->pads >> p) & 1u);
             key_ghx[p] = (float)q->x[p] * (1.0f / 255.0f);
@@ -1337,18 +1344,20 @@ static void rec_clear(pstep_t *r)
     r->slice = -1;
     r->brk = -1;
 }
-static void keep_take(void)                                /* the last sixteen steps become the pattern */
+static void keep_take(uint32_t end)                        /* the keep_n steps up to step end become the pattern */
 {
-    keep_t = gstep;
-    rs_keep = rs_hist[(gstep + 1u) & 15u];                 /* what the rules remembered when these two bars began */
-    for (uint32_t ph = 0; ph < PV_NSL; ph++) {
-        uint32_t a = ph, b = ph + 16u, now = gstep & 31u;
-        /* of the two entries with this phase, the one written last */
-        uint32_t da = (now - a) & 31u, db = (now - b) & 31u;
-        pat[ph] = hist[da <= db ? a : b];
+    uint32_t ph, t;
+    keep_t = end;
+    rs_keep = rs_hist[(end + 1u - keep_n) & (HIST_N - 1u)];   /* what the rules remembered when these bars began */
+    for (ph = 0; ph < keep_n; ph++) {
+        t = end - ((end - ph) & KM);                       /* the last step with this place in the bars */
+        if (t == gstep && run)
+            rec_clear(&pat[ph]);                           /* this step: what it has so far, below */
+        else                                               /* (stopped, this step never ended: the one before it) */
+            pat[ph] = hist[(t == gstep ? t - keep_n : t) & (HIST_N - 1u)];
     }
-    if (run) {                                             /* and this step, so far */
-        pstep_t *q = &pat[gstep & 15u];
+    if (run && end == gstep) {                             /* and this step, so far */
+        pstep_t *q = &pat[gstep & KM];
         q->pads |= rec.pads;
         if (rec.slice >= 0 || rec.act) {
             q->slice = rec.slice;
@@ -1431,18 +1440,18 @@ static void step_tick(void)
     ui_dice = 0;
     /* the step that ends goes into the record */
     if (run) {
-        hist[gstep & 31u] = rec;
+        hist[gstep & (HIST_N - 1u)] = rec;
         if (kept && prec.slice >= 0) {                     /* a slice played over a kept pattern joins it; an effect */
-            pstep_t *q = &pat[gstep & 15u];                /* pressed over it is heard and not kept */
+            pstep_t *q = &pat[gstep & KM];                 /* pressed over it is heard and not kept */
             q->slice = prec.slice;
             q->brk = -1;
             q->act = 0;
         }
         gstep++;
         base_step = (base_step + 1) % loop_len;
-        if (kept && ((keep_t - gstep) & 15u) == 15u)       /* KEEP's two bars from their first step again: the rules too */
+        if (kept && ((keep_t - gstep) & KM) == KM)         /* KEEP's bars from their first step again: the rules too */
             RS = rs_keep;
-        rs_hist[gstep & 15u] = RS;
+        rs_hist[gstep & (HIST_N - 1u)] = RS;
     }
     lfo_step++;
     rec_clear(&rec);
@@ -1689,10 +1698,10 @@ static void apply(int n)
 {
     float v, a, t;
     int i;
-    tempo = (float)ival(P_TEMPO);
+    tempo = clk_bpm > 0.0f ? clk_bpm : (float)ival(P_TEMPO);
     sps = SR * 30.0f / tempo;
     inv_sps = 1.0f / sps;
-    ghost_amt = pct(P_GHOST);
+    ghost_amt = plain ? 0.0f : pct(P_GHOST);
     w_cuts = pct(P_CUTS);
     w_rolls = pct(P_ROLLS);
     w_warps = pct(P_WARPS);
@@ -1843,7 +1852,7 @@ static uint32_t lock_step(void)                            /* the step whose bea
     if (s == 0xFFFFFFFFu)                                  /* PLAY, before its first step: that step */
         s = 0;
     if (run && kept)                                       /* the step of the kept two bars that this one repeats */
-        s = keep_t - ((keep_t - s) & 15u);
+        s = keep_t - ((keep_t - s) & KM);
     return s;
 }
 static uint32_t lock_pattern(uint32_t seed, int k, int level, uint32_t var)   /* bit b: on for beat b of the phrase */
@@ -2023,7 +2032,7 @@ static void keys_update(void)
 }
 
 /* ================================================================ events ========================================= */
-enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET };
+enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR };
 #define EVQ 64u
 /* Two writers, a queue each, so neither waits for the other and there is no lock: [0] the main loop's, [1] the hands'
  * (pv_hand_*: the keys, read in a timer interrupt). The one reader, events() at the start of a block, takes both. */
@@ -2044,6 +2053,10 @@ void pv_ev_keep(void) { ev_put(0, EV_KEEP, 0, 0, 0); }
 void pv_ev_fill(int on) { ev_put(0, EV_FILL, (uint32_t)on, 0, 0); }
 void pv_ev_tape(void) { ev_put(0, EV_TAPE, 0, 0, 0); }
 void pv_ev_wipe(void) { ev_put(0, EV_WIPE, 0, 0, 0); }
+void pv_ev_keep_bars(int i) { ev_put(0, EV_KEEPN, (uint32_t)i, 0, 0); }
+void pv_ev_plain(int on) { ev_put(0, EV_PLAIN, (uint32_t)on, 0, 0); }
+void pv_ev_bar(void) { ev_put(0, EV_BAR, 0, 0, 0); }
+void pv_clock(float bpm) { clk_bpm = bpm >= 30.0f && bpm <= 330.0f ? bpm : 0.0f; }
 void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
 void pv_hand_pad(int key, int down) { ev_put(1, EV_PAD, (uint32_t)key, (uint32_t)down, 0); }
 void pv_ev_scene(const int16_t *v, int now)
@@ -2096,6 +2109,7 @@ static void do_reset(void)
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
     kept = 0;
+    plain = 0;
     fill_on = fill_req = fill_run = fill_i = ghost_full = af_run = 0;
     ghost_clear();
     rng = rng_seed;
@@ -2131,9 +2145,9 @@ static void do_reset(void)
     apply(blk_n);                                          /* the scene's numbers, before the tails are cleared to them */
     fx_clear();
     lib_clear();
-    for (i = 0; i < 32; i++)
+    for (i = 0; i < (int)HIST_N; i++)
         rec_clear(&hist[i]);
-    for (i = 0; i < PV_NSL; i++)
+    for (i = 0; i < (int)KEEP_MAX; i++)
         rec_clear(&pat[i]);
     rec_clear(&rec);
     rec_clear(&prec);
@@ -2258,11 +2272,32 @@ static void events(void)
             }
             break;
         case EV_KEEP:
+            keep_at = gstep;
             if (!kept)
-                keep_take();
+                keep_take(gstep);
             kept ^= 1u;
             if (!kept)
                 ghost_clear();
+            break;
+        case EV_KEEPN:                                     /* KEEP so many bars: those up to SEQ's press, and on */
+            keep_n = a >= 2u ? 64u : a == 1u ? 32u : 16u;
+            keep_take(run && gstep - keep_at < 8u ? keep_at : gstep);
+            kept = 1;
+            plain = 0;
+            break;
+        case EV_PLAIN:                                     /* the bare break: the ghost quiet, KEEP let go */
+            plain = (uint8_t)(a != 0u);
+            if (plain) {
+                kept = 0;
+                ghost_clear();
+            }
+            break;
+        case EV_BAR:                                       /* a MIDI clock's bar line: the steps are pulled towards it */
+            if (run && step_len > 0) {
+                float at = (float)(gstep & 7u) + (float)step_pos / (float)step_len, off = at < 4.0f ? at : at - 8.0f;
+                if (off > -3.0f && off < 3.0f)             /* ahead: the next step a little longer; behind, shorter */
+                    step_acc += f_clamp(off * 0.3f, -0.08f, 0.08f) * sps;
+            }
             break;
         case EV_FILL:
             fill_on = (uint8_t)a;
@@ -3166,7 +3201,7 @@ static void c_level(float *l, float *r, int n)
     } else {
         static const float STEPS[4] = { 4.0f, 2.0f, 1.0f, 0.5f };
         float steps = STEPS[fint(FX_PUMP, 0) & 3], ph = ph_of(steps), dph = dsong / steps;
-        float depth = a * 0.85f, g = pm_g, t;
+        float depth = a * 0.92f, g = pm_g, t;
         int kick = fint(FX_PUMP, 1) & 1, curve = fint(FX_PUMP, 2) & 3;
         for (i = 0; i < n; i++) {
             if (kick) {                                    /* the lows (about 140 Hz): a kick starts it from the top */
@@ -3180,8 +3215,8 @@ static void c_level(float *l, float *r, int n)
             } else {
                 t = ph;
             }
-            if (curve == 0)                                /* DIP: down and back up in a third of the time */
-                t = t < 0.34f ? (1.0f - t * 2.94f) * (1.0f - t * 2.94f) : 0.0f;
+            if (curve == 0)                                /* DIP: down and back up in under half the time */
+                t = t < 0.45f ? (1.0f - t * 2.22f) * (1.0f - t * 2.22f) : 0.0f;
             else if (curve == 1)                           /* BREATH: down, and slowly all the way back */
                 t = t < 1.0f ? 1.0f - t : 0.0f;
             else if (curve == 2)                           /* HOLD: down, and up just before the next */
@@ -3203,7 +3238,7 @@ static void c_level(float *l, float *r, int n)
         pn_lp[0] = pn_lp[1] = 0.0f;
     } else {
         static const float STEPS[5] = { 8.0f, 4.0f, 2.0f, 1.0f, 0.5f };
-        float steps = STEPS[fint(FX_PAN, 0) % 5], ph = ph_of(steps), dph = dsong / steps, d = a, p = pn_p, sh = fpct(FX_PAN, 1) * 0.97f;
+        float steps = STEPS[fint(FX_PAN, 0) % 5], ph = ph_of(steps), dph = dsong / steps, d = a, p = pn_p, sh = fpct(FX_PAN, 1) * 0.87f;
         int shape = fint(FX_PAN, 2) & 3;
         uint32_t lane = dice_lane(rng_seed, 0x50414E20u);
         for (i = 0; i < n; i++) {
@@ -3229,12 +3264,12 @@ static void c_level(float *l, float *r, int n)
             p += (t * d - p) * 0.01f;
             c = 1.0f - sh * (p < 0.0f ? -p : p);           /* SHADE: the side it leaves, darker and less quiet */
             if (p > 0.0f) {
-                pn_lp[0] += c * c * (l[i] - pn_lp[0]);
-                l[i] = pn_lp[0] * (1.0f - p * (1.0f - 0.7f * sh));
+                pn_lp[0] += c * (l[i] - pn_lp[0]);
+                l[i] = pn_lp[0] * (1.0f - p * (1.0f - sh));
                 pn_lp[1] = r[i];
             } else {
-                pn_lp[1] += c * c * (r[i] - pn_lp[1]);
-                r[i] = pn_lp[1] * (1.0f + p * (1.0f - 0.7f * sh));
+                pn_lp[1] += c * (r[i] - pn_lp[1]);
+                r[i] = pn_lp[1] * (1.0f + p * (1.0f - sh));
                 pn_lp[0] = l[i];
             }
             ph += dph;
@@ -3563,6 +3598,8 @@ void pv_main(int n)
         head_t *h = &HD[cur];
         pv_ui.run = run;
         pv_ui.keep = kept;
+        pv_ui.plain = plain;
+        pv_ui.keep_step = (uint8_t)(kept ? (gstep - keep_t + keep_n - 1u) & KM : 0u);
         pv_ui.fill = (uint8_t)(fill_on || fill_req || fill_run || af_run);
         pv_ui.kit = (uint8_t)cur_kit;
         pv_ui.sect = (uint8_t)cur_sect;
@@ -3674,7 +3711,7 @@ void pv_verb(int n)
             vb_line[k][vb_w] = x + (y[k] - s) * vb_fb[k];
         if (++vb_w >= VB_N)
             vb_w = 0;
-        a = vb_gate * (vb_glen ? 1.1f : 0.7f);             /* (gated, the room is a big one) */
+        a = vb_gate * (vb_glen ? 1.35f : 0.7f);            /* (gated, the room is a big one) */
         ol = (y[0] - y[2] + 0.5f * y[1]) * a;
         orr = (y[1] - y[3] + 0.5f * y[2]) * a;
         vb_wl[i] = (vb_o0l + ol) * 0.5f;

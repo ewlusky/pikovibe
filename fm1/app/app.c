@@ -256,6 +256,12 @@ static struct {
     uint8_t all;                         /* draw everything again */
     uint8_t tape_was, keep_was, stopped_was;
     uint8_t tap_n;
+    uint8_t plain;                       /* PLAIN (FX held): the ghost quiet */
+    uint8_t keep_i;                      /* KEEP's length: two, four, eight bars (0..2) */
+    uint8_t ck_off;                      /* SYNC off: a MIDI clock is not followed */
+    uint8_t ck_n;                        /* the clock: beats in ck_beat, up to 9 */
+    uint32_t ck_last, ck_tick, ck_pos;   /* ... its last tick (ms), its ticks, and ticks since its START (0: none) */
+    uint32_t ck_beat[9];                 /* ... when its last beats came (plat_ticks24, as plat_midi_in_t24 stamps them) */
     uint32_t tap_t;                      /* the last tap, and the taps' gaps */
     uint16_t tap_gap[3];
     uint32_t enc_t[NE];                  /* when each knob last moved: two quick steps are a faster turn */
@@ -486,6 +492,10 @@ static void pk_set(int id, int v)        /* a setting to v, within its range */
         pk_touch_apply();
     if (id == P_KIT)                                 /* a kit with fewer grooves: its last, not one it does not have */
         pv_val[P_SECT] = (int16_t)pv_clamp(P_SECT, pv_val[P_SECT]);
+    if (id == P_GHOST && pk_ui.plain) {              /* GHOST turned: PLAIN is over */
+        pk_ui.plain = 0;
+        pv_ev_plain(0);
+    }
 }
 
 /* SELECT with a black key held: the key takes the next effect of the library, or the one before; past the last comes
@@ -657,8 +667,28 @@ static void pk_act(int a, int on, uint32_t now)
     case A_TAP:
         pk_tap(now);
         break;
+    case A_SYNC:                                     /* follow a MIDI clock, or not */
+        pk_ui.ck_off = (uint8_t)!pk_ui.ck_off;
+        if (pk_ui.ck_off)
+            pv_clock(0.0f);
+        pk_ui.ck_n = 0;
+        pk_ui.tap_n = 0;                             /* (and the press that began the hold was no tap) */
+        pk_ui.tap_t = now - 5000u;
+        app_say("SYNC", pk_ui.ck_off ? "OFF" : "ON: MIDI CLOCK");
+        break;
     case A_KEEP:
         pv_ev_keep();
+        break;
+    case A_KEEPLEN:                                  /* KEEP four bars, eight, two: the bars up to SEQ's press */
+        pk_ui.keep_i = (uint8_t)((pk_ui.keep_i + 1u) % 3u);
+        pv_ev_keep_bars(pk_ui.keep_i);
+        pk_ui.plain = 0;
+        pk_say_num("KEEP", "BARS", 2 << pk_ui.keep_i);
+        break;
+    case A_PLAIN:                                    /* the bare break; the knobs stay where they are */
+        pk_ui.plain = (uint8_t)!pk_ui.plain;
+        pv_ev_plain(pk_ui.plain);
+        app_say("PLAIN", pk_ui.plain ? "THE GHOST IS QUIET" : "THE GHOST IS BACK");
         break;
     case A_FILL:
         pv_ev_fill(on);
@@ -675,6 +705,7 @@ static void pk_act(int a, int on, uint32_t now)
         }
         break;
     case A_RESET:
+        pk_ui.plain = 0;
         pv_ev_reset(pk_s.scn[pk_s.cur]);
         pk_say_num("RESET: SCENE", "", pk_s.cur + 1);
         break;
@@ -857,6 +888,66 @@ void app_tick(void)
     pk_k.keys = keys;
 }
 
+/* A MIDI clock (SYNC, SEL held: on as it starts). 24 ticks a beat: the tempo from its last eight beats, as they
+ * landed (fm1.toml midi_stamp), finer than TEMPO's whole numbers; and every 96th tick from its START a bar line the
+ * steps are pulled to; START and STOP start and stop. A clock that stops for a second leaves TEMPO where it took it.
+ * (The VIBE's host gives its own tempo.) */
+#ifndef PK_HOST_CLOCK
+static void pk_clock(uint32_t st, uint32_t now, uint32_t t24)
+{
+    uint32_t n, i;
+    if (pk_ui.ck_off)
+        return;
+    if (st == 0xFAu || st == 0xFBu) {                /* START, CONTINUE */
+        if (!pk_ui.run)
+            pk_act(A_PLAY, 1, now);
+        pk_ui.ck_pos = 1;
+        return;
+    }
+    if (st == 0xFCu) {                               /* STOP */
+        if (pk_ui.run)
+            pk_act(A_PLAY, 1, now);
+        pk_ui.ck_pos = 0;
+        return;
+    }
+    if (st != 0xF8u)
+        return;
+    if (now - pk_ui.ck_last > 500u) {                /* a clock again after a gap: its tempo from the start */
+        pk_ui.ck_n = 0;
+        pk_ui.ck_tick = 0;
+    }
+    pk_ui.ck_last = now;
+    if (pk_ui.ck_pos && pk_ui.run) {                 /* the tick's number from START: every 96th a bar line */
+        n = pk_ui.ck_pos++ - 1u;
+        if (n && n % 96u == 0u)
+            pv_ev_bar();
+    }
+    if (pk_ui.ck_tick++ % 24u)
+        return;
+    n = pk_ui.ck_n;
+    if (n >= 2u) {                                   /* a jump in tempo: the beats before it are forgotten */
+        float last = (float)(t24 - pk_ui.ck_beat[n - 1u]), mean = (float)(pk_ui.ck_beat[n - 1u] - pk_ui.ck_beat[0]) / (float)(n - 1u);
+        if (last > mean * 1.06f || last * 1.06f < mean) {
+            pk_ui.ck_beat[0] = pk_ui.ck_beat[n - 1u];
+            n = 1u;
+        }
+    }
+    if (n == 9u) {
+        for (i = 0; i < 8u; i++)
+            pk_ui.ck_beat[i] = pk_ui.ck_beat[i + 1u];
+        n = 8u;
+    }
+    pk_ui.ck_beat[n++] = t24;
+    pk_ui.ck_n = (uint8_t)n;
+    if (n >= 3u) {
+        float bpm = 60.0f * 1e6f * (float)PLAT_TICKS_PER_US * (float)(n - 1u) / (float)(t24 - pk_ui.ck_beat[0]);
+        pv_clock(bpm);
+        if ((int)(bpm + 0.5f) != pv_val[P_TEMPO])
+            pk_set(P_TEMPO, (int)(bpm + 0.5f));
+    }
+}
+#endif
+
 /* MIDI notes play it too: 36..51 (C1 up) the sixteen slices, 60..70 (C4 up) the eleven black keys */
 static void pk_midi(void)
 {
@@ -866,6 +957,17 @@ static void pk_midi(void)
     while (plat_midi_in(&pkt, &port)) {
         uint32_t st = (pkt >> 8) & 0xF0u, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
         int down;
+#ifndef PK_HOST_CLOCK
+        if (st == 0xF0u) {                           /* the clock and its START and STOP */
+#ifdef PLAT_HOST
+            pk_clock((pkt >> 8) & 0xFFu, plat_ms(), plat_ms() * 1000u * PLAT_TICKS_PER_US);   /* (the host's ticks24
+                                                      * are the computer's time; its ms are the script's) */
+#else
+            pk_clock((pkt >> 8) & 0xFFu, plat_ms(), plat_midi_in_t24());
+#endif
+            continue;
+        }
+#endif
         if (st == 0xB0u && (d1 == 120u || d1 == 123u)) {   /* ALL SOUND OFF / ALL NOTES OFF (a DAW's stop, a cable
                                                       * pulled by a host that says so): what MIDI holds is let go */
             uint32_t p;
@@ -907,6 +1009,12 @@ static void pk_midi(void)
                 pk_ui.pads_midi &= (uint16_t)~(1u << p);
         }
     }
+#ifndef PK_HOST_CLOCK
+    if (pk_ui.ck_n && plat_ms() - pk_ui.ck_last > 1000u) {   /* the clock stopped: TEMPO rules, where the clock left it */
+        pk_ui.ck_n = 0;
+        pv_clock(0.0f);
+    }
+#endif
 }
 
 static void pk_buttons(uint32_t btn, uint32_t now)
@@ -1588,6 +1696,14 @@ int app_expect(const char *what, int *got)
     }
     if (!strcmp(what, "run"))
         *got = pv_ui.run;
+    else if (!strcmp(what, "plain"))                 /* PLAIN, as the app and as the engine have it (10 + 1) */
+        *got = pk_ui.plain * 10 + pv_ui.plain;
+    else if (!strcmp(what, "keep_bars"))             /* KEEP's length in bars */
+        *got = 2 << pk_ui.keep_i;
+    else if (!strcmp(what, "keep_step"))             /* the step of the kept bars that plays */
+        *got = pv_ui.keep_step;
+    else if (!strcmp(what, "sync"))                  /* 1: a MIDI clock is followed */
+        *got = !pk_ui.ck_off;
     else if (!strcmp(what, "page"))
         *got = pk_page();
     else if (!strcmp(what, "pattern"))               /* the number of the dice that play: PATTERN's, or the last PLAY's */

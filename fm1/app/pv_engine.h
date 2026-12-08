@@ -71,7 +71,11 @@ const pv_kit_t *pv_kit(int i);
 void pv_ev_play(int on);
 void pv_ev_key(int slice, int down, int vel);    /* a white key, 0..15; vel 1..127 */
 void pv_ev_pad(int key, int down);       /* a black key, 0..10: its effect for as long as it is down */
-void pv_ev_keep(void);                   /* KEEP: the last two bars go round; toggles */
+void pv_ev_keep(void);                   /* KEEP: the last two (four, eight) bars go round; toggles */
+void pv_ev_keep_bars(int i);             /* KEEP so many bars, i 0..2: two, four, eight; those up to KEEP's press, and on */
+void pv_ev_plain(int on);                /* PLAIN: the ghost quiet and KEEP let go, the knobs as they are; 0: the ghost back */
+void pv_ev_bar(void);                    /* a MIDI clock's bar line: the steps are pulled towards it */
+void pv_clock(float bpm);                /* a MIDI clock's tempo, finer than TEMPO's; 0: none, TEMPO rules */
 void pv_ev_fill(int on);                 /* FILL: the kit's fill, from the next step to the bar line and for as long as it is on */
 void pv_ev_tape(void);                   /* REC: grab, or add a layer */
 void pv_ev_wipe(void);
@@ -96,6 +100,8 @@ enum { PV_ACT_NONE, PV_ACT_CUT, PV_ACT_TUNNEL };
 #define PV_DICE_REST 2u
 typedef struct {
     uint8_t run, keep, fill, tape;
+    uint8_t plain;                       /* PLAIN: the ghost is quiet */
+    uint8_t keep_step;                   /* the step of the kept bars that plays, 0..63 */
     uint8_t brk;                         /* the section sounding, as its place in the bank */
     uint8_t kit, sect;                   /* the kit and the groove in force (a fill plays over the groove) */
     int8_t slice;                        /* the slice sounding, -1 none */

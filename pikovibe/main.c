@@ -128,6 +128,7 @@ static void lcd_fill(int x, int y, int w, int h, uint16_t c) { (void)x; (void)y;
 const uint8_t pv_bank_data[4] = {0};     /* (app_init's; the VIBE starts the engine with its own bank, vb_start) */
 const uint32_t pv_bank_size = 0;
 
+#define PK_HOST_CLOCK                    /* the host gives its tempo and transport (VIBE_EV_TRANSPORT), not the clock's ticks */
 #include "../fm1/app/app.c"
 
 /* ======================================================================================== the VIBE's side === */
@@ -251,11 +252,12 @@ static void q_apply(const qev_t *e)
         pl_keys = 0;
         app_tick();
         break;
-    case Q_TEMPO:
-        pk_set(P_TEMPO, e->v);
+    case Q_TEMPO:                        /* (SYNC, ENTER held: the host's tempo and transport are followed, or not) */
+        if (!pk_ui.ck_off)
+            pk_set(P_TEMPO, e->v);
         break;
     case Q_RUN:                          /* the host's transport (the DAW, a MIDI clock): start and stop with it */
-        if ((e->v != 0) != (pk_ui.run != 0))
+        if (!pk_ui.ck_off && (e->v != 0) != (pk_ui.run != 0))
             pk_act(A_PLAY, 1, pl_now);
         break;
     default:

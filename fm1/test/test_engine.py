@@ -349,10 +349,18 @@ def bands_db(x):
     return np.array([10 * np.log10(S[(f >= lo) & (f < hi)].sum() + 1e-20) for lo, hi in zip(BAND_EDGES[:-1], BAND_EDGES[1:])])
 
 
+def env_db(x, frame=512):
+    """the level's contour: dB in frames of 512 samples (11.6 ms), each channel, -60 at the least"""
+    n = len(x) // frame
+    e = (x[:n * frame].reshape(n, frame, -1) ** 2).mean(axis=1)
+    return 10 * np.log10(np.maximum(e, 1e-6))
+
+
 # A setting earns its knob when turning it from its default to the far end is heard: the difference is no more than
-# AUD_DIFF dB under the sound itself, or the bands move AUD_BANDS dB on average. Measured while the key is held and for
-# four beats after, so that a setting of a tail counts.
-AUD_DIFF, AUD_BANDS = -9.0, 1.5
+# AUD_DIFF dB under the sound itself, or the bands move AUD_BANDS dB on average, or the level's contour (a rhythm of
+# the level, a side) moves AUD_ENV dB on average where either is louder than -40 dB. Measured while the key is held
+# and for four beats after, so that a setting of a tail counts.
+AUD_DIFF, AUD_BANDS, AUD_ENV = -9.0, 1.5, 2.5
 
 
 def test_library():
@@ -405,14 +413,18 @@ def test_library():
             alts[st["name"]] = y
             d = rms_db(yw[a0:w1] - whole) - rms_db(whole)
             bd = float(np.abs(bands_db(yw[a0:w1]) - bands_db(whole)).mean())
-            heard.append((d, bd, f"{e['name']} {st['name']}"))
-            if d < AUD_DIFF and bd < AUD_BANDS:
-                bad.append(f"{e['name']} {st['name']} is barely heard ({d:.1f} dB, bands {bd:.2f} dB)")
-    heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6)))
-    print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f}" for d, bd, n in heard[:10]), flush=True)
+            ea, eb = env_db(yw[a0:w1]), env_db(whole)
+            loud = np.maximum(ea, eb) > -40
+            ed = float(np.abs(ea - eb)[loud].mean()) if loud.any() else 0.0
+            heard.append((d, bd, ed, f"{e['name']} {st['name']}"))
+            if d < AUD_DIFF and bd < AUD_BANDS and ed < AUD_ENV:
+                bad.append(f"{e['name']} {st['name']} is barely heard ({d:.1f} dB, bands {bd:.2f} dB, contour {ed:.2f} dB)")
+    heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6, (h[2] - AUD_ENV) * 4)))
+    print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f} / {ed:.2f}" for d, bd, ed, n in heard[:10]),
+          flush=True)
     say("library", not bad and len(lib) == 38 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound so that it is heard (at least {AUD_DIFF:.0f} dB "
-        f"of difference or {AUD_BANDS} dB in the bands), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
+        f"of difference, {AUD_BANDS} dB in the bands or {AUD_ENV} dB in the level's contour), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
 
 
@@ -908,7 +920,7 @@ def test_rules():
 
         cells = first()
         for g, sl, bk, _, rat in rows:
-            if g and g % (4 << rate_i) == 0:              # (the colony it starts with is heard first)
+            if g and g % (16 >> rate_i) == 0:             # (the colony it starts with is heard first)
                 nx = 0
                 for i in range(16):
                     nb = ((cells >> ((i + 15) % 16)) & 1) << 2 | ((cells >> i) & 1) << 1 | ((cells >> ((i + 1) % 16)) & 1)
