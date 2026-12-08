@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.2.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.3.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.0.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -30,6 +30,11 @@ ENTER (SYNC) stops following the host's tempo, or starts again.
 
 **2.2** plays the FM-1 edition's nine recorded kits from the first press of PLAY: they are built into the
 firmware (1.5 MB in all), so there is nothing to find, drop or load. The sixteen scenes are now exactly the FM-1's.
+
+**2.3** has a stage: in the Playground and the plugin PIKOVIBE opens on a big picture of its own (960 × 540) that you
+play with the mouse or a finger, the groove in full width, the effect keys with their moving pictures, the kit, the
+grooves, the values and the buttons. Every slice that starts goes out as a MIDI drum note (with START, STOP and the
+clock), and every page value is a DAW parameter, on cards in the plugin's Editor.
 
 ## The first minute
 
@@ -87,6 +92,43 @@ instant**, so rolls, reverses, brakes and scratches all show; the slice that sou
 it, pink when the ghost cut to it. Under it the sixteen steps of the two bars, then the eleven effect keys with
 the effect each holds (white under your finger, pink under the ghost's, amber when locked). While a key is held
 the tab line names its effect and says what it does. Then the four values, and the six F keys' captions.
+
+## The stage
+
+The Playground and the plugin open on the stage, in the device's place (the device is one key away: STAGE or Esc).
+Each part of it is one of the VIBE's own controls, and says which under it:
+
+- **The kit** (encoder A): the arrows step through the kits; drag the name up or down, or scroll on it.
+- **The grooves A to D** (SHIFT + pads 13 to 16; OCT - and OCT + step through them) and **FILL** (K4, held: the fill
+  plays while the mouse is down).
+- **The tempo** (DATA): drag or scroll.
+- **The groove**, the sixteen slices (pads 1 to 16, the white keys): click one, hold it, or drag across them.
+- **The effect keys** (the black keys, SHIFT + pads 1 to 11): hold one to play it, and scroll while it is held to lock
+  it (encoder 4, as on the device). Its picture moves while it sounds.
+- **The pages** (MENU ◀ ▶) and **the four values** (encoders 1 to 4): drag up or down, or scroll. While an effect key
+  is held (a key on the keyboard, or a finger on a touch screen) the values are its three settings and its LOCK.
+- **The buttons**: PLAY, TAPE (REC; held: wipe), KEEP (K6; held: four, eight, two bars), RESET (RETURN held),
+  UNLOCK (K5: every lock off; held: PLAIN, and it says PLAIN while the ghost is quiet), DICE (F5), LIVE (F3;
+  SHIFT-click: OVERDUB), THRU (F6).
+
+What the last press did shows over the groove, as on the display. Everything on the stage is also on the display and
+the controls, and the sound is the same whether the stage is shown or not.
+
+## In a DAW: parameters, the Editor, MIDI out
+
+- **Thirty parameters**: the tempo, the kit (by name), the groove and every page's four values (PLAY, GHOST, DICE,
+  FILL, FEEL, SLICE, TAPE), with their own names and ranges. The DAW automates them; a knob turned on PIKOVIBE goes back
+  to the DAW. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with four buttons: PLAY /
+  STOP, NEW DICE, KEEP and RESET.
+- **MIDI out**: every slice that starts goes out on channel 10 as the drum it is (kick 36, snare 38, hat 42), as loud
+  as the slice, so a drum machine or a DAW track plays along with the cuts; START and STOP with PLAY; a MIDI clock at
+  the tempo (silent while a DAW or another clock leads).
+
+## Without pads
+
+The 25 keys do all the playing: the white keys are the slices (left to right), the black keys the effect keys. In the
+Playground the computer keyboard plays them, and the screen and the stage take clicks: slices, effect keys, tabs and
+values. FILL is K4, the grooves OCT - and OCT +.
 
 ## The kits
 
@@ -146,6 +188,9 @@ the tempo is set to it.
 | The audio input | LIVE: two bars of what you play become a kit, OVERDUB grows it; THRU puts it through the effects and the tape |
 | Seven encoders, four with rings | the four values of the page (their rings show them), the kit, the scene, the tempo |
 | Media: card, stick, folder, drop | another bank, loops into LIVE |
+| The stage (Playground, plugin) | the whole instrument in 960 × 540 to click, drag, scroll and touch |
+| MIDI out | every slice as a drum note on channel 10, START, STOP and the clock |
+| The DAW and the Editor | thirty parameters on cards, four buttons |
 | The DAW or a MIDI clock | the tempo, start and stop follow it (SYNC) |
 | 96 kHz | runs at any rate the host gives (above 50 kHz the engine runs at half and is brought up) |
 | FOCUS and HOME | every control by DATA and ENTER; HOME shows them all |
@@ -172,7 +217,8 @@ bank is not built in).
 ## How it was tested
 
 - `vibe-check` (SDK stage 1): PASSED. Two flows, no storage or logging in the audio, 30 s of random events with no
-  crash and no NaN, HOME, the tab row, the knob rings, the store and the media.
+  crash and no NaN, HOME, the tab row, the knob rings, the store and the media; the stage drawn 60 times under 10 ms
+  each, its clicks, drags and wheel taken, the same sound with and without it; the parameters and MIDI out.
 - The scripts: playing, effects, the GHOST page, kits and grooves, the fill, a touch on a slice, HOME, the tape;
   every kit for four seconds; a LIVE take of a riff on the input; the recorded bank from a media folder. At 48 and
   96 kHz, with the screens and the sound checked.
