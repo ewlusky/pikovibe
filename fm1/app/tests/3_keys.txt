@@ -240,12 +240,14 @@ wait 540
 expect pads_on 512
 key b9 up
 wait 380
-# REVERSE has no settings: K1 turns nothing, K4 is still its lock
+# REVERSE has settings now too: K1 turns its LENGTH (1/8 to 1 BAR), K4 is still its lock
 key b10 down
 wait 540
 expect pads_on 1024
 expect page 6
 turn K1 3
+expect v.key11.1 3
+turn K1 -3
 expect v.key11.1 0
 expect v.GHOST 0
 shot reverse.png

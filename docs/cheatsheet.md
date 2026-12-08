@@ -1,6 +1,6 @@
 # PIKOVIBE on one page
 
-A break machine you play with a ghost (after the Pikocore XL). Version 2.0.0 for the VIBE FM. The full manual:
+A break machine you play with a ghost (after the Pikocore XL). Version 2.1.0 for the VIBE FM. The full manual:
 [README](../README.md); every page, effect and scene: [the FM-1 edition's tables](../fm1/README.md#pages-k1-to-k4).
 
 ## Play
@@ -14,6 +14,7 @@ A break machine you play with a ghost (after the Pikocore XL). Version 2.0.0 for
 | SHIFT + pads 13-16, OCT - / + | the groove: A, B, C, D |
 | A / B | kit / scene (on the beat) |
 | DATA, ENTER | tempo, tap tempo |
+| SHIFT + ENTER | SYNC: follow the host's tempo, or not |
 | Encoders 1-4 | the page's four values |
 | An effect key held + 1-4 | its three settings; 4 is its LOCK (a twist right on, left off; click by click 25, 50, 75 %) |
 | An effect key held + DATA | another effect on that key |
@@ -39,13 +40,16 @@ A break machine you play with a ghost (after the Pikocore XL). Version 2.0.0 for
 |---|---|
 | REC | the tape: grab the last bars; again: a layer; hold: wipe |
 | K5 | let every lock go |
+| K5 held | PLAIN: the ghost rests, your hands alone; again: back |
 | K6 | KEEP: the last two bars go round, the ghost's and the rules' hits with them |
+| K6 held | KEEP four bars, then eight, then two |
 | RETURN held | the scene as saved |
 | F2 held | save the scene |
 | F3 LIVE | the next two bars of the input become the LIVE kit |
+| SHIFT + F3 | OVERDUB: two more bars over the LIVE kit |
 | F4 PADS | pads: slices or effects |
 | F5 DICE | new dice now |
-| F6 THRU | hear the input |
+| F6 THRU | the input through the effects and the tape |
 
 ## The ghost and the dice
 
@@ -62,4 +66,4 @@ the page becomes the LIVE kit.
 
 ## MIDI
 
-Notes 36-51 the slices, 60-70 the effect keys. A DAW's or a MIDI clock's tempo, start and stop are followed.
+Notes 36-51 the slices, 60-70 the effect keys. A DAW's or a MIDI clock's tempo, start and stop are followed (SHIFT + ENTER: SYNC off and on).

@@ -1,5 +1,5 @@
 {
-  "what": "A break machine you play with a ghost, after the Pikocore XL. Seven kits with grooves A to D and fills, 38 punch-in effects for any key, a ghost that cuts and punches in time by dice you can keep, a tape that grabs the last bars. On the VIBE FM: pads, touch screen, LIVE input as a kit.",
+  "what": "A break machine you play with a ghost, after the Pikocore XL. Nine kits with grooves A to D and fills, 38 punch-in effects for any key with three settings each, a ghost that cuts and punches in time by dice you can keep (KEEP 2 to 8 bars, PLAIN to rest it), a tape that grabs the last bars. On the VIBE FM: pads, touch screen, your input as a kit with overdub, or through the effects.",
   "author": "Evan",
   "kinds": [
     "drums",
@@ -8,6 +8,6 @@
   "cheat": "https://github.com/ewlusky/pikovibe/blob/main/docs/cheatsheet.md",
   "image": "docs/card.png",
   "color": "#FF5A1F",
-  "sounds": "licensed: Cyberworm Amen loops (royalty free); PPEAK, fated encounter (CC BY 4.0); 1UP Sample Pack, Focusrite Drum Pack, RJPasin guitar loops, Native Instruments Jazz Hop and a drum break collection (Think, Scorpio, Roach Clip, a jungle break), under the owner's licences",
+  "sounds": "licensed: Cyberworm Amen loops (royalty free); PPEAK, fated encounter (CC BY 4.0); 1UP Sample Pack, Focusrite Drum Pack, RJPasin guitar loops, Native Instruments Jazz Hop and a drum break collection (Think, Scorpio, Apache, Roach Clip, a jungle break, a jazz break), under the owner's licences",
   "verify": "hub-bacad1cb"
 }

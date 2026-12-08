@@ -437,6 +437,10 @@ static uint32_t key_seq[PV_NKEYS], key_n;    /* the order they were pressed in *
 static uint8_t fx_on[FX_COUNT];
 static float fx_x[FX_COUNT], fx_xs[FX_COUNT];
 static uint8_t kept;
+static const float *in_bus;              /* an input for the next pv_main (the VIBE's THRU), and its gain */
+static float in_g;
+static uint8_t plain;                    /* PLAIN: the ghost quiet, whatever GHOST says */
+static volatile float clk_bpm;           /* a MIDI clock's tempo, fine; 0: none, TEMPO rules */
 static uint32_t keep_t;                  /* the step KEEP took its two bars at */
 /* FILL: the button is down; a press no step has seen yet; the kit's fill plays (to the bar line); which of its fills;
  * the kit has none, so the ghost goes all in instead */
@@ -455,6 +459,9 @@ static float wow_ph1, wow_ph2;
 static float gate_e = 1.0f;
 static uint8_t hold_heads;               /* STOP, SCRATCH or STRETCH: no slice is started at the steps */
 static uint8_t rev_was;                  /* REVERSE was on in the block before */
+static uint8_t rev_now;                  /* REVERSE is on and the piece that plays now goes backwards (ODDS) */
+static float stop_bk;                    /* STOP's REWIND: how fast the record is spun back */
+static uint8_t stop_up, stop_then;       /* STOP's AGAIN: on its way back up to speed; what THEN says */
 static int blk_n = PV_MAXBLOCK;          /* the block's length */
 
 /* the roll */
@@ -464,10 +471,12 @@ static float roll_start;
 static int rp_mode = FX_ROLL;            /* which one */
 static float rp_clock, rp_next, rp_run;  /* in steps: since the bar's grid, the next repeat, since it began */
 static float bld_u;                      /* BUILD: how far up it is, 0..1 */
-static uint8_t trp_on, trp_j = 3;        /* TRIPLET; which of the beat's three is next (3: none) */
-static int8_t trp_s[2], trp_brk;         /* the beat's two slices */
-static uint8_t half_on;                  /* HALF */
-static float halfm = 1.0f;
+static uint8_t trp_on, trp_j = 3, trp_n = 3;   /* TRIPLET; which of the cycle's hits is next (trp_n: none) */
+static int8_t trp_s[4], trp_brk;         /* the cycle's slices */
+static float trp_sp = 1.0f;              /* samples from one of its hits to the next */
+static int32_t trp_base;                 /* samples of the cycle that went before this step */
+static uint8_t half_on, half_gr;         /* HALF; with PITCH GRAIN */
+static float halfm = 1.0f, hk = 1.0f;    /* HALF's speed now; and what of it the grains' advance takes (GRAIN) */
 static uint32_t lfo_step;                /* steps, running or not: what the effects that move in time count by */
 
 /* the ghost */
@@ -490,7 +499,12 @@ typedef struct {
 #define PA_AMP 0x08u                     /* its level was its key's depth */
 #define PA_WHO(a) ((int)(((a) >> 4) & 3u) - 1)   /* how the slice started (trig_slice_at's who), -1: the ghost's own way */
 #define PA_RAT(a) ((a) & 7u)             /* the step played this many times, 0: once */
-static pstep_t hist[32], pat[PV_NSL], rec, prec;
+#define KEEP_MAX 64u                     /* KEEP's longest: eight bars */
+#define HIST_N 128u                      /* the steps remembered: KEEP's longest, and room for the hold that asks for it */
+static pstep_t hist[HIST_N], pat[KEEP_MAX], rec, prec;
+static uint32_t keep_n = 16u;            /* KEEP: how many steps it takes, 16, 32 or 64 (two, four or eight bars) */
+static uint32_t keep_at;                 /* the step SEQ was last pressed at */
+#define KM (keep_n - 1u)
 static uint8_t prec_any;
 
 /* a scene on its way */
@@ -536,10 +550,10 @@ static void head_speeds(head_t *h)
         h->as = tape;
     } else if (time_grain) {
         h->rs = (float)h->b->rate * ISR * h->bend;
-        h->as = h->unit * inv_sps * strm;
+        h->as = h->unit * inv_sps * strm * hk;
     } else {
         h->rs = tape;
-        h->as = tape * strm;
+        h->as = tape * strm * hk;
     }
 }
 static void trig(int bi, int slice, float start, float amp, float pan, float bend, float lpc, int xf)
@@ -557,7 +571,7 @@ static void trig(int bi, int slice, float start, float amp, float pan, float ben
     h->len = (int32_t)h->b->len;
     h->unit = sl_unit(h->b);
     cur_start = start;
-    if (fx_on[FX_REVERSE])
+    if (rev_now)
         start += h->unit - 2.0f;                           /* backwards: from the slice's end */
     h->pos = pl_at(start, h->len);
     h->on = 1;
@@ -571,7 +585,7 @@ static void trig(int bi, int slice, float start, float amp, float pan, float ben
     h->g = 0.0f;
     h->gt = 1.0f;
     h->gstep = 1.0f / (float)xf;
-    h->grain = (uint8_t)(time_grain || fx_on[FX_STRETCH]);
+    h->grain = (uint8_t)(time_grain || fx_on[FX_STRETCH] || half_gr);
     h->gph = 0.0f;
     h->gp[0] = h->gp[1] = h->pos;
     h->life = !run ? (int32_t)sps : swing > 0.001f && !hold_heads && !half_on ? (int32_t)(sps * 1.02f) : -1;
@@ -604,7 +618,7 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
         return;
     }
     st = ((float)s + frac) * u;
-    if (h->on && h->gt > 0.0f && h->bi == bi && !h->grain && !time_grain && !fx_on[FX_REVERSE] && h->bend == 1.0f &&
+    if (h->on && h->gt > 0.0f && h->bi == bi && !h->grain && !time_grain && !rev_now && h->bend == 1.0f &&
         h->amp == amp && sgn > 0.99f && !half_on) {
         float d = pl_f(h->pos) - wrapf(st, (float)b->len), half = (float)b->len * 0.5f, reach = u * 0.03f;
         if (d > half)
@@ -684,7 +698,12 @@ static float rp_interval(float *amp, float *st)
         float bend = fbip(FX_ROLL, 1), ramp = fbip(FX_ROLL, 2);
         iv = ROLL_STEPS[idx > 16 ? 16 : idx];
         *st = f_clamp(bend * 2.0f * k, -24.0f, 24.0f);     /* up to two semitones a repeat */
-        *amp = ramp < 0.0f ? f_exp2(ramp * 0.45f * k) : ramp > 0.0f ? f_clamp(1.0f - ramp + ramp * 0.18f * k, 0.12f, 1.0f) : 1.0f;
+        if (ramp != 0.0f) {                                /* RAMP: over the steps since the first repeat, two bars at most */
+            float u = (float)k * iv / (16.0f * (ramp < 0.0f ? -ramp : ramp));
+            *amp = ramp < 0.0f ? f_exp2(-5.0f * u) : f_clamp(0.06f + 0.94f * u, 0.06f, 1.0f);
+        } else {
+            *amp = 1.0f;
+        }
     }
     return iv < lo ? lo : iv;
 }
@@ -725,13 +744,20 @@ static void rp_begin(int mode)
     rp_tick();
 }
 
-/* TRIPLET: three of the beat's four sixteenths, a third of the beat apart */
+/* TRIPLET: three of the beat's four sixteenths, a third of the beat apart (GRID 1/8T); the same twice as fast
+ * (1/16T); or three of two beats' eighths, across the two (1/4T). The first of every three is as loud as recorded, the
+ * other two ACCENT softer. */
+static inline uint32_t trp_cycle(void) { return fint(FX_TRIPLET, 1) % 3 == 2 ? 3u : 1u; }   /* steps a cycle, less 1 */
 static void trp_tick(void)
 {
     static const uint8_t PICK[4][3] = { { 0, 1, 2 }, { 0, 1, 3 }, { 0, 2, 3 }, { 1, 2, 3 } };
-    int q = PICK[fint(FX_TRIPLET, 0) & 3][trp_j];
-    trig_slice_at(trp_brk, trp_s[q >> 1], (q & 1) ? 0.5f : 0.0f, 1.0f, 2);
-    HD[cur].life = (int32_t)(sps * 0.5f);                  /* a sixteenth's worth, then the gap */
+    int q = PICK[fint(FX_TRIPLET, 0) & 3][trp_j % 3];
+    float amp = trp_j % 3 ? 1.0f - 0.8f * fpct(FX_TRIPLET, 2) : 1.0f;
+    if (fint(FX_TRIPLET, 1) % 3 == 2)
+        trig_slice_at(trp_brk, trp_s[q], 0.0f, amp, 2);
+    else
+        trig_slice_at(trp_brk, trp_s[q >> 1], (q & 1) ? 0.5f : 0.0f, amp, 2);
+    HD[cur].life = (int32_t)(trp_sp * 0.75f);              /* most of the way to the next, then the gap */
     trp_j++;
 }
 /* SHUFFLE: the slice that stands in for slice s at this step. DICE and the step decide, so a shuffle is a pattern: it
@@ -739,16 +765,21 @@ static void trp_tick(void)
 static int shuffle_of(int s)
 {
     const pv_brk_t *b = &BR[cur_brk];
-    uint32_t h = (uint32_t)fint(FX_SHUFFLE, 2) * 2654435761u + (gstep & 15u) * 40503u + 12345u;
-    int reach = fint(FX_SHUFFLE, 1), mask = reach == 0 ? 3 : reach == 1 ? 7 : 15, t;
+    int g = 1 << (fint(FX_SHUFFLE, 0) % 3), reach = fint(FX_SHUFFLE, 1), mask = reach == 0 ? 3 : reach == 1 ? 7 : 15, t;
+    uint32_t at, h;
+    if (mask < 2 * g - 1)
+        mask = 2 * g - 1;                                  /* (two pieces of SIZE to trade, at least) */
+    at = ((gstep & 15u) - (uint32_t)(s & (g - 1))) & 15u;  /* the step its piece began at: one roll a piece */
+    h = (uint32_t)fint(FX_SHUFFLE, 2) * 2654435761u + at * 40503u + 12345u;
     h ^= h >> 13;
     h *= 0x5bd1e995u;
     h ^= h >> 15;
-    if ((float)(h & 255u) >= fpct(FX_SHUFFLE, 0) * fx_x[FX_SHUFFLE] * 256.0f)
+    if ((float)(h & 255u) >= fx_x[FX_SHUFFLE] * 256.0f)
         return s;
-    t = (s & ~mask) | (int)((h >> 8) & (uint32_t)mask);
-    if (t == s)
-        t = (s & ~mask) | ((s + 1 + (int)((h >> 12) & 1u)) & mask);
+    t = ((s & ~mask) | (int)((h >> 8) & (uint32_t)mask)) & ~(g - 1);
+    if (t == (s & ~(g - 1)))
+        t = ((s & ~mask) | ((s + g + (int)((h >> 12) & 1u) * g) & mask)) & ~(g - 1);
+    t |= s & (g - 1);                                      /* the same place in the other piece */
     if (b->kind[t] == PV_KIND_REST && b->kind[s] != PV_KIND_REST)   /* never a hole where a hit was */
         return s;
     return t;
@@ -778,7 +809,7 @@ typedef struct {
     uint8_t eu_k;                        /* EUCLID: which of the groove's kicks and snares is next */
     uint8_t lf_n;                        /* LIFE: how many cells it began with */
 } rstate_t;
-static rstate_t RS, rs_hist[PV_NSL], rs_keep;   /* now; as each of the last sixteen steps began; as KEEP's two bars began */
+static rstate_t RS, rs_hist[HIST_N], rs_keep;   /* now; as each of the last steps began; as KEEP's bars began */
 static uint8_t rl_lock;                  /* the rule in force is a lock's alone: KEEP has nothing to keep of it, it stays on */
 static float rl_x;                       /* ... and how deep its key is held */
 static int8_t mk_brk = -1;               /* MARKOV: the section it has learnt */
@@ -808,7 +839,7 @@ static void rules_clear(void)                              /* PLAY and RESET: ev
     RS.fx = -1;
     RS.ch_off = -1;
     RS.wk_ph = RS.eu_ph = 0xFF;
-    for (int i = 0; i < PV_NSL; i++)
+    for (uint32_t i = 0; i < HIST_N; i++)
         rs_hist[i] = RS;
     rs_keep = RS;
     rat_n = rat_k = 0;
@@ -826,7 +857,7 @@ static inline uint32_t rule_p(float p)                     /* a chance 0..1 as t
     return p <= 0.0f ? 0u : p >= 1.0f ? 65536u : (uint32_t)(p * 65536.0f);
 }
 /* the step the rules go by: the clock's, or under KEEP the step of the kept two bars that this one repeats */
-static inline uint32_t rule_step(void) { return kept ? keep_t - ((keep_t - gstep) & 15u) : gstep; }
+static inline uint32_t rule_step(void) { return kept ? keep_t - ((keep_t - gstep) & KM) : gstep; }
 /* HUMAN: a hit of the ghost's or of a rule's as a hand would play it at this step, softer and duller by dice that come
  * round with the phrase; mostly nearly as it was, now and then a ghost note, and less so on the beat */
 static float human(float amp)
@@ -984,6 +1015,25 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
             }
         }
         RS.mk_last = (int8_t)t;
+        if (fint(FX_MARKOV, 2) && KT[cur_kit].nsec > 1) {   /* SOURCE KIT: that drum from another of the kit's grooves */
+            const pv_kit_t *k = &KT[cur_kit];
+            int pick = (int)dice_pick(lane, lp + 2u, q, (uint32_t)(k->nsec - 1)), ob;
+            if (pick >= cur_sect)
+                pick++;
+            ob = k->sec[pick];
+            for (d = 0; d <= 8; d++) {
+                if (BR[ob].kind[(s + d) & 15] == want) {
+                    t = (s + d) & 15;
+                    *bi = ob;
+                    break;
+                }
+                if (BR[ob].kind[(s + 16 - d) & 15] == want) {
+                    t = (s + 16 - d) & 15;
+                    *bi = ob;
+                    break;
+                }
+            }
+        }
         *who = 1;
         break;
     }
@@ -1016,7 +1066,7 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
         break;
     }
     case FX_LIFE: {                                        /* a live cell plays its step two, three or four times */
-        uint32_t g = now / (4u << (fint(FX_LIFE, 2) & 3));
+        uint32_t g = now / (16u >> (fint(FX_LIFE, 2) & 3));
         int n = 1 + (int)(fpct(FX_LIFE, 1) * 15.0f + 0.5f);
         if (!RS.lf_cells || RS.lf_seed != rng_seed || RS.lf_n != n) {   /* a colony from the dice, START of the sixteen */
             RS.lf_cells = life_start(n);
@@ -1249,7 +1299,7 @@ static void ghost_step(void)
         if (g_rest[i])
             g_rest[i]--;
     if (kept && !ghost_full) {                           /* the pattern plays, nothing is thrown */
-        const pstep_t *q = &pat[gstep & 15u];
+        const pstep_t *q = &pat[gstep & KM];
         for (p = 0; p < PV_NKEYS; p++) {
             key_gh[p] = (uint8_t)((q->pads >> p) & 1u);
             key_ghx[p] = (float)q->x[p] * (1.0f / 255.0f);
@@ -1296,18 +1346,20 @@ static void rec_clear(pstep_t *r)
     r->slice = -1;
     r->brk = -1;
 }
-static void keep_take(void)                                /* the last sixteen steps become the pattern */
+static void keep_take(uint32_t end)                        /* the keep_n steps up to step end become the pattern */
 {
-    keep_t = gstep;
-    rs_keep = rs_hist[(gstep + 1u) & 15u];                 /* what the rules remembered when these two bars began */
-    for (uint32_t ph = 0; ph < PV_NSL; ph++) {
-        uint32_t a = ph, b = ph + 16u, now = gstep & 31u;
-        /* of the two entries with this phase, the one written last */
-        uint32_t da = (now - a) & 31u, db = (now - b) & 31u;
-        pat[ph] = hist[da <= db ? a : b];
+    uint32_t ph, t;
+    keep_t = end;
+    rs_keep = rs_hist[(end + 1u - keep_n) & (HIST_N - 1u)];   /* what the rules remembered when these bars began */
+    for (ph = 0; ph < keep_n; ph++) {
+        t = end - ((end - ph) & KM);                       /* the last step with this place in the bars */
+        if (t == gstep && run)
+            rec_clear(&pat[ph]);                           /* this step: what it has so far, below */
+        else                                               /* (stopped, this step never ended: the one before it) */
+            pat[ph] = hist[(t == gstep ? t - keep_n : t) & (HIST_N - 1u)];
     }
-    if (run) {                                             /* and this step, so far */
-        pstep_t *q = &pat[gstep & 15u];
+    if (run && end == gstep) {                             /* and this step, so far */
+        pstep_t *q = &pat[gstep & KM];
         q->pads |= rec.pads;
         if (rec.slice >= 0 || rec.act) {
             q->slice = rec.slice;
@@ -1375,34 +1427,45 @@ static void section_step(void)
         cur_sect = k->nsec - 1;
     cur_brk = fill_run ? k->fill[fill_i % k->nfill] : k->sec[cur_sect];
 }
+/* REVERSE: does the piece that this step is in play backwards? LENGTH's pieces, ODDS of them, as the dice say: the
+ * same pieces each time round */
+static int rev_odds(void)
+{
+    uint32_t w = 1u << (fint(FX_REVERSE, 0) & 3), s = run ? gstep : lfo_step;
+    if (fint(FX_REVERSE, 2) >= 100)
+        return 1;
+    return dice_hit(dice_lane(rng_seed, 0x52455620u), w, (s / w) & 15u, rule_p(fpct(FX_REVERSE, 2)));
+}
 static void step_tick(void)
 {
     rat_n = rat_k = 0;                                     /* a ratchet is its step's */
     ui_dice = 0;
     /* the step that ends goes into the record */
     if (run) {
-        hist[gstep & 31u] = rec;
+        hist[gstep & (HIST_N - 1u)] = rec;
         if (kept && prec.slice >= 0) {                     /* a slice played over a kept pattern joins it; an effect */
-            pstep_t *q = &pat[gstep & 15u];                /* pressed over it is heard and not kept */
+            pstep_t *q = &pat[gstep & KM];                 /* pressed over it is heard and not kept */
             q->slice = prec.slice;
             q->brk = -1;
             q->act = 0;
         }
         gstep++;
         base_step = (base_step + 1) % loop_len;
-        if (kept && ((keep_t - gstep) & 15u) == 15u)       /* KEEP's two bars from their first step again: the rules too */
+        if (kept && ((keep_t - gstep) & KM) == KM)         /* KEEP's bars from their first step again: the rules too */
             RS = rs_keep;
-        rs_hist[gstep & 15u] = RS;
+        rs_hist[gstep & (HIST_N - 1u)] = RS;
     }
     lfo_step++;
     rec_clear(&rec);
     rec_clear(&prec);
     prec_any = 0;
     beat_off = run && (gstep & 1u) ? step_len : 0;
+    trp_base = run && (gstep & trp_cycle()) ? trp_base + step_len : 0;
     step_pos = 0;
     step_begin_len();
-    if ((gstep & 1u) == 0u)
-        trp_j = 3;                                         /* a new beat: TRIPLET starts it below, or nothing does */
+    rev_now = (uint8_t)(fx_on[FX_REVERSE] && rev_odds());
+    if ((gstep & trp_cycle()) == 0u)
+        trp_j = trp_n;                                     /* a new cycle: TRIPLET starts it below, or nothing does */
     if (scene_due && (!run || (gstep & 7u) == 0u)) {       /* a scene on its way lands on the bar */
         const int16_t *v = scene_ptr;
         if (v)
@@ -1442,11 +1505,15 @@ static void step_tick(void)
     }
     if (!run)
         return;
-    if (trp_on) {                                          /* TRIPLET: a beat begins with its first; the rest come by the clock */
-        if ((gstep & 1u) == 0u) {
+    if (trp_on) {                                          /* TRIPLET: a cycle begins with its first; the rest come by the clock */
+        if ((gstep & trp_cycle()) == 0u) {
+            int g = fint(FX_TRIPLET, 1) % 3;
             trp_s[0] = (int8_t)(g_cut_slice >= 0 ? g_cut_slice : base_slice());
-            trp_s[1] = (int8_t)(g_cut_slice >= 0 ? (g_cut_slice + 1) & 15 : (loop_start + (base_step + 1) % loop_len) & 15);
+            for (int i = 1; i < 4; i++)
+                trp_s[i] = (int8_t)(g_cut_slice >= 0 ? (g_cut_slice + i) & 15 : (loop_start + (base_step + i) % loop_len) & 15);
             trp_brk = (int8_t)(g_cut_slice >= 0 && g_cut_brk >= 0 ? g_cut_brk : cur_brk);
+            trp_n = (uint8_t)(g == 1 ? 6 : 3);
+            trp_sp = sps * (g == 0 ? 0.666667f : g == 1 ? 0.333333f : 1.333333f);
             trp_j = 0;
             trp_tick();
         }
@@ -1460,6 +1527,10 @@ static void step_tick(void)
     {
         int s = base_slice(), bi = cur_brk, who = 2, t = s, rule = rule_pick(), mine;
         float amp = 1.0f;
+        if (rev_now && (fint(FX_REVERSE, 0) & 3)) {        /* REVERSE LENGTH: the piece's slices in the mirror's order */
+            int w = 1 << (fint(FX_REVERSE, 0) & 3);
+            t = s = (s & ~(w - 1)) | ((w - 1) - (s & (w - 1)));
+        }
         if (rule >= 0) {                                   /* a rule decides, when it has something to say */
             t = rule_slice(rule, s, &bi, &who, &amp);
         } else {
@@ -1528,8 +1599,9 @@ static float dj1[2], dj2[2];
 static svfc pfc;
 static float pf1[2], pf2[2];
 static int pf_mode;
-static float cr_ph, cr_hold[2], cr_inc, cr_q;
-static int cr_mash;
+static float pf_w;                        /* SWEEP BAND and NOTCH: how much of it, from the lightest touch on */
+static float cr_ph, cr_hold[2], cr_inc, cr_q, cr_env, cr_dp;
+static int cr_stick;
 static float sw_ramp;                     /* SWEEP with a TIME: how far it has got by itself, 0..1 */
 static float age1[2], hiss_env;
 /* the comb */
@@ -1550,10 +1622,10 @@ static int ec_quiet = EC_N * 8;
 static float vb_line[4][VB_N], vb_ap[2][VB_AP];
 static int vb_w, vb_apw;
 static int vb_len[4];
-static float vb_fb[4], vb_damp, vb_lpz[4], vb_o0l, vb_o0r, vb_gate = 1.0f, vb_env;
+static float vb_fb[4], vb_damp, vb_lpz[4], vb_o0l, vb_o0r, vb_gate = 1.0f, vb_es;
 static float vb_send[2][PV_MAXBLOCK], vb_wl[PV_MAXBLOCK], vb_wr[PV_MAXBLOCK];
 static int vb_cur;
-static int vb_gated, vb_hold;
+static int vb_glen, vb_hold, vb_refr;
 static float vb_in_gain;
 static int vb_quiet = 1 << 20;
 /* the tape loop: 8 bits, mu-law, at the sample rate over tp_div */
@@ -1600,7 +1672,8 @@ static void fx_clear(void)                                 /* every tail and eve
     memset(vb_wl, 0, sizeof vb_wl);
     memset(vb_wr, 0, sizeof vb_wr);
     dj1[0] = dj1[1] = dj2[0] = dj2[1] = pf1[0] = pf1[1] = pf2[0] = pf2[1] = 0.0f;
-    cr_ph = cr_hold[0] = cr_hold[1] = age1[0] = age1[1] = hiss_env = 0.0f;
+    cr_ph = cr_hold[0] = cr_hold[1] = cr_env = age1[0] = age1[1] = hiss_env = 0.0f;
+    cr_stick = 0;
     cb_lp[0] = cb_lp[1] = cb_in = 0.0f;
     cb_w = 0;
     cb_quiet = 0.0f;
@@ -1609,25 +1682,28 @@ static void fx_clear(void)                                 /* every tail and eve
     ec_t = ec_tgt;
     ec_quiet = EC_N * 8;
     vb_w = vb_apw = 0;
-    vb_lpz[0] = vb_lpz[1] = vb_lpz[2] = vb_lpz[3] = vb_o0l = vb_o0r = vb_env = 0.0f;
+    vb_lpz[0] = vb_lpz[1] = vb_lpz[2] = vb_lpz[3] = vb_o0l = vb_o0r = vb_es = 0.0f;
     vb_gate = 1.0f;
-    vb_hold = 0;
+    vb_hold = vb_refr = 0;
     vb_quiet = 1 << 20;
     vb_in_gain = 0.0f;
     lim_env = 0.0f;
 }
 
 /* ================================================================ settings into numbers ========================== */
+/* What moves in time reads the song: song0 is where the block begins, in steps, and dsong one sample's worth. */
+static float song0, dsong;
+static inline float ph_of(float steps) { float p = song0 / steps; return p - (float)(int)p; }
 static const float EC_FRAC[5] = { 0.5f, 0.666667f, 1.0f, 1.5f, 2.0f };
 static const float SCR_FRAC[8] = { 2.0f, 1.0f, 0.666667f, 0.5f, 0.333333f, 0.25f, 0.166667f, 0.125f };
 static void apply(int n)
 {
     float v, a, t;
     int i;
-    tempo = (float)ival(P_TEMPO);
+    tempo = clk_bpm > 0.0f ? clk_bpm : (float)ival(P_TEMPO);
     sps = SR * 30.0f / tempo;
     inv_sps = 1.0f / sps;
-    ghost_amt = pct(P_GHOST);
+    ghost_amt = plain ? 0.0f : pct(P_GHOST);
     w_cuts = pct(P_CUTS);
     w_rolls = pct(P_ROLLS);
     w_warps = pct(P_WARPS);
@@ -1665,13 +1741,18 @@ static void apply(int n)
         if (!fx_on[i] && fx_xs[i] < 1e-4f)
             fx_xs[i] = 0.0f;
     }
-    /* BEND: down or up, further under pressure */
-    dive_tgt = fx_on[FX_BEND] ? f_exp2((float)fint(FX_BEND, 0) * (0.35f + 0.65f * fx_x[FX_BEND]) * (1.0f / 12.0f)) : 1.0f;
+    /* BEND: down or up, further under pressure; with a CYCLE, from the pitch to DEPTH again every bar, half, ... */
+    {
+        static const float CYC[5] = { 0.0f, 8.0f, 4.0f, 2.0f, 1.0f };
+        float c = CYC[fint(FX_BEND, 2) % 5], u = c > 0.0f ? ph_of(c) : 1.0f;
+        dive_tgt = fx_on[FX_BEND] ? f_exp2((float)fint(FX_BEND, 0) * (0.35f + 0.65f * fx_x[FX_BEND]) * u * (1.0f / 12.0f)) : 1.0f;
+    }
     dive_c = f_coef(0.004f + fpct(FX_BEND, 1) * fpct(FX_BEND, 1) * 0.6f);
     /* STOP: the brake's time, shorter under pressure; the spin-up's */
     t = (0.04f + fpct(FX_STOP, 0) * fpct(FX_STOP, 0) * 1.4f) * (1.0f - 0.8f * fx_x[FX_STOP]);
     brake_rate = 1.0f / (t * SR);
     spin_rate = 1.0f / ((0.015f + fpct(FX_STOP, 1) * fpct(FX_STOP, 1) * 0.8f) * SR);
+    stop_then = (uint8_t)(fint(FX_STOP, 2) % 3);
     /* SCRATCH: a push and a pull in RATE's time, REACH of a slice each way */
     i = fint(FX_SCRATCH, 0) + (int)(fx_x[FX_SCRATCH] * 2.99f);
     t = SCR_FRAC[i > 7 ? 7 : i];
@@ -1686,8 +1767,8 @@ static void apply(int n)
         strm = 1.0f;
     }
     t = 0.018f + fpct(FX_STRETCH, 1) * 0.11f;              /* a grain: 18 to 128 ms */
-    if (time_grain && !fx_on[FX_STRETCH])
-        t = 0.045f;
+    if ((time_grain || half_gr) && !fx_on[FX_STRETCH])
+        t = time_grain ? 0.045f : 0.06f;
     grain_inc = 1.0f / (t * SR);
     grain_spray = fpct(FX_STRETCH, 2) * 1800.0f;
     /* SWEEP: from open to TARGET as the depth grows; with TIME, the depth grows by itself */
@@ -1700,23 +1781,26 @@ static void apply(int n)
             sw_ramp += (float)n * inv_sps / steps;
         if (sw_ramp > 1.0f)
             sw_ramp = 1.0f;
-        v = fbip(FX_SWEEP, 0);
         a = fx_xs[FX_SWEEP] * (steps > 0.0f ? sw_ramp : 1.0f);
     }
     if (a < 0.002f) {
         pf_mode = 0;
-    } else if (v < 0.0f) {
-        pf_mode = 1;
-        svf_set(&pfc, 18000.0f * f_exp2(v * 7.5f * a), 0.7f + fpct(FX_SWEEP, 1) * fpct(FX_SWEEP, 1) * 9.0f);
-    } else {
-        pf_mode = 2;
-        svf_set(&pfc, 20.0f * f_exp2(v * 8.2f * a), 0.7f + fpct(FX_SWEEP, 1) * fpct(FX_SWEEP, 1) * 9.0f);
+    } else {                                               /* TYPE: low-pass down, high-pass up, a band or a notch up */
+        float q = 0.7f + fpct(FX_SWEEP, 1) * fpct(FX_SWEEP, 1) * 9.0f;
+        pf_mode = 1 + (fint(FX_SWEEP, 0) & 3);
+        pf_w = a > 0.25f ? 1.0f : a * 4.0f;
+        if (pf_mode == 1)
+            svf_set(&pfc, 18000.0f * f_exp2(-5.9f * a), q);
+        else if (pf_mode == 2)
+            svf_set(&pfc, 20.0f * f_exp2(6.2f * a), q);
+        else
+            svf_set(&pfc, 180.0f * f_exp2(5.0f * a), pf_mode == 3 ? 0.6f + q : 0.4f + q * 0.5f);
     }
     /* CRUSH */
     a = fx_xs[FX_CRUSH];
     cr_inc = 1.0f / (1.0f + a * (0.3f + 0.7f * a) * fpct(FX_CRUSH, 0) * 38.0f);
-    cr_q = a > 0.002f ? f_exp2(15.0f - a * fpct(FX_CRUSH, 1) * 12.5f) : 0.0f;
-    cr_mash = (int)(a * fpct(FX_CRUSH, 2) * 1023.0f);
+    cr_q = a > 0.002f ? f_exp2(11.0f - a * fpct(FX_CRUSH, 1) * 11.0f) : 0.0f;   /* steps a unit of its level: 2048 to 1 */
+    cr_dp = a * fpct(FX_CRUSH, 2) * 14.0f * ISR / cr_inc;  /* DROPS: a break a held sample's chance; 14 a second at most */
     /* COMB */
     t = SR / (8.1757989f * f_exp2((float)fint(FX_COMB, 0) * (1.0f / 12.0f)));
     cb_len[0] = f_clamp(t, 8.0f, (float)CB_N - 4.0f);
@@ -1728,7 +1812,7 @@ static void apply(int n)
     while (t * 2.0f > (float)EC_N - 80.0f)
         t *= 0.5f;
     ec_tgt = t;
-    ec_r = 0.25f + 0.67f * fpct(FX_ECHO, 1);
+    ec_r = fpct(FX_ECHO, 1) * (1.5f - 0.5f * fpct(FX_ECHO, 1)) * 0.9f;   /* REPEATS: one slap to nearly for ever */
     ec_tone = fbip(FX_ECHO, 2);
     ec_wob = f_clamp(0.1f + age, 0.0f, 1.0f) * 9.0f;
     /* VERB */
@@ -1742,7 +1826,10 @@ static void apply(int n)
         }
     }
     vb_damp = 0.08f + 0.9f * (1.0f - fpct(FX_VERB, 1)) * (1.0f - fpct(FX_VERB, 1));
-    vb_gated = fint(FX_VERB, 2);
+    {
+        static const float GL[4] = { 0.0f, 1.0f, 0.5f, 0.25f };
+        vb_glen = (int)(sps * GL[fint(FX_VERB, 2) & 3] * 0.5f);   /* GATED: in the room's pairs of samples */
+    }
     /* the tape loop */
     tp_level = pct(P_TLEVEL) * pct(P_TLEVEL) * 1.5f;
     tp_fade = pct(P_TFADE);
@@ -1767,7 +1854,7 @@ static uint32_t lock_step(void)                            /* the step whose bea
     if (s == 0xFFFFFFFFu)                                  /* PLAY, before its first step: that step */
         s = 0;
     if (run && kept)                                       /* the step of the kept two bars that this one repeats */
-        s = keep_t - ((keep_t - s) & 15u);
+        s = keep_t - ((keep_t - s) & KM);
     return s;
 }
 static uint32_t lock_pattern(uint32_t seed, int k, int level, uint32_t var)   /* bit b: on for beat b of the phrase */
@@ -1811,10 +1898,20 @@ int pv_lock_beats(int key, int *beat)
 /* Who holds each key down and how deep, then each effect from the keys that hold it: on when any is, as deep as the
  * deepest, with the settings of the key that counts most (a finger's before a lock's before the ghost's; of two
  * fingers, the later). A key that only holds an effect still gives it its settings: tails ring on as the key says. */
+static void to_grains(void)                                /* the slice that sounds goes on as grains, from where it is */
+{
+    head_t *h = &HD[cur];
+    if (h->on && !h->grain) {
+        h->grain = 1;
+        h->gph = 0.0f;
+        h->gp[0] = h->gp[1] = h->pos;
+    }
+}
 static void keys_update(void)
 {
     uint16_t on = 0, gh = 0;
     int k, e, mode = -1, time_was = hold_heads, was_roll = roll_on, was_mode = rp_mode, was_trp = trp_on, was_half = half_on;
+    int was_gr = half_gr;
     uint8_t was[FX_COUNT];
     uint32_t best[FX_COUNT];
     int8_t drv[FX_COUNT];
@@ -1893,13 +1990,8 @@ static void keys_update(void)
                 fx_p[e][k] = (int16_t)in_range(&pv_fxp[e][k], pv_val[P_KEYP(drv[e], k)]);
     /* edges */
     if (fx_on[FX_STRETCH] && !was[FX_STRETCH]) {
-        head_t *h = &HD[cur];
-        if (h->on && !h->grain) {
-            h->grain = 1;
-            h->gph = 0.0f;
-            h->gp[0] = h->gp[1] = h->pos;
-        }
-        h->life = -1;
+        to_grains();
+        HD[cur].life = -1;
     }
     if (fx_on[FX_SCRATCH] && !was[FX_SCRATCH]) {
         scr_ph = 0.0f;
@@ -1909,6 +2001,9 @@ static void keys_update(void)
         HD[cur].life = -1;
     hold_heads = (uint8_t)(fx_on[FX_STOP] || fx_on[FX_SCRATCH] || fx_on[FX_STRETCH]);
     half_on = (uint8_t)(fx_on[FX_HALF] && !hold_heads);
+    half_gr = (uint8_t)(half_on && fint(FX_HALF, 2));      /* PITCH GRAIN: the slice that sounds goes on as grains */
+    if (half_gr && !was_gr)
+        to_grains();
     /* the repeaters: the one whose key counts most */
     if (fx_on[FX_ROLL])
         mode = FX_ROLL;
@@ -1923,7 +2018,7 @@ static void keys_update(void)
         bld_u = 0.0f;
     trp_on = (uint8_t)(fx_on[FX_TRIPLET] && !hold_heads && !roll_on);
     if (trp_on && !was_trp)
-        trp_j = 3;                                         /* from the next beat on */
+        trp_j = trp_n;                                     /* from the next cycle on */
     /* something that held the tape let go: back to the break (REVERSE too: its edge is in pv_begin) */
     if ((time_was && !hold_heads) || (was_roll && !roll_on && !hold_heads) || (was_trp && !trp_on && !hold_heads && !roll_on) ||
         (was_half && !half_on && !hold_heads && !roll_on)) {
@@ -1939,7 +2034,7 @@ static void keys_update(void)
 }
 
 /* ================================================================ events ========================================= */
-enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET };
+enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR };
 #define EVQ 64u
 /* Two writers, a queue each, so neither waits for the other and there is no lock: [0] the main loop's, [1] the hands'
  * (pv_hand_*: the keys, read in a timer interrupt). The one reader, events() at the start of a block, takes both. */
@@ -1960,6 +2055,11 @@ void pv_ev_keep(void) { ev_put(0, EV_KEEP, 0, 0, 0); }
 void pv_ev_fill(int on) { ev_put(0, EV_FILL, (uint32_t)on, 0, 0); }
 void pv_ev_tape(void) { ev_put(0, EV_TAPE, 0, 0, 0); }
 void pv_ev_wipe(void) { ev_put(0, EV_WIPE, 0, 0, 0); }
+void pv_ev_keep_bars(int i) { ev_put(0, EV_KEEPN, (uint32_t)i, 0, 0); }
+void pv_ev_plain(int on) { ev_put(0, EV_PLAIN, (uint32_t)on, 0, 0); }
+void pv_ev_bar(void) { ev_put(0, EV_BAR, 0, 0, 0); }
+void pv_input(const float *in, float gain) { in_bus = in; in_g = gain; }
+void pv_clock(float bpm) { clk_bpm = bpm >= 30.0f && bpm <= 330.0f ? bpm : 0.0f; }
 void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
 void pv_hand_pad(int key, int down) { ev_put(1, EV_PAD, (uint32_t)key, (uint32_t)down, 0); }
 void pv_ev_scene(const int16_t *v, int now)
@@ -2012,6 +2112,7 @@ static void do_reset(void)
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
     kept = 0;
+    plain = 0;
     fill_on = fill_req = fill_run = fill_i = ghost_full = af_run = 0;
     ghost_clear();
     rng = rng_seed;
@@ -2025,10 +2126,11 @@ static void do_reset(void)
         for (int k = 0; k < 3; k++)
             fx_p[fx][k] = (int16_t)in_range(&pv_fxp[fx][k], pv_val[P_KEYP(i, k)]);
     }
-    hold_heads = roll_on = rev_was = trp_on = half_on = 0;
+    hold_heads = roll_on = rev_was = rev_now = trp_on = half_on = half_gr = stop_up = 0;
     rules_clear();
-    trp_j = 3;
-    halfm = 1.0f;
+    trp_j = trp_n = 3;
+    halfm = hk = 1.0f;
+    stop_bk = 0.0f;
     bld_u = 0.0f;
     sw_ramp = 0.0f;
     divem = dive_tgt = 1.0f;
@@ -2046,9 +2148,9 @@ static void do_reset(void)
     apply(blk_n);                                          /* the scene's numbers, before the tails are cleared to them */
     fx_clear();
     lib_clear();
-    for (i = 0; i < 32; i++)
+    for (i = 0; i < (int)HIST_N; i++)
         rec_clear(&hist[i]);
-    for (i = 0; i < PV_NSL; i++)
+    for (i = 0; i < (int)KEEP_MAX; i++)
         rec_clear(&pat[i]);
     rec_clear(&rec);
     rec_clear(&prec);
@@ -2173,11 +2275,32 @@ static void events(void)
             }
             break;
         case EV_KEEP:
+            keep_at = gstep;
             if (!kept)
-                keep_take();
+                keep_take(gstep);
             kept ^= 1u;
             if (!kept)
                 ghost_clear();
+            break;
+        case EV_KEEPN:                                     /* KEEP so many bars: those up to SEQ's press, and on */
+            keep_n = a >= 2u ? 64u : a == 1u ? 32u : 16u;
+            keep_take(run && gstep - keep_at < 8u ? keep_at : gstep);
+            kept = 1;
+            plain = 0;
+            break;
+        case EV_PLAIN:                                     /* the bare break: the ghost quiet, KEEP let go */
+            plain = (uint8_t)(a != 0u);
+            if (plain) {
+                kept = 0;
+                ghost_clear();
+            }
+            break;
+        case EV_BAR:                                       /* a MIDI clock's bar line: the steps are pulled towards it */
+            if (run && step_len > 0) {
+                float at = (float)(gstep & 7u) + (float)step_pos / (float)step_len, off = at < 4.0f ? at : at - 8.0f;
+                if (off > -3.0f && off < 3.0f)             /* ahead: the next step a little longer; behind, shorter */
+                    step_acc += f_clamp(off * 0.3f, -0.08f, 0.08f) * sps;
+            }
             break;
         case EV_FILL:
             fill_on = (uint8_t)a;
@@ -2287,9 +2410,13 @@ static void heads(float *l, float *r, int i0, int m)
 /* the time and the level of every sample of a stretch of the block */
 static void time_fill(int i0, int m)
 {
+    static const float HALF_SP[4] = { 0.5f, 0.666667f, 0.75f, 0.25f };
     float wow = 1.0f, gl = (float)step_len * gate_frac, ga = f_coef(0.0004f), gr = f_coef(0.004f);
-    int stop = fx_on[FX_STOP], scr = fx_on[FX_SCRATCH], rev = fx_on[FX_REVERSE];
-    float half_t = half_on ? 0.5f : 1.0f;
+    int stop = fx_on[FX_STOP], scr = fx_on[FX_SCRATCH], rev = rev_now;
+    float half_t = half_on ? HALF_SP[fint(FX_HALF, 1) & 3] : 1.0f;
+    float sw = rev_now ? fpct(FX_REVERSE, 1) : 0.0f, sw_w = (float)(1 << (fint(FX_REVERSE, 0) & 3)), sw_at = 0.0f;
+    if (sw > 0.0f)                                         /* SWELL: how far into its piece this step is */
+        sw_at = (float)((run ? gstep : lfo_step) % (uint32_t)sw_w);
     int gate_on = gate_frac < 0.995f && run && !hold_heads;
     if (age > 0.005f) {
         wow_ph1 += 0.55f * ISR * (float)m;
@@ -2305,18 +2432,42 @@ static void time_fill(int i0, int m)
         if (divem == dv_was)                               /* (a slow GLIDE stalls in floats up to 3 cents short of */
             divem = dive_tgt;                              /* where it goes, and the tape would stay off: it is there) */
         if (stop) {
-            stopm -= brake_rate;
-            if (stopm < 0.0f)
-                stopm = 0.0f;
-            st = stopm * stopm;
+            if (stop_up) {                                 /* THEN AGAIN: back up to speed, and the brake again */
+                stopm += spin_rate;
+                if (stopm >= 1.0f) {
+                    stopm = 1.0f;
+                    stop_up = 0;
+                }
+                st = stopm;
+            } else if (stopm <= 0.0f && stop_then == 1) {  /* THEN REWIND: spun back, faster and faster */
+                stop_bk += brake_rate * 0.7f;
+                if (stop_bk > 1.6f)
+                    stop_bk = 1.6f;
+                st = -stop_bk * stop_bk;
+            } else {
+                stopm -= brake_rate;
+                if (stopm < 0.0f) {
+                    stopm = 0.0f;
+                    stop_up = (uint8_t)(stop_then == 2);
+                }
+                st = stopm * stopm;
+            }
         } else {
             stopm += spin_rate;
             if (stopm > 1.0f)
                 stopm = 1.0f;
             st = stopm;
+            stop_bk = 0.0f;
+            stop_up = 0;
         }
-        if (st < 0.125f)
-            lvl = st * 8.0f;                               /* a tape nearly still is nearly silent */
+        if (st < 0.125f && st > -0.125f)
+            lvl = (st < 0.0f ? -st : st) * 8.0f;           /* a tape nearly still is nearly silent */
+        if (sw > 0.0f && step_len > 0) {                   /* SWELL: the backwards piece fades in */
+            float u = (sw_at + (float)(step_pos + (i - i0)) / (float)step_len) / sw_w;
+            if (u > 1.0f)
+                u = 1.0f;
+            lvl *= 1.0f - sw + sw * u * u;
+        }
         if (scr) {
             float ph = scr_ph, half;
             tgt = ph < 0.5f ? scr_fac : -scr_fac;
@@ -2333,7 +2484,7 @@ static void time_fill(int i0, int m)
         }
         sgn += (tgt - sgn) * 0.02f;
         halfm += (half_t - halfm) * 0.02f;
-        TM[i] = sgn * divem * st * wow * halfm;
+        TM[i] = sgn * divem * st * wow * (half_gr ? 1.0f : halfm);
         if (gate_on) {
             float open = (float)(step_pos + (i - i0)) < gl ? 1.0f : 0.0f;
             gate_e += (open - gate_e) * (open > gate_e ? ga : gr);
@@ -2342,6 +2493,7 @@ static void time_fill(int i0, int m)
         }
         GE[i] = gate_e * lvl;
     }
+    hk = half_gr ? halfm : 1.0f;                           /* (GRAIN: the place moves on at HALF's speed, the pitch stays) */
 }
 
 /* ================================================================ the block ====================================== */
@@ -2357,6 +2509,7 @@ void pv_begin(int n)
         uint8_t was = rev_was;
         keys_update();
         rev_was = fx_on[FX_REVERSE];
+        rev_now = (uint8_t)(rev_was && rev_odds());
         if (was && !rev_was && !hold_heads && !roll_on && !nheld)
             resync();
     }
@@ -2368,31 +2521,25 @@ void pv_begin(int n)
 /* ================================================================ the library's colours ========================== */
 /* Each runs only while its effect is on (or its fade is not over) and clears its memory otherwise. What moves in time
  * reads the song: song0 is where the block begins, in steps, and dsong one sample's worth. */
-static float song0, dsong;
-static inline float ph_of(float steps) { float p = song0 / steps; return p - (float)(int)p; }
 static inline float wet_of(float a) { return a > 0.25f ? 1.0f : a * 4.0f; }   /* all of it from the lightest touch on */
-static inline float mash(float h, int m)
-{
-    int v = (int)(h * 2047.0f), neg = v < 0;
-    if (neg)
-        v = -v;
-    v ^= (v >> 2) & m;
-    return (float)(neg ? -v : v) * (1.0f / 2047.0f);
-}
 
-/* KILL: the lows, everything or the highs, out and back in FADE's time */
+/* KILL: the lows, the mids, everything or the highs, out and back in FADE's time; FLICK: out for the first half of
+ * every quarter, eighth or sixteenth and back for the second */
 static float kl_a, kl1[2], kl2[2];
 static void c_kill(float *l, float *r, int n)
 {
-    float tgt = fx_on[FX_KILL] ? 1.0f : 0.0f, c, a = kl_a, *ch[2];
-    int band = fint(FX_KILL, 0), i, k;
+    static const float FL[4] = { 0.0f, 2.0f, 1.0f, 0.5f };
+    float tgt = fx_on[FX_KILL] ? 1.0f : 0.0f, fl = FL[fint(FX_KILL, 2) & 3], c, a = kl_a, *ch[2];
+    int band = fint(FX_KILL, 0) & 3, i, k;
     svfc f;
+    if (tgt > 0.0f && fl > 0.0f && ph_of(fl) >= 0.5f)
+        tgt = 0.0f;
     if (tgt == 0.0f && kl_a < 0.001f) {
         kl_a = kl1[0] = kl1[1] = kl2[0] = kl2[1] = 0.0f;
         return;
     }
     c = f_coef(0.002f + fpct(FX_KILL, 1) * fpct(FX_KILL, 1) * 0.8f);
-    if (band == 1) {
+    if (band == 2) {
         for (i = 0; i < n; i++) {
             a += (tgt - a) * c;
             l[i] *= 1.0f - a;
@@ -2403,14 +2550,14 @@ static void c_kill(float *l, float *r, int n)
     }
     ch[0] = l;
     ch[1] = r;
-    svf_set(&f, band == 0 ? 320.0f : 480.0f, 0.71f);
+    svf_set(&f, band == 0 ? 320.0f : band == 1 ? 900.0f : 480.0f, band == 1 ? 0.45f : 0.71f);
     for (k = 0; k < 2; k++) {
         float *x = ch[k], i1 = kl1[k], i2 = kl2[k], v1, v2;
         a = kl_a;
         for (i = 0; i < n; i++) {
             a += (tgt - a) * c;
             SVF_STEP(i1, i2, f, x[i], v1, v2);
-            x[i] += a * ((band == 0 ? x[i] - f.k * v1 - v2 : v2) - x[i]);
+            x[i] += a * ((band == 0 ? x[i] - f.k * v1 - v2 : band == 1 ? x[i] - f.k * v1 : v2) - x[i]);
         }
         kl1[k] = rest(i1);
         kl2[k] = rest(i2);
@@ -2419,7 +2566,8 @@ static void c_kill(float *l, float *r, int n)
 }
 
 /* RADIO: one narrow band, driven */
-static float rd1[2], rd2[2];
+static float rd1[2], rd2[2], rd_g = 1.0f, rd_tgt = 1.0f;   /* ... and the station's level as it drops in and out */
+static int rd_left;                      /* ... samples until the station may drop again */
 static void c_radio(float *l, float *r, int n)
 {
     float a = fx_xs[FX_RADIO], g, mk, w, *ch[2];
@@ -2427,20 +2575,33 @@ static void c_radio(float *l, float *r, int n)
     svfc f;
     if (a < 0.002f) {
         rd1[0] = rd1[1] = rd2[0] = rd2[1] = 0.0f;
+        rd_g = rd_tgt = 1.0f;
+        rd_left = 0;
         return;
     }
     svf_set(&f, 300.0f * f_exp2(fpct(FX_RADIO, 0) * 3.6f), 0.7f + fpct(FX_RADIO, 1) * (2.0f + 6.0f * a));
-    g = 1.0f + fpct(FX_RADIO, 2) * 14.0f;
+    g = 1.0f + fpct(FX_RADIO, 2) * fpct(FX_RADIO, 2) * 35.0f;
     mk = 3.5f / (1.0f + fpct(FX_RADIO, 2) * 6.0f);
     w = wet_of(a);
+    {                                                      /* past the middle of GRIT the station drops in and out */
+        float lose = (fpct(FX_RADIO, 2) - 0.5f) * 0.8f;
+        if (rd_left <= 0) {
+            rd_left = 600 + (int)(noise() * 0.5f * 2200.0f + 1100.0f);
+            rd_tgt = lose > 0.0f && noise() * 0.5f + 0.5f < lose ? 0.08f : 1.0f;
+        }
+        rd_left -= n;
+    }
     ch[0] = l;
     ch[1] = r;
     for (k = 0; k < 2; k++) {
-        float *x = ch[k], i1 = rd1[k], i2 = rd2[k], v1, v2;
+        float *x = ch[k], i1 = rd1[k], i2 = rd2[k], v1, v2, rg = rd_g;
         for (i = 0; i < n; i++) {
             SVF_STEP(i1, i2, f, x[i], v1, v2);
-            x[i] += w * (f_tanh(v1 * f.k * g) * mk - x[i]);
+            rg += (rd_tgt - rg) * 0.004f;
+            x[i] += w * (f_tanh(v1 * f.k * g) * mk * rg - x[i]);
         }
+        if (k)
+            rd_g = rg;
         rd1[k] = rest(i1);
         rd2[k] = rest(i2);
     }
@@ -2485,44 +2646,63 @@ static void c_fuzz(float *l, float *r, int n)
     }
 }
 
-/* RING: times a sine */
-static float rg_ph, rg_lfo;
+/* RING: times a sine, a square, a saw or held noise at NOTE; MELODY moves NOTE around a minor pentatonic in time */
+static float rg_ph, rg_sh;
 static void c_ring(float *l, float *r, int n)
 {
-    float a = fx_xs[FX_RING], m, mk, inc, ph = rg_ph;
-    int i;
+    static const int8_t PENTA[8] = { 0, 3, 5, 7, 10, 12, -2, -5 };
+    static const float MEL[5] = { 0.0f, 8.0f, 4.0f, 2.0f, 1.0f };
+    float a = fx_xs[FX_RING], m = a, mk, inc, ph = rg_ph, note = (float)fint(FX_RING, 0), steps = MEL[fint(FX_RING, 2) % 5];
+    int i, wave = fint(FX_RING, 1) & 3;
     if (a < 0.002f)
         return;
-    m = fpct(FX_RING, 1) * a;
-    mk = 1.0f + 1.3f * m - 0.9f * m * m;                   /* a sine's worth of level given back */
-    rg_lfo += 0.31f * ISR * (float)n;
-    rg_lfo -= (float)(int)rg_lfo;
-    inc = 8.1757989f * f_exp2((float)fint(FX_RING, 0) * (1.0f / 12.0f)) * (1.0f + fpct(FX_RING, 2) * 0.3f * fsin(rg_lfo)) * ISR;
+    if (steps > 0.0f)
+        note += (float)PENTA[dice_pick(dice_lane(rng_seed, 0x52494E47u), (uint32_t)(song0 / steps), 0, 8)];
+    mk = wave == 1 ? 1.0f : wave == 0 ? 1.0f + 1.3f * m - 0.9f * m * m : 1.0f + 0.9f * m - 0.3f * m * m;   /* level given back */
+    inc = 8.1757989f * f_exp2(note * (1.0f / 12.0f)) * ISR;
     for (i = 0; i < n; i++) {
-        float g = (1.0f - m + m * fsin(ph)) * mk;
+        float w = wave == 0 ? fsin(ph) : wave == 1 ? (ph < 0.5f ? 1.0f : -1.0f) : wave == 2 ? 2.0f * ph - 1.0f : rg_sh;
+        float g = (1.0f - m + m * w) * mk;
         ph += inc;
-        if (ph >= 1.0f)
+        if (ph >= 1.0f) {
             ph -= 1.0f;
+            rg_sh = noise();
+        }
         l[i] *= g;
         r[i] *= g;
     }
     rg_ph = ph;
 }
 
-/* WAH: a resonant low-pass that swings with the song */
-static float wh1[2], wh2[2];
+/* WAH: a resonant low-pass that swings with the song, climbs, jumps to a place the dice pick, or opens with the drums */
+static float wh1[2], wh2[2], wh_env;
 static void c_wah(float *l, float *r, int n)
 {
     static const float STEPS[7] = { 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.666667f, 0.5f };
-    float a = fx_xs[FX_WAH], w, *ch[2];
-    int i, k;
+    float a = fx_xs[FX_WAH], w, mv, steps = STEPS[fint(FX_WAH, 0) % 7], *ch[2];
+    int i, k, shape = fint(FX_WAH, 1) & 3;
     svfc f;
     if (a < 0.002f) {
-        wh1[0] = wh1[1] = wh2[0] = wh2[1] = 0.0f;
+        wh1[0] = wh1[1] = wh2[0] = wh2[1] = wh_env = 0.0f;
         return;
     }
-    svf_set(&f, 700.0f * f_exp2(fpct(FX_WAH, 1) * a * 2.4f * fsin(ph_of(STEPS[fint(FX_WAH, 0) % 7]))),
-            1.5f + fpct(FX_WAH, 2) * fpct(FX_WAH, 2) * 9.0f);
+    if (shape == 0) {
+        mv = fsin(ph_of(steps));
+    } else if (shape == 1) {
+        mv = 2.0f * ph_of(steps) - 1.0f;
+    } else if (shape == 2) {
+        mv = (float)dice_u16(dice_lane(rng_seed, 0x57414820u), (uint32_t)(song0 / steps), 0) * (2.0f / 65535.0f) - 1.0f;
+    } else {                                               /* DRUMS: an envelope filter, open on the hit, closing after */
+        float pk = 0.0f;
+        for (i = 0; i < n; i += 4) {
+            float u = l[i] < 0.0f ? -l[i] : l[i];
+            if (u > pk)
+                pk = u;
+        }
+        wh_env = pk > wh_env ? pk : wh_env * f_exp2(-(float)n * ISR * 18.0f);
+        mv = f_clamp(wh_env * 5.0f, 0.0f, 1.0f) * 2.0f - 1.0f;
+    }
+    svf_set(&f, 700.0f * f_exp2(a * 2.2f * mv), 1.5f + fpct(FX_WAH, 2) * fpct(FX_WAH, 2) * 9.0f);
     w = wet_of(a);
     ch[0] = l;
     ch[1] = r;
@@ -2612,13 +2792,13 @@ static void c_build(float *l, float *r, int n)
     }
 }
 
-/* PHASE: four all-pass stages a side, swept with the song, fed back */
-static float pz[2][4], pz_fb[2];
+/* PHASE: STAGES all-passes a side, swept with the song, fed back */
+static float pz[2][8], pz_fb[2];
 static void c_phase(float *l, float *r, int n)
 {
     static const float STEPS[6] = { 64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f };
     float a = fx_xs[FX_PHASE], w, fb, ph, *ch[2];
-    int i, k, s;
+    int i, k, s, ns = 2 + 2 * (fint(FX_PHASE, 1) & 3);
     if (a < 0.002f) {
         memset(pz, 0, sizeof pz);
         pz_fb[0] = pz_fb[1] = 0.0f;
@@ -2630,29 +2810,20 @@ static void c_phase(float *l, float *r, int n)
     ch[0] = l;
     ch[1] = r;
     for (k = 0; k < 2; k++) {
-        float *x = ch[k], t = 3.14159f * 220.0f * f_exp2((0.5f + 0.5f * fsin(ph + 0.25f * (float)k)) * fpct(FX_PHASE, 1) * a * 4.2f) * ISR;
-        float g = (1.0f - t) / (1.0f + t), z0 = pz[k][0], z1 = pz[k][1], z2 = pz[k][2], z3 = pz[k][3], y = pz_fb[k];
-        (void)s;
+        float *x = ch[k], *z = pz[k], t = 3.14159f * 220.0f * f_exp2((0.5f + 0.5f * fsin(ph + 0.25f * (float)k)) * a * 3.6f) * ISR;
+        float g = (1.0f - t) / (1.0f + t), y = pz_fb[k];
         for (i = 0; i < n; i++) {
             float in = x[i] + y * fb, o;
-            o = z0 - g * in;
-            z0 = in + g * o;
-            in = o;
-            o = z1 - g * in;
-            z1 = in + g * o;
-            in = o;
-            o = z2 - g * in;
-            z2 = in + g * o;
-            in = o;
-            o = z3 - g * in;
-            z3 = in + g * o;
-            y = o;
+            for (s = 0; s < ns; s++) {
+                o = z[s] - g * in;
+                z[s] = in + g * o;
+                in = o;
+            }
+            y = in;
             x[i] = (x[i] + w * y) * (1.0f - 0.25f * w);
         }
-        pz[k][0] = rest(z0);
-        pz[k][1] = rest(z1);
-        pz[k][2] = rest(z2);
-        pz[k][3] = rest(z3);
+        for (s = 0; s < ns; s++)
+            z[s] = rest(z[s]);
         pz_fb[k] = rest(y);
     }
 }
@@ -2673,7 +2844,7 @@ static inline float dl_read(const float *b, int size, int w, float d)
     return b[i0] + (b[i1] - b[i0]) * (rp - (float)i0);
 }
 
-/* FLANGE: a very short delay swept with the song, fed back */
+/* FLANGE: a short delay swept with the song, fed back; MANUAL lengthens it, from a jet to a metal chorus */
 #define FL_N 512
 static float fl_buf[2][FL_N], fl_d[2];
 static int fl_w;
@@ -2699,8 +2870,13 @@ static void c_flange(float *l, float *r, int n)
     ch[1] = r;
     for (k = 0; k < 2; k++) {
         float *x = ch[k], *b = fl_buf[k];
-        float tgt = (0.0003f + (0.5f - 0.5f * fsin(ph + 0.25f + 0.12f * (float)k)) * fpct(FX_FLANGE, 1) * a * 0.006f) * SR;
-        float d = fl_d[k] > 0.0f ? fl_d[k] : tgt, dd = (tgt - d) / (float)n;
+        float man = fpct(FX_FLANGE, 1);
+        float tgt = (0.0002f + man * 0.003f + (0.5f - 0.5f * fsin(ph + 0.25f + 0.12f * (float)k)) * a * (0.004f + man * 0.004f)) * SR;
+        float d, dd;
+        if (tgt > (float)(FL_N - 6))
+            tgt = (float)(FL_N - 6);
+        d = fl_d[k] > 0.0f ? fl_d[k] : tgt;
+        dd = (tgt - d) / (float)n;
         wp = fl_w;
         for (i = 0; i < n; i++) {
             float y = dl_read(b, FL_N, wp, d);
@@ -2715,7 +2891,8 @@ static void c_flange(float *l, float *r, int n)
     fl_w = wp;
 }
 
-/* WOW and FM: the pitch wobbles, because a delay's length does: slowly and in time (WOW), or at a note's speed (FM) */
+/* WOW and FM: the pitch wobbles, because a delay's length does: slowly and in time (WOW), or at a note's speed (FM).
+ * WOW's SPREAD moves the right side against the left; FM's WAVE is the wobble's shape and ZAP drops its note in time */
 #define WW_N 2048
 #define FM_N 1024
 static float ww_buf[2][WW_N], fm_buf[2][FM_N];
@@ -2725,6 +2902,7 @@ static uint8_t ww_live, fm_live;
 static void c_wobble(float *l, float *r, int n)
 {
     static const float STEPS[7] = { 8.0f, 4.0f, 2.0f, 1.0f, 0.666667f, 0.5f, 0.25f };
+    static const float ZAP[4] = { 0.0f, 2.0f, 1.0f, 0.5f };
     float a = fx_xs[FX_WOW];
     int i;
     if (a < 0.002f && ww_mix < 0.002f) {
@@ -2733,7 +2911,7 @@ static void c_wobble(float *l, float *r, int n)
     } else {
         /* (the depth follows the key down to nothing as it is let go: at full depth again while the mix fades out,
          * the delay would jump and wobble hard for 25 ms after every release) */
-        float steps = STEPS[fint(FX_WOW, 0) % 7], amp = fpct(FX_WOW, 1) * a * 0.01273f * steps * sps;
+        float steps = STEPS[fint(FX_WOW, 0) % 7], amp = a * 0.5f * 0.01273f * steps * sps, sp = fpct(FX_WOW, 1);
         float dph = dsong / steps, ph = ph_of(steps), tg = a > 0.002f ? 1.0f : 0.0f, mix = ww_mix;
         int shape = fint(FX_WOW, 2), wp = ww_w;
         if (amp > (float)(WW_N / 2 - 8))
@@ -2744,7 +2922,7 @@ static void c_wobble(float *l, float *r, int n)
             ww_from = ww_to = 1.0f;
         }
         for (i = 0; i < n; i++) {
-            float m, d;
+            float m;
             if (shape == 0) {
                 m = 1.0f + fsin(ph);
             } else if (shape == 1) {
@@ -2752,12 +2930,11 @@ static void c_wobble(float *l, float *r, int n)
             } else {
                 m = ww_from + (ww_to - ww_from) * ph;
             }
-            d = 3.0f + amp * m;
             ww_buf[0][wp] = l[i];
             ww_buf[1][wp] = r[i];
             mix += (tg - mix) * 0.004f;
-            l[i] += mix * (dl_read(ww_buf[0], WW_N, wp, d) - l[i]);
-            r[i] += mix * (dl_read(ww_buf[1], WW_N, wp, d) - r[i]);
+            l[i] += mix * (dl_read(ww_buf[0], WW_N, wp, 3.0f + amp * m) - l[i]);
+            r[i] += mix * (dl_read(ww_buf[1], WW_N, wp, 3.0f + amp * (m + sp * (2.0f - 2.0f * m))) - r[i]);
             if (++wp >= WW_N)
                 wp = 0;
             ph += dph;
@@ -2776,10 +2953,14 @@ static void c_wobble(float *l, float *r, int n)
         fm_live = 0;
         fm_mix = 0.0f;
     } else {
-        float f = 8.1757989f * f_exp2((float)fint(FX_FM, 0) * (1.0f / 12.0f));
-        float amp = fpct(FX_FM, 1) * a * 0.2387f * SR / f, inc = f * ISR, ph = fm_ph;   /* (as WOW's, to nothing) */
-        float tg = a > 0.002f ? 1.0f : 0.0f, mix = fm_mix;
-        int wp = fm_w;
+        float note = (float)fint(FX_FM, 0), zs = ZAP[fint(FX_FM, 2) & 3], f, amp, inc, ph = fm_ph, tg, mix = fm_mix;
+        int wp = fm_w, wave = fint(FX_FM, 1) % 3;
+        if (zs > 0.0f)
+            note += 48.0f * (1.0f - ph_of(zs));            /* ZAP: four octaves above, down to NOTE */
+        f = 8.1757989f * f_exp2(note * (1.0f / 12.0f));
+        amp = a * 0.5f * 0.2387f * SR / f;                 /* (as WOW's, to nothing) */
+        inc = f * ISR;
+        tg = a > 0.002f ? 1.0f : 0.0f;
         if (amp > (float)(FM_N / 2 - 8))
             amp = (float)(FM_N / 2 - 8);
         if (!fm_live) {
@@ -2787,7 +2968,7 @@ static void c_wobble(float *l, float *r, int n)
             fm_live = 1;
         }
         for (i = 0; i < n; i++) {
-            float d = 3.0f + amp * (1.0f + fsin(ph));
+            float wv = wave == 0 ? fsin(ph) : wave == 1 ? (ph < 0.5f ? 1.0f : -1.0f) : 2.0f * ph - 1.0f, d = 3.0f + amp * (1.0f + wv);
             fm_buf[0][wp] = l[i];
             fm_buf[1][wp] = r[i];
             mix += (tg - mix) * 0.004f;
@@ -2805,15 +2986,18 @@ static void c_wobble(float *l, float *r, int n)
     }
 }
 
-/* UNISON: a copy a side, each a little late and drifting in pitch */
+/* UNISON: VOICES copies, each a little late and drifting in pitch, DETUNE apart; SPREAD: from
+ * the middle out to the sides */
 #define UN_N 2048
-static float un_buf[2][UN_N], un_ph[2];
+#define UN_V 3
+static float un_buf[2][UN_N], un_ph[2][UN_V];
 static int un_w;
 static uint8_t un_live;
 static void c_unison(float *l, float *r, int n)
 {
-    float a = fx_xs[FX_UNISON], m, det, *ch[2];
-    int i, k, wp = un_w;
+    static const float BASE[UN_V] = { 0.014f, 0.024f, 0.009f }, RT[UN_V] = { 1.13f, 1.71f, 0.83f };
+    float a = fx_xs[FX_UNISON], m, det = fpct(FX_UNISON, 0) * 0.006f * SR, sp = fpct(FX_UNISON, 2), gs, go;
+    int i, k, v, nv = 1 + fint(FX_UNISON, 1) % 3, wp = un_w;
     if (a < 0.002f) {
         un_live = 0;
         return;
@@ -2822,40 +3006,59 @@ static void c_unison(float *l, float *r, int n)
         memset(un_buf, 0, sizeof un_buf);
         un_live = 1;
     }
-    m = fpct(FX_UNISON, 1) * a;
-    det = fpct(FX_UNISON, 0);
-    ch[0] = l;
-    ch[1] = r;
-    for (k = 0; k < 2; k++) {
-        float *x = ch[k], *b = un_buf[k], ph = un_ph[k], inc = (k ? 0.87f : 0.61f) * ISR;
-        float base = (k ? 0.022f : 0.014f) * SR, swing_ = det * (k ? 0.009f : 0.008f) * SR;
-        wp = un_w;
-        for (i = 0; i < n; i++) {
-            float t = ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph;
-            b[wp] = x[i];
-            x[i] = x[i] * (1.0f - 0.25f * m) + m * 0.85f * dl_read(b, UN_N, wp, base + swing_ * t);
-            if (++wp >= UN_N)
-                wp = 0;
-            ph += inc;
-            if (ph >= 1.0f)
-                ph -= 1.0f;
-        }
-        un_ph[k] = ph;
+    m = a * 0.75f * (nv == 1 ? 1.0f : nv == 2 ? 0.7f : 0.58f);
+    gs = 0.5f + 0.5f * sp;                                 /* a copy of one side: this much on its own side, */
+    go = 0.5f - 0.75f * sp;                                /* this much on the other (past the middle: turned over) */
+    for (i = 0; i < n; i++) {
+        float cl = 0.0f, cr = 0.0f;
+        un_buf[0][wp] = l[i];
+        un_buf[1][wp] = r[i];
+        for (k = 0; k < 2; k++)
+            for (v = 0; v < nv; v++) {
+                float ph = un_ph[k][v], t = ph < 0.5f ? 4.0f * ph - 1.0f : 3.0f - 4.0f * ph, y;
+                y = dl_read(un_buf[k], UN_N, wp, (BASE[v] + (k ? 0.006f : 0.0f)) * SR + det * t);
+                if (k) {
+                    cr += y * gs;
+                    cl += y * go;
+                } else {
+                    cl += y * gs;
+                    cr += y * go;
+                }
+                ph += RT[v] * (k ? 1.13f : 1.0f) * ISR;
+                if (ph >= 1.0f)
+                    ph -= 1.0f;
+                un_ph[k][v] = ph;
+            }
+        l[i] = l[i] * (1.0f - 0.25f * a) + m * cl;
+        r[i] = r[i] * (1.0f - 0.25f * a) + m * cr;
+        if (++wp >= UN_N)
+            wp = 0;
     }
     un_w = wp;
 }
 
-/* OCTAVE: a second voice at an interval, by two readers that slide along a delay and take turns */
+/* OCTAVE: a second voice at an interval, by two readers that slide along a delay and take turns; SECOND: a third
+ * voice the same way at another; CLIMB feeds the second voice back in, so it climbs (or falls) again and again */
 #define OC_N 4096
 #define OC_W 1800.0f
-static float oc_buf[OC_N], oc_ph;
+static float oc_buf[OC_N], oc_ph, oc_ph2, oc_y;
 static int oc_w;
 static uint8_t oc_live;
+static inline float oc_read(int wp, float ph, int up)
+{
+    float p1 = ph + 0.5f, w0, w1;
+    if (p1 >= 1.0f)
+        p1 -= 1.0f;
+    w0 = fsin(ph * 0.5f);
+    w1 = fsin(p1 * 0.5f);
+    return w0 * w0 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - ph : ph)) +
+           w1 * w1 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - p1 : p1));
+}
 static void c_octave(float *l, float *r, int n)
 {
-    static const int8_t SHIFT[6] = { -12, -7, -5, 5, 7, 12 };
-    float a = fx_xs[FX_OCTAVE], m, dry, wet, ratio, inc, ph = oc_ph;
-    int i, wp = oc_w, up;
+    static const int8_t SHIFT[6] = { -12, -7, -5, 5, 7, 12 }, SEC[7] = { 0, 7, 5, -5, -7, 12, -12 };
+    float a = fx_xs[FX_OCTAVE], m, dry, wet, ratio, inc, inc2 = 0.0f, ph = oc_ph, ph2 = oc_ph2, fb = fpct(FX_OCTAVE, 2) * 0.62f, y1 = oc_y;
+    int i, wp = oc_w, up, up2 = 0, sec = SEC[fint(FX_OCTAVE, 1) % 7];
     if (a < 0.002f) {
         oc_live = 0;
         return;
@@ -2863,22 +3066,29 @@ static void c_octave(float *l, float *r, int n)
     if (!oc_live) {
         memset(oc_buf, 0, sizeof oc_buf);
         oc_live = 1;
+        y1 = 0.0f;
     }
-    m = fpct(FX_OCTAVE, 1) * a;
+    m = a * 0.6f;
     dry = m < 0.5f ? 1.0f : 2.0f - 2.0f * m;
     wet = m < 0.5f ? 2.0f * m : 1.0f;
     ratio = f_exp2((float)SHIFT[fint(FX_OCTAVE, 0) % 6] * (1.0f / 12.0f));
     up = ratio > 1.0f;
     inc = (up ? ratio - 1.0f : 1.0f - ratio) / OC_W;
+    if (sec) {
+        ratio = f_exp2((float)sec * (1.0f / 12.0f));
+        up2 = ratio > 1.0f;
+        inc2 = (up2 ? ratio - 1.0f : 1.0f - ratio) / OC_W;
+    }
     for (i = 0; i < n; i++) {
-        float p1 = ph + 0.5f, w0, w1, y;
-        if (p1 >= 1.0f)
-            p1 -= 1.0f;
-        oc_buf[wp] = (l[i] + r[i]) * 0.5f;
-        w0 = fsin(ph * 0.5f);
-        w1 = fsin(p1 * 0.5f);
-        y = w0 * w0 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - ph : ph)) +
-            w1 * w1 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - p1 : p1));
+        float y;
+        oc_buf[wp] = (l[i] + r[i]) * 0.5f + fb * y1;
+        y = y1 = oc_read(wp, ph, up);
+        if (sec) {
+            y += 0.8f * oc_read(wp, ph2, up2);
+            ph2 += inc2;
+            if (ph2 >= 1.0f)
+                ph2 -= 1.0f;
+        }
         l[i] = l[i] * dry + y * wet;
         r[i] = r[i] * dry + y * wet;
         if (++wp >= OC_N)
@@ -2889,35 +3099,59 @@ static void c_octave(float *l, float *r, int n)
     }
     oc_w = wp;
     oc_ph = ph;
+    oc_ph2 = ph2;
+    oc_y = rest(y1);
 }
 
-/* NOISE: filtered noise that follows the drums */
-static float ns_env, ns1[2], ns2[2];
+/* NOISE: hiss, vinyl crackle, bursts on the backbeat or a riser, coloured; RIDE: steady, or only where the drums are */
+static float ns_env, ns1[2], ns2[2], ns_t, ns_ck[2];
 static void c_noise(float *l, float *r, int n)
 {
     float a = fx_xs[FX_NOISE], lvl, ride, col, e = ns_env, i1 = ns1[0], i2 = ns2[0], j1 = ns1[1], j2 = ns2[1], v1, v2;
-    int i;
+    int i, type = fint(FX_NOISE, 0) & 3;
     svfc f;
     if (a < 0.002f) {
-        ns_env = ns1[0] = ns1[1] = ns2[0] = ns2[1] = 0.0f;
+        ns_env = ns_t = ns1[0] = ns1[1] = ns2[0] = ns2[1] = ns_ck[0] = ns_ck[1] = 0.0f;
         return;
     }
-    lvl = fpct(FX_NOISE, 0) * fpct(FX_NOISE, 0) * a * 0.7f;
+    lvl = a * 0.3f;
     ride = fpct(FX_NOISE, 2);
     col = fbip(FX_NOISE, 1);
-    svf_set(&f, col < 0.0f ? 9000.0f * f_exp2(col * 4.5f) : 300.0f * f_exp2(col * 4.5f), 0.8f);
+    if (type == 3) {                                       /* RISER: a band that climbs for two bars from the press, louder */
+        float u = ns_t > 1.0f ? 1.0f : ns_t;
+        ns_t += (float)n * dsong * (1.0f / 16.0f);
+        svf_set(&f, 220.0f * f_exp2(u * 5.6f + col * 1.5f), 2.2f);
+        lvl *= 0.2f + 0.8f * u;
+    } else {
+        svf_set(&f, col < 0.0f ? 9000.0f * f_exp2(col * 4.5f) : 300.0f * f_exp2(col * 4.5f), 0.8f);
+    }
     for (i = 0; i < n; i++) {
         float in = (l[i] + r[i]) * 0.5f, g, na, nb;
         if (in < 0.0f)
             in = -in;
         e += (in - e) * (in > e ? 0.2f : 0.002f);
-        g = lvl * (ride * (e > 0.25f ? 1.0f : e * 4.0f) + (1.0f - ride) * 0.3f);
+        g = e < 0.04f ? 0.0f : e > 0.2f ? 1.0f : (e - 0.04f) * 6.25f;
+        g = lvl * (1.0f - ride + ride * 2.2f * g);         /* RIDE: only where the drums hit, and louder there */
         na = noise();
         nb = noise();
+        if (type == 1) {                                   /* CRACKLE: dust, and pops now and then */
+            if (na > 0.9975f)
+                ns_ck[0] = nb * 3.0f;
+            if (nb > 0.9975f)
+                ns_ck[1] = na * 3.0f;
+            na = 0.12f * noise() + ns_ck[0];
+            nb = 0.12f * noise() + ns_ck[1];
+            ns_ck[0] *= 0.55f;
+            ns_ck[1] *= 0.55f;
+        } else if (type == 2) {                            /* BURSTS: on beats two and four, a snare's rattle */
+            float bp = song0 + (float)i * dsong, b = bp - 8.0f * (float)(int)(bp * 0.125f);
+            float t = b >= 6.0f ? b - 6.0f : b >= 2.0f ? b - 2.0f : 9.0f, env = t < 1.2f ? 1.0f - t * 0.8333f : 0.0f;
+            g = lvl * 2.4f * env * env * env;
+        }
         SVF_STEP(i1, i2, f, na, v1, v2);
-        na = col < 0.0f ? v2 : na - f.k * v1 - v2;
+        na = type == 3 ? v1 * f.k * 1.6f : col < 0.0f ? v2 : na - f.k * v1 - v2;
         SVF_STEP(j1, j2, f, nb, v1, v2);
-        nb = col < 0.0f ? v2 : nb - f.k * v1 - v2;
+        nb = type == 3 ? v1 * f.k * 1.6f : col < 0.0f ? v2 : nb - f.k * v1 - v2;
         l[i] += na * g;
         r[i] += nb * g;
     }
@@ -2928,8 +3162,16 @@ static void c_noise(float *l, float *r, int n)
     ns2[1] = rest(j2);
 }
 
-/* CHOP, PUMP and PAN: the level, in time with the song */
-static float gt_g = 1.0f, pm_g = 1.0f, pn_p;
+/* CHOP, PUMP and PAN: the level, in time with the song. CHOP's RHYTHM: which pieces open; PUMP: on the beat, or under
+ * the kicks that play (found in the lows); PAN: smooth, hard, a side for each hit, or a place the dice pick */
+static float gt_g = 1.0f, pm_g = 1.0f, pn_p, pm_lp, pm_ef, pm_es, pm_t = 9.0f, pn_ef, pn_es, pn_side = 1.0f, pn_lp[2];
+static int pn_rf;
+static inline int onset(float e, float *ef, float *es, float rel, float slow)   /* a hit: the level jumps over its mean */
+{
+    *ef = e > *ef ? e : *ef * rel;
+    *es += (e - *es) * slow;
+    return *ef > 2.0f * *es + 0.01f;
+}
 static void c_level(float *l, float *r, int n)
 {
     float a = fx_xs[FX_CHOP];
@@ -2938,28 +3180,58 @@ static void c_level(float *l, float *r, int n)
         gt_g = 1.0f;
     } else {
         static const float STEPS[6] = { 2.0f, 1.0f, 0.666667f, 0.5f, 0.333333f, 0.25f };
-        float steps = STEPS[fint(FX_CHOP, 0) % 6], ph = ph_of(steps), dph = dsong / steps, len = fpct(FX_CHOP, 1);
+        float steps = STEPS[fint(FX_CHOP, 0) % 6], ph = ph_of(steps), dph = dsong / steps;
         float c = f_coef(0.0004f + fpct(FX_CHOP, 2) * 0.22f * steps * sps * ISR), g = gt_g, low = 1.0f - a;
+        int rh = fint(FX_CHOP, 1) & 3;
+        uint32_t u = (uint32_t)(song0 / steps), mask = rh == 0 ? 0xFFu : rh == 1 ? 0x49u : rh == 2 ? 0xAAu :
+                                                       (dice_roll(dice_lane(rng_seed, 0x43484F50u), 0, 0) & 0xFFu) | 0x11u;
         for (i = 0; i < n; i++) {
-            g += ((ph < len ? 1.0f : low) - g) * c;
+            g += ((ph < 0.5f && ((mask >> (u & 7u)) & 1u) ? 1.0f : low) - g) * c;
             l[i] *= g;
             r[i] *= g;
             ph += dph;
-            if (ph >= 1.0f)
+            if (ph >= 1.0f) {
                 ph -= 1.0f;
+                u++;
+            }
         }
         gt_g = g;
     }
     a = fx_xs[FX_PUMP];
     if (a < 0.002f && pm_g > 0.998f) {
         pm_g = 1.0f;
+        pm_t = 9.0f;
     } else {
-        static const float STEPS[3] = { 4.0f, 2.0f, 1.0f };
-        float steps = STEPS[fint(FX_PUMP, 0) % 3], ph = ph_of(steps), dph = dsong / steps;
-        float depth = fpct(FX_PUMP, 1) * a, cv = fpct(FX_PUMP, 2), g = pm_g;
+        static const float STEPS[4] = { 4.0f, 2.0f, 1.0f, 0.5f };
+        float steps = STEPS[fint(FX_PUMP, 0) & 3], ph = ph_of(steps), dph = dsong / steps;
+        static const float DIPW[4] = { 0.45f, 0.45f, 0.7f, 0.95f };  /* the quick ones dip for more of their step, and come
+                                                                       * back in a line, not a curve: a stutter */
+        float depth = a * 0.92f, g = pm_g, t, dw = DIPW[fint(FX_PUMP, 0) & 3];
+        int kick = fint(FX_PUMP, 1) & 1, curve = fint(FX_PUMP, 2) & 3;
         for (i = 0; i < n; i++) {
-            float e = 1.0f - ph, e2 = e * e, sh = cv < 0.5f ? e2 * e2 + (e2 - e2 * e2) * (cv * 2.0f) : e2 + (e - e2) * (cv * 2.0f - 1.0f);
-            g += (1.0f - depth * sh - g) * 0.03f;
+            if (kick) {                                    /* the lows (about 140 Hz): a kick starts it from the top */
+                float lo;
+                pm_lp += 0.02f * ((l[i] + r[i]) * 0.5f - pm_lp);
+                lo = pm_lp < 0.0f ? -pm_lp : pm_lp;
+                if (onset(lo, &pm_ef, &pm_es, 0.999f, 0.0005f) && pm_t > 0.5f)
+                    pm_t = 0.0f;
+                pm_t += dsong;
+                t = pm_t * 0.5f;                           /* (a beat from the kick; two with no kick: up again) */
+            } else {
+                t = ph;
+            }
+            if (curve == 0) {                              /* DIP: down and back up in under half the time */
+                t = t < dw ? 1.0f - t / dw : 0.0f;
+                if (dw < 0.5f)
+                    t *= t;
+            }
+            else if (curve == 1)                           /* BREATH: down, and slowly all the way back */
+                t = t < 1.0f ? 1.0f - t : 0.0f;
+            else if (curve == 2)                           /* HOLD: down, and up just before the next */
+                t = t < 0.7f ? 1.0f : t < 0.9f ? (0.9f - t) * 5.0f : 0.0f;
+            else                                           /* BACK: up on the beat, and sinking into the next */
+                t = t < 1.0f ? t * t : t < 2.0f ? 1.0f : 0.0f;
+            g += (1.0f - depth * t - g) * 0.03f;
             l[i] *= g;
             r[i] *= g;
             ph += dph;
@@ -2971,29 +3243,63 @@ static void c_level(float *l, float *r, int n)
     a = fx_xs[FX_PAN];
     if (a < 0.002f && pn_p < 0.002f && pn_p > -0.002f) {
         pn_p = 0.0f;
+        pn_lp[0] = pn_lp[1] = 0.0f;
     } else {
         static const float STEPS[5] = { 8.0f, 4.0f, 2.0f, 1.0f, 0.5f };
-        float steps = STEPS[fint(FX_PAN, 0) % 5], ph = ph_of(steps), dph = dsong / steps, d = fpct(FX_PAN, 1) * a, p = pn_p;
-        int hard = fint(FX_PAN, 2);
+        float steps = STEPS[fint(FX_PAN, 0) % 5], ph = ph_of(steps), dph = dsong / steps, d = a, p = pn_p, sh = fpct(FX_PAN, 1) * 0.87f;
+        int shape = fint(FX_PAN, 2) & 3;
+        uint32_t lane = dice_lane(rng_seed, 0x50414E20u);
         for (i = 0; i < n; i++) {
-            float t = a < 0.002f ? 0.0f : hard ? (ph < 0.5f ? 1.0f : -1.0f) : fsin(ph);
+            float t, c;
+            if (a < 0.002f) {
+                t = 0.0f;
+            } else if (shape == 0) {
+                t = fsin(ph);
+            } else if (shape == 1) {
+                t = ph < 0.5f ? 1.0f : -1.0f;
+            } else if (shape == 2) {                       /* HITS: the other side for each */
+                float e = (l[i] + r[i]) * 0.5f;
+                if (onset(e < 0.0f ? -e : e, &pn_ef, &pn_es, 0.9992f, 0.001f) && pn_rf <= 0) {
+                    pn_side = -pn_side;
+                    pn_rf = (int)(sps * 0.4f);
+                }
+                if (pn_rf > 0)
+                    pn_rf--;
+                t = pn_side;
+            } else {                                       /* DICE: a new place every half of RATE */
+                t = (float)dice_u16(lane, (uint32_t)((song0 + (float)i * dsong) * 2.0f / steps) & 255u, 0) * (2.0f / 65535.0f) - 1.0f;
+            }
             p += (t * d - p) * 0.01f;
-            if (p > 0.0f)
-                l[i] *= 1.0f - p;
-            else
-                r[i] *= 1.0f + p;
+            c = 1.0f - sh * (p < 0.0f ? -p : p);           /* SHADE: the side it leaves, darker and less quiet */
+            if (p > 0.0f) {
+                pn_lp[0] += c * (l[i] - pn_lp[0]);
+                l[i] = pn_lp[0] * (1.0f - p * (1.0f - sh));
+                pn_lp[1] = r[i];
+            } else {
+                pn_lp[1] += c * (r[i] - pn_lp[1]);
+                r[i] = pn_lp[1] * (1.0f + p * (1.0f - sh));
+                pn_lp[0] = l[i];
+            }
             ph += dph;
             if (ph >= 1.0f)
                 ph -= 1.0f;
         }
         pn_p = p;
+        pn_lp[0] = rest(pn_lp[0]);
+        pn_lp[1] = rest(pn_lp[1]);
     }
 }
 
 static void lib_clear(void)                                /* the library's colours: every memory, every line */
 {
-    kl_a = bld_s = rg_ph = rg_lfo = ww_mix = fm_mix = ww_ph = fm_ph = oc_ph = ns_env = pn_p = 0.0f;
+    kl_a = bld_s = rg_ph = rg_sh = ww_mix = fm_mix = ww_ph = fm_ph = oc_ph = oc_ph2 = oc_y = ns_env = ns_t = pn_p = 0.0f;
+    wh_env = pm_lp = pm_ef = pm_es = pn_ef = pn_es = 0.0f;
+    pm_t = 9.0f;
+    pn_side = 1.0f;
+    pn_rf = 0;
     gt_g = pm_g = 1.0f;
+    memset(pn_lp, 0, sizeof pn_lp);
+    memset(ns_ck, 0, sizeof ns_ck);
     ww_from = ww_to = 1.0f;
     memset(kl1, 0, sizeof kl1);
     memset(kl2, 0, sizeof kl2);
@@ -3052,26 +3358,39 @@ static void colours(float *l, float *r, int n)
     c_kill(l, r, n);
     c_radio(l, r, n);
     c_fuzz(l, r, n);
-    /* CRUSH: the sample held, then rounded to fewer steps; MASH flips its low bits by its high ones */
+    /* CRUSH: the sample held, then rounded to fewer steps of its own level (so quiet parts crush too); DROPS: now and
+     * then the line sticks on a sample, or goes silent, for 7 to 70 ms */
     if (cr_q > 0.0f) {
-        float ph = cr_ph, h0 = cr_hold[0], h1 = cr_hold[1], q = cr_q, iq = 1.0f / cr_q;
+        float ph = cr_ph, h0 = cr_hold[0], h1 = cr_hold[1], q = cr_q, iq = 1.0f / cr_q, e = cr_env;
         for (i = 0; i < n; i++) {
+            float m = l[i] < 0.0f ? -l[i] : l[i], mr = r[i] < 0.0f ? -r[i] : r[i];
+            if (mr > m)
+                m = mr;
+            e = m > e ? m : e * 0.9997f;
             ph += cr_inc;
-            if (ph >= 1.0f) {
-                ph -= 1.0f;
-                h0 = (float)(int)(l[i] * q + (l[i] < 0.0f ? -0.5f : 0.5f)) * iq;
-                h1 = (float)(int)(r[i] * q + (r[i] < 0.0f ? -0.5f : 0.5f)) * iq;
-                if (cr_mash) {
-                    h0 = mash(h0, cr_mash);
-                    h1 = mash(h1, cr_mash);
+            if (cr_stick > 0) {
+                cr_stick--;
+            } else if (ph >= 1.0f) {
+                float u = e > 0.01f ? e : 0.01f, iu = 1.0f / u;
+                h0 = (float)(int)(l[i] * iu * q + (l[i] < 0.0f ? -0.5f : 0.5f)) * iq * u;
+                h1 = (float)(int)(r[i] * iu * q + (r[i] < 0.0f ? -0.5f : 0.5f)) * iq * u;
+                if (cr_dp > 0.0f && noise() * 0.5f + 0.5f < cr_dp) {
+                    cr_stick = 300 + (int)((noise() + 1.0f) * 1400.0f);
+                    if (noise() > 0.3f)
+                        h0 = h1 = 0.0f;
                 }
             }
+            if (ph >= 1.0f)
+                ph -= 1.0f;
             l[i] = h0;
             r[i] = h1;
         }
         cr_ph = ph;
         cr_hold[0] = h0;
         cr_hold[1] = h1;
+        cr_env = rest(e);
+    } else {
+        cr_stick = 0;
     }
     c_ring(l, r, n);
     /* SWEEP */
@@ -3080,7 +3399,8 @@ static void colours(float *l, float *r, int n)
             float *x = ch[c], i1 = pf1[c], i2 = pf2[c], v1, v2;
             for (i = 0; i < n; i++) {
                 SVF_STEP(i1, i2, pfc, x[i], v1, v2);
-                x[i] = pf_mode == 1 ? v2 : x[i] - pfc.k * v1 - v2;
+                x[i] = pf_mode == 1 ? v2 : pf_mode == 2 ? x[i] - pfc.k * v1 - v2 :
+                       pf_mode == 3 ? x[i] + pf_w * (pfc.k * v1 * 1.4f - x[i]) : x[i] - pf_w * pfc.k * v1;
             }
             pf1[c] = rest(i1);
             pf2[c] = rest(i2);
@@ -3155,8 +3475,8 @@ static void colours(float *l, float *r, int n)
     /* ECHO and the VERB's send */
     {
         float es = fx_on[FX_ECHO] ? 1.0f : 0.0f, vs = fx_on[FX_VERB] ? 1.0f : 0.0f;
-        float lpc = ec_tone < 0.0f ? 0.9f * f_exp2(ec_tone * 3.2f) + 0.02f : 0.92f;
-        float hpc = ec_tone > 0.0f ? 0.004f + ec_tone * 0.22f : 0.004f;
+        float lpc = ec_tone < 0.0f ? 0.93f * f_exp2(ec_tone * 3.5f) + 0.02f : 0.95f;   /* TONE: every repeat, the first too */
+        float hpc = ec_tone > 0.0f ? 0.004f + ec_tone * 0.3f : 0.004f;
         float *send = vb_send[vb_cur];
         int busy = es > 0.0f || ec_send > 0.0005f || ec_quiet < EC_N * 6;
         for (i = 0; i < n; i++) {
@@ -3193,11 +3513,10 @@ static void colours(float *l, float *r, int n)
                 a &= EC_N - 1;                       /* (as dl_read: a rounding up to the end is the start) */
                 b = (a + 1) & (EC_N - 1);
                 tb = ((float)ec_buf[a] + ((float)ec_buf[b] - (float)ec_buf[a]) * f) * (1.0f / 32767.0f);
-                fb = tb * ec_r * ec_r;
+                fb = x + tb * ec_r * ec_r;
                 ec_lp += lpc * (fb - ec_lp);
                 ec_hp += hpc * (ec_lp - ec_hp);
-                fb = f_tanh((ec_lp - ec_hp) * 1.1f);
-                ec_buf[ec_w] = q16(x + fb);
+                ec_buf[ec_w] = q16(f_tanh(ec_lp - ec_hp));
                 ec_w = (ec_w + 1) & (EC_N - 1);
                 ec_a0 = ec_a1;
                 ec_a1 = ta * ec_r;
@@ -3234,13 +3553,13 @@ void pv_main(int n)
             step_tick();
         if (roll_on && rp_clock >= rp_next)
             rp_tick();
-        if (trp_on && trp_j < 3 && run && !nheld) {        /* TRIPLET's second and third, a third of the beat apart */
+        if (trp_on && trp_j < trp_n && run && !nheld) {    /* TRIPLET's other hits, by the clock */
             trp = 1;
-            trp_at = (float)trp_j * sps * 0.666667f;
-            if ((float)(beat_off + step_pos) >= trp_at) {
+            trp_at = (float)trp_j * trp_sp;
+            if ((float)(trp_base + step_pos) >= trp_at) {
                 trp_tick();
-                trp = trp_j < 3;
-                trp_at = (float)trp_j * sps * 0.666667f;
+                trp = trp_j < trp_n;
+                trp_at = (float)trp_j * trp_sp;
             }
         }
         if (rat_k && rat_k < rat_n && run && !nheld) {     /* a ratchet's second, third and fourth */
@@ -3261,7 +3580,7 @@ void pv_main(int n)
                 m = left;
         }
         if (trp) {
-            left = (int)(trp_at - (float)(beat_off + step_pos)) + 1;
+            left = (int)(trp_at - (float)(trp_base + step_pos)) + 1;
             if (left < m)
                 m = left;
         }
@@ -3281,12 +3600,21 @@ void pv_main(int n)
             }
         }
     }
+    if (in_bus) {                                          /* an input, through the colours, the echo, the room, the tape */
+        for (i = 0; i < n; i++) {
+            BL[i] += in_bus[i] * in_g;
+            BRt[i] += in_bus[i] * in_g;
+        }
+        in_bus = 0;
+    }
     colours(BL, BRt, n);
     /* what the screen shows */
     {
         head_t *h = &HD[cur];
         pv_ui.run = run;
         pv_ui.keep = kept;
+        pv_ui.plain = plain;
+        pv_ui.keep_step = (uint8_t)(kept ? (gstep - keep_t + keep_n - 1u) & KM : 0u);
         pv_ui.fill = (uint8_t)(fill_on || fill_req || fill_run || af_run);
         pv_ui.kit = (uint8_t)cur_kit;
         pv_ui.sect = (uint8_t)cur_sect;
@@ -3350,20 +3678,22 @@ void pv_verb(int n)
     for (i = 0; i + 1 < n; i += 2) {
         float x = (in[i] + in[i + 1]) * 0.5f, a, y[4], s, ol, orr, e;
         int k, rp;
-        /* gated: the room is open while hits come, and shut soon after */
+        /* GATED: the room open for an eighth, a sixteenth or a thirty-second from each hit (the level leaping over
+         * its mean), and shut hard after */
         e = x < 0.0f ? -x : x;
-        if (e > vb_env)
-            vb_env = e;
-        else
-            vb_env *= 0.9995f;
-        if (vb_gated) {
-            if (e > 0.25f * vb_env && e > 0.01f)
-                vb_hold = (int)(SR * 0.5f * 0.11f);
+        vb_es += (e - vb_es) * 0.002f;
+        if (vb_glen) {
+            if (vb_refr > 0)
+                vb_refr--;
+            else if (e > 2.5f * vb_es && e > 0.015f) {
+                vb_hold = vb_glen;
+                vb_refr = vb_glen / 2 + 64;
+            }
             if (vb_hold > 0) {
                 vb_hold--;
-                vb_gate += (1.0f - vb_gate) * 0.05f;
+                vb_gate += (1.0f - vb_gate) * 0.3f;
             } else {
-                vb_gate *= 0.985f;
+                vb_gate *= 0.95f;
             }
         } else {
             vb_gate += (1.0f - vb_gate) * 0.05f;
@@ -3396,8 +3726,9 @@ void pv_verb(int n)
             vb_line[k][vb_w] = x + (y[k] - s) * vb_fb[k];
         if (++vb_w >= VB_N)
             vb_w = 0;
-        ol = (y[0] - y[2] + 0.5f * y[1]) * vb_gate * 0.7f;
-        orr = (y[1] - y[3] + 0.5f * y[2]) * vb_gate * 0.7f;
+        a = vb_gate * (vb_glen ? 1.35f : 0.7f);            /* (gated, the room is a big one) */
+        ol = (y[0] - y[2] + 0.5f * y[1]) * a;
+        orr = (y[1] - y[3] + 0.5f * y[2]) * a;
         vb_wl[i] = (vb_o0l + ol) * 0.5f;
         vb_wl[i + 1] = ol;
         vb_wr[i] = (vb_o0r + orr) * 0.5f;
