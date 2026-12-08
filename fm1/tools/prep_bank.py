@@ -2,17 +2,27 @@
 # SPDX-License-Identifier: MIT
 """prep_bank.py: WAV loops -> fm1/bank/bank.bin, the kits PIKOVIBE FM-1 carries in its flash.
 
-    python3 fm1/tools/prep_bank.py fm1/bank/kits.txt SAMPLE_DIR... [-o fm1/bank] [--analyse]
+    python3 fm1/tools/prep_bank.py fm1/bank/kits.txt SAMPLE_DIR... [-o fm1/bank] [--analyse] [--strict]
 
 kits.txt names the kits and, under each, its sections:
-    KIT NAME
-    A     FILE  [bpm=N] [from=BEAT] [rate=22050|14700]        a groove: two bars (8 beats, 16 eighth-note slices)
+    KIT NAME [loss=DB]
+    A     FILE  [bpm=N] [from=BEAT] [rate=HZ|auto] [loss=DB]  a groove: two bars (8 beats, 16 eighth-note slices)
     B     FILE  ... [beats=4]                                 up to four grooves, A to D; beats=4 (or _beats4 in the
                                                               file's name): one bar, kept once and played twice
     FILL  FILE  [bpm=N] [from=BEAT] [lead=BEATS]              a fill: one bar (4 beats); lead: that many beats of the
                                                               bar come from A's second bar (a fill that starts late)
 (FILE is looked up in the SAMPLE_DIRs, as a path under one of them or by its name alone; its tempo is in its path,
-..._bpmN..., or bpm=N. A 44,100 Hz or a 22,050 Hz WAV; rate=14700 keeps a dark old record in two thirds of the room.)
+..._bpmN..., or bpm=N. A 44,100 Hz or a 22,050 Hz WAV.)
+
+The rate a section is kept at: rate=HZ, one of RATES (22,050 when none is given), or rate=auto: the lowest of RATES at
+which the section loses no more than loss= dB of its energy (the share above 92 % of the new Nyquist frequency; the
+line's loss=, else its KIT line's, else -12). A bright break keeps its top, a dark record or a low-passed band costs
+less room. bank.json records each section's rate and the energy it lost (loss_db).
+
+Two grooves of one kit that are near copies (the same drums, the same harmony, the same level) waste the room and make
+a SECTION change that nobody hears. Each kit's pairs of grooves are measured (mel bands, time-aligned; the chord
+content two beats at a time; the slices' kinds) and the near copies are named on the console and in bank.json
+(near_copies); --strict refuses the bank.
 
 Every section becomes mono IMA ADPCM, with:
   - the same loudness for all (RMS over its loud parts, peaks held by a look-ahead limiter),
@@ -36,6 +46,12 @@ NSL = 16                       # slices a break
 ENV_N = 120
 RMS_DB = -15.0                 # loudness of every break (over its loud parts)
 PEAK_DB = -0.3
+# the rates a section may be kept at: each a small fraction of 22,050 and of 44,100, so the resampler stays short
+RATES = (11025, 12600, 13230, 14700, 15750, 17640, 18375, 18900, 22050)
+LOSS_DB = -12.0                # rate=auto: the energy a section may lose above its new Nyquist frequency
+NEAR_MEL_DB = 5.0              # near copies: mel bands closer than this (dB, time-aligned, loud bins) ...
+NEAR_CHROMA = 0.04             # ... the chords two beats at a time closer than this (1 - cosine) ...
+NEAR_KINDS = 4                 # ... and no more than this many of the 16 slices of another kind
 
 STEP = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
         107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796,
@@ -300,9 +316,14 @@ def parse_list(path):
         if not ln:
             continue
         if ln[0].upper() == "KIT":
-            if len(ln) != 2:
-                raise SystemExit(f"{path}: KIT NAME")
-            kits.append({"name": ln[1].upper()[:8], "sections": [], "fills": []})
+            loss = LOSS_DB
+            for kv in ln[2:]:
+                if not kv.startswith("loss="):
+                    raise SystemExit(f"{path}: {' '.join(ln)}: KIT NAME [loss=DB]")
+                loss = float(kv[5:])
+            if len(ln) < 2:
+                raise SystemExit(f"{path}: KIT NAME [loss=DB]")
+            kits.append({"name": ln[1].upper()[:8], "sections": [], "fills": [], "loss": loss})
             continue
         role = ln[0].upper()
         if not kits or role not in ROLES or len(ln) < 2:
@@ -310,7 +331,7 @@ def parse_list(path):
         kit = kits[-1]
         fill = role == "FILL"
         e = {"role": role, "kit": kit["name"], "file": ln[1], "rate": 22050, "from": 0.0, "beats": 4 if fill else 8,
-             "bpm": None, "lead": 0.0}
+             "bpm": None, "lead": 0.0, "loss": kit["loss"]}
         e["name"] = (kit["name"] + " " + (role if not fill else "FILL%d" % (len(kit["fills"]) + 1)))[:11]
         m = re.search(r"_bpm(\d+)", ln[1])
         if m:
@@ -320,9 +341,14 @@ def parse_list(path):
             e["beats"] = 4                                 # a groove of one bar is kept once and played twice
         for kv in ln[2:]:
             k, v = kv.split("=")
-            if k not in ("bpm", "from", "lead", "rate", "beats"):
-                raise SystemExit(f"{path}: {kv}: bpm=, from=, lead=, rate= or beats=")
-            e[k] = int(v) if k in ("rate", "beats") else float(v)
+            if k not in ("bpm", "from", "lead", "rate", "beats", "loss"):
+                raise SystemExit(f"{path}: {kv}: bpm=, from=, lead=, rate=, beats= or loss=")
+            if k == "rate" and v == "auto":
+                e[k] = "auto"
+            else:
+                e[k] = int(v) if k in ("rate", "beats") else float(v)
+        if e["rate"] != "auto" and e["rate"] not in RATES:
+            raise SystemExit(f"{path}: {e['name']}: rate={e['rate']}: one of {', '.join(map(str, RATES))}, or auto")
         if e["beats"] not in (4, 8) or (fill and e["beats"] != 4):
             raise SystemExit(f"{path}: {e['name']}: a groove is 8 beats (or 4, played twice), a fill 4")
         if not e["bpm"]:
@@ -351,8 +377,27 @@ def resample_loop(x, up, down):
     return y[::down]
 
 
+def lost_db(y, rate, rate_out):
+    """the share of y's energy (dB) above 92 % of rate_out's Nyquist frequency: what keeping it at rate_out loses"""
+    if rate_out >= rate:
+        return -99.0
+    sp = np.abs(np.fft.rfft(y * np.hanning(len(y)))) ** 2
+    f = np.fft.rfftfreq(len(y), 1.0 / rate)
+    return max(-99.0, 10 * math.log10(float(sp[f >= 0.46 * rate_out].sum()) / (float(sp.sum()) + 1e-20) + 1e-12))
+
+
+def auto_rate(e, dirs):
+    """rate=auto: the lowest of RATES at which the entry loses no more than its loss= (dB)"""
+    y, rate = cut(e, dirs, None)
+    for r in RATES:
+        if r <= rate and (r == rate or lost_db(y, rate, r) <= e["loss"]):
+            return r
+    return min(rate, RATES[-1])
+
+
 def cut(e, dirs, rate_out):
-    """the entry's bars from its file, at rate_out: float samples, exactly beats long"""
+    """the entry's bars from its file, at rate_out (None: at the file's own rate, and that rate too): float samples,
+    exactly beats long"""
     x, rate = read_wav(find(e["file"], dirs))
     beat = rate * 60.0 / e["bpm"]
     a = int(round(e["from"] * beat))
@@ -365,6 +410,8 @@ def cut(e, dirs, rate_out):
     fade = int(0.003 * rate)                               # the cut's end leans into its start
     if a + n != len(loop) or e["from"]:
         y[-fade:] *= np.linspace(1.0, 0.0, fade)
+    if rate_out is None:
+        return y, rate
     if rate % rate_out:                                    # 22,050 Hz to 14,700: two thirds
         g = math.gcd(rate, rate_out)
         return resample_loop(y, rate_out // g, rate // g)
@@ -374,7 +421,11 @@ def cut(e, dirs, rate_out):
 
 def prepare(e, dirs, groove=None):
     """groove: the kit's A as cut (float, at this entry's rate), for a fill's lead"""
+    if e["rate"] == "auto":
+        e["rate"] = auto_rate(e, dirs)
     rate = e["rate"]
+    src, src_rate = cut(e, dirs, None)
+    e["loss_db"] = round(lost_db(src, src_rate, rate), 1)
     y = cut(e, dirs, rate)
     if e["lead"] > 0.0:                                    # a fill that starts late: the groove plays until it does
         if groove is None:
@@ -405,6 +456,51 @@ def prepare(e, dirs, groove=None):
             "acc": acc, "env": env, "gain_db": gain_db, "held_db": held_db, "snr_db": snr, "pcm": dec, "raw": raw}
 
 
+def groove_marks(y, rate, beats):
+    """what a groove is, for telling near copies apart: its mel bands on a grid of 8 frames a beat (dB), and the chords
+    two beats at a time (12 pitch classes of the median spectrum, which keeps what is held and drops the hits)"""
+    n = 2048 * rate // 22050
+    nfr = 8 * beats
+    hop = len(y) / nfr
+    w = np.hanning(n)
+    yp = np.concatenate([y[-n // 2:], y, y[:n // 2]])
+    fr = np.array([yp[int(k * hop): int(k * hop) + n] * w for k in range(nfr)])
+    sp = np.abs(np.fft.rfft(fr, axis=1)) ** 2
+    f = np.fft.rfftfreq(n, 1.0 / rate)
+    edges = 700 * (10 ** (np.linspace(2595 * math.log10(1 + 40 / 700), 2595 * math.log10(1 + 8000 / 700), 42) / 2595) - 1)
+    mel = np.stack([sp[:, (f >= a) & (f < b)].sum(axis=1) for a, b in zip(edges[:-1], edges[1:])], axis=1)
+    mel = 10 * np.log10(mel / (mel.max() + 1e-20) + 1e-10)
+    sel = (f > 80) & (f < 2000)
+    pc = np.round(12 * np.log2(f[sel] / 440.0)).astype(int) % 12
+    chords = []
+    for k in range(0, nfr, 16):                            # two beats: 16 frames
+        held = np.median(sp[k: k + 16, sel], axis=0)
+        c = np.bincount(pc, weights=held, minlength=12)
+        chords.append(c / (np.linalg.norm(c) + 1e-20))
+    return mel, np.array(chords)
+
+
+def near_copies(kit, marks, kinds):
+    """the pairs of grooves of a kit that are near copies: [(a, b, mel dB, chord distance, kinds that differ)]"""
+    out, pairs = [], []
+    secs = kit["sections"]
+    for i in range(len(secs)):
+        for j in range(i + 1, len(secs)):
+            (ma, ca), (mb, cb) = marks[i], marks[j]
+            if ma.shape != mb.shape:
+                continue
+            loud = (ma > -50) | (mb > -50)
+            md = float(np.mean(np.abs(ma - mb)[loud]))
+            cd = float(np.mean(1.0 - np.sum(ca * cb, axis=1)))
+            kd = sum(1 for p, q in zip(kinds[i], kinds[j]) if p != q)
+            near = md < NEAR_MEL_DB and cd < NEAR_CHROMA and kd <= NEAR_KINDS
+            pairs.append({"pair": secs[i]["role"] + secs[j]["role"], "mel_db": round(md, 1), "chords": round(cd, 3),
+                          "kinds": kd, "near": near})
+            if near:
+                out.append(pairs[-1])
+    return out, pairs
+
+
 def analyse(e, dirs):
     x, rate = read_wav(find(e["file"], dirs))
     sp = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
@@ -429,6 +525,8 @@ def main():
         del args[i: i + 2]
     do_analyse = "--analyse" in args
     args = [a for a in args if a != "--analyse"]
+    strict_flag = "--strict" in args
+    args = [a for a in args if a != "--strict"]
     kits = parse_list(args[0])
     dirs = args[1:]
     if do_analyse:
@@ -436,16 +534,25 @@ def main():
             for e in kit["sections"] + kit["fills"]:
                 analyse(e, dirs)
         return
+    strict = strict_flag
     brs, ktab, ksum = [], bytearray(), []
+    nears = []
     for kit in kits:
         secs, fills = [], []
         groove = None
+        marks, kinds = [], []
         for e in kit["sections"]:
             b = prepare(e, dirs)
             if groove is None:
                 groove = b["raw"]
             secs.append(len(brs))
             brs.append(b)
+            y, r = cut(e, dirs, None)
+            marks.append(groove_marks(y, r, e["beats"]))
+            kinds.append(b["cls"])
+        near, pairs = near_copies(kit, marks, kinds)
+        kit["pairs"], kit["near"] = pairs, near
+        nears += [(kit["name"], p) for p in near]
         for e in kit["fills"]:
             if e["rate"] != kit["sections"][0]["rate"]:
                 groove = None
@@ -453,7 +560,9 @@ def main():
             brs.append(prepare(e, dirs, groove))
         ktab += struct.pack("<12sBB4B2BHH", kit["name"].encode(), len(secs), len(fills), *(secs + [0] * 4)[:4],
                             *(fills + [0] * 2)[:2], int(round(kit["sections"][0]["bpm"] * 10)), 0)
-        ksum.append({"name": kit["name"], "sections": [brs[i]["e"]["role"] for i in secs], "fills": len(fills)})
+        ksum.append({"name": kit["name"], "sections": [brs[i]["e"]["role"] for i in secs], "fills": len(fills),
+                     "bpm": kit["sections"][0]["bpm"], "pairs": kit["pairs"],
+                     "near_copies": [p["pair"] for p in kit["near"]]})
     nb, nk = len(brs), len(kits)
     if nb > 255:
         raise SystemExit("255 sections at most")
@@ -482,12 +591,12 @@ def main():
         kit_bytes[e["kit"]] = kit_bytes.get(e["kit"], 0) + nbytes + brk_n
         summary.append({"name": e["name"], "kit": e["kit"], "role": e["role"], "file": e["file"], "bpm": e["bpm"],
                         "from": e["from"], "beats": e["beats"], "rate": b["rate"], "samples": b["len"],
-                        "seconds": round(b["len"] / b["rate"], 3), "bytes": nbytes,
+                        "seconds": round(b["len"] / b["rate"], 3), "bytes": nbytes, "loss_db": e["loss_db"],
                         "gain_db": round(b["gain_db"], 1), "peaks_held_db": round(b["held_db"], 1),
                         "adpcm_snr_db": round(b["snr_db"], 1), "hits": b["hits"], "kinds": b["cls"],
                         "weights": b["acc"]})
         kinds = "".join(".KSH"[c] for c in b["cls"][: 2 * e["beats"]])
-        print(f"{e['name']:11s} {e['bpm']:5.1f} bpm {b['rate']:5d} Hz {b['len']:6d} samples "
+        print(f"{e['name']:11s} {e['bpm']:5.1f} bpm {b['rate']:5d} Hz (lost {e['loss_db']:5.1f} dB) {b['len']:6d} samples "
               f"{nbytes / 1024:6.1f} KB  gain {b['gain_db']:+5.1f} dB "
               f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  {kinds}")
     size = off + len(blob)
@@ -504,6 +613,11 @@ def main():
         print(f"{k['name']:9s} {' '.join(k['sections'])}{' + FILL' * k['fills']:14s} {k['bytes'] / 1024:6.1f} KB")
     print(f"bank: {nk} kits, {nb} sections, {size} bytes ({size / 1024:.1f} KB), "
           f"{sum(s['seconds'] for s in summary):.1f} s")
+    for name, p in nears:
+        print(f"near copies: {name} {p['pair'][0]} and {p['pair'][1]} (mel bands {p['mel_db']} dB apart, chords "
+              f"{p['chords']}, {p['kinds']} of 16 slices of another kind): re-cut one, or leave it out")
+    if nears and strict:
+        raise SystemExit("--strict: a kit has grooves that are near copies")
     if "PV_BANK_WAVS" in os.environ:                       # the sections as the firmware decodes them, to listen to
         d = os.environ["PV_BANK_WAVS"]
         os.makedirs(d, exist_ok=True)

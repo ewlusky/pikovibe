@@ -14,14 +14,14 @@ cpu2 = true                    # the reverb on the second core
 cpu2_fallback = true           # a unit whose second core fails plays on with one
 cpu2_stack = 4096
 ram_layout = "packed"          # one memory budget: the tape loop, the echo and the room take most of it
-app_end = 0xDC000              # the kits take 729 KB: the app area runs up to the panel calibration's place (app.bin
+app_end = 0xDC000              # the kits take 703 KB: the app area runs up to the panel calibration's place (app.bin
                                # up to 880,572 B). An install writes over what another firmware kept below this
 tagline = "breaks, cut live"
 repo = "https://github.com/ewlusky/pikovibe"
 licence = "MIT"
 credits = "Built on fm1-base by Charles Vestal and felucca-bsp by Leo Kuroshita (MPL-2.0). After the Pikocore by Zack Scholl (infinite digits)."
 author = "Evan (ewlusky)"
-description = "A break chopper in the spirit of the Pikocore. Seven drum kits, each with grooves A to D and a fill; move between them like verse and chorus, or let the fill come by itself and lead on. The groove is cut into sixteen slices on the white keys. Each of the eleven black keys holds one of thirty-eight punch-in effects, each with three settings; eight answer pressure, six play by rules and dice. Hold a key: K1 to K3 shape it, K4 locks it, SELECT swaps it. A ghost plays the same slices and keys, a pattern with a number that drifts as fast as you say; KEEP loops two, four or eight bars of it, PLAIN quiets it, RESET clears it. A tape loop takes the last bars, and layers. Follows a MIDI clock."
+description = "A break chopper in the spirit of the Pikocore. Nine drum kits, most with grooves A to D and a fill; move between them like verse and chorus, or let the fill come by itself and lead on. The groove is cut into sixteen slices on the white keys. Each of the eleven black keys holds one of thirty-eight punch-in effects, each with three settings; eight answer pressure, six play by rules and dice. Hold a key: K1 to K3 shape it, K4 locks it, SELECT swaps it. A ghost plays the same slices and keys, a pattern with a number that drifts as fast as you say; KEEP loops two, four or eight bars of it, PLAIN quiets it, RESET clears it. A tape loop takes the last bars, and layers. Follows a MIDI clock."
 tags = ["sampler", "drum-machine", "groovebox", "generative"]
 install = "https://evanlusky.com/fm1/native/"
 site = "https://github.com/ewlusky/pikovibe"

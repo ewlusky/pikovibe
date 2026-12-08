@@ -57,8 +57,9 @@ static const struct {
     uint8_t scene, id;
     int16_t v;
 } PK_FACTORY[] = {
-    /* The kits, in the bank's order: 0 AMEN, 1 THINK, 2 HERO, 3 SCORPIO, 4 RJPASIN, 5 BUMP, 6 FATED. P_SECT 0 is groove A.
-     * (A scene saved by an earlier version with kit 7 or 8 plays the last kit; a section it lacks, the kit's last.) */
+    /* The kits, in the bank's order: 0 AMEN, 1 THINK, 2 HERO, 3 SCORPIO, 4 RJPASIN, 5 BUMP, 6 FATED, 7 KENSHIN,
+     * 8 APACHE. P_SECT 0 is groove A. (A scene asking for a kit past the bank plays the last kit; a section the kit
+     * lacks, the kit's last.) */
     /* 1 AMEN: the defaults */
     /* 2 THINK: the record as it is, a little worn; the kit has no fill, so every four bars the ghost goes all in */
     {1, P_KIT, 1}, {1, P_TEMPO, 113}, {1, P_GHOST, 30}, {1, P_CUTS, 50}, {1, P_ROLLS, 45}, {1, P_COLORS, 25},
@@ -84,11 +85,11 @@ static const struct {
     /* 9 SWUNG: BUMP's C, the trumpet, with swing; the echo in eighths, EUCLID at three over eight */
     {8, P_KIT, 5}, {8, P_SECT, 2}, {8, P_TEMPO, 100}, {8, P_GHOST, 25}, {8, P_SWING, 25}, {8, P_WARPS, 25},
     {8, P_KEYP(8, 0), 2}, {8, P_KEYP(1, 0), 3}, {8, P_HUMAN, 60}, {8, P_FEVERY, 2}, {8, P_FCHANCE, 60},
-    /* 10 WIDE: SCORPIO's D, the whole band, wide and worn */
-    {9, P_KIT, 3}, {9, P_SECT, 3}, {9, P_TEMPO, 112}, {9, P_GHOST, 20}, {9, P_AGE, 35},
+    /* 10 WIDE: SCORPIO's C (the record's part 4), the whole band, wide and worn */
+    {9, P_KIT, 3}, {9, P_SECT, 2}, {9, P_TEMPO, 112}, {9, P_GHOST, 20}, {9, P_AGE, 35},
     {9, P_WIDTH, 70}, {9, P_COLORS, 20},
-    /* 11 DUB: the amen in echoes */
-    {10, P_TEMPO, 140}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
+    /* 11 DUB: KENSHIN's jazz guitar in echoes, over its break */
+    {10, P_KIT, 7}, {10, P_TEMPO, 125}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
     {10, P_KEYP(8, 0), 3}, {10, P_KEYP(8, 1), 75}, {10, P_KEYP(8, 2), -30}, {10, P_KEYP(9, 0), 75},
     /* 12 MASH: HERO's chip song, faster, the ghost nearly all in, its other parts jammed in more often than not;
      * nothing comes back (DRIFT 100), and every second bar may end in a short fill and another part */
