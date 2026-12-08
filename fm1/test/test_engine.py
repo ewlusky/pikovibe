@@ -179,7 +179,7 @@ pad STRETCH down 90
 wait 3b
 keep
 fx 2 WAH
-kset 2 DEPTH 100
+kset 2 SHAPE 3
 lock 2
 fx 11 HALF
 set TEMPO 133
@@ -338,13 +338,32 @@ def rms_db(x):
     return 20 * np.log10(max(float(np.sqrt((x ** 2).mean())), 1e-9))
 
 
+BAND_EDGES = [20, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 16000]
+
+
+def bands_db(x):
+    """the level in nine bands, 20 Hz to 16 kHz, in dB"""
+    m = x.mean(axis=1) if x.ndim > 1 else x
+    S = np.abs(np.fft.rfft(m * np.hanning(len(m)))) ** 2
+    f = np.fft.rfftfreq(len(m), 1 / RATE)
+    return np.array([10 * np.log10(S[(f >= lo) & (f < hi)].sum() + 1e-20) for lo, hi in zip(BAND_EDGES[:-1], BAND_EDGES[1:])])
+
+
+# A setting earns its knob when turning it from its default to the far end is heard: the difference is no more than
+# AUD_DIFF dB under the sound itself, or the bands move AUD_BANDS dB on average. Measured while the key is held and for
+# four beats after, so that a setting of a tail counts.
+AUD_DIFF, AUD_BANDS = -9.0, 1.5
+
+
 def test_library():
     """Every effect of the library, on a key: it changes the sound and stays in bounds; pressure and each of its
-    settings change it, no two settings the same way; let go, the break is back."""
+    settings change it, each one so that it is heard, no two settings the same way; let go, the break is back."""
     lib = library()
     b = BANK[0]
     spb = RATE * 60 / round(b.bpm10 / 10)
     a0, a1, a2 = int(4 * spb), int(12 * spb), int(22 * spb)
+    w1 = int(16 * spb)                                       # (held, and the tail's first four beats)
+    heard = []
 
     def go(e, sets="", press=""):
         return Run(start(0, f"fx 1 {e['name']}\n{sets}") + f"wait 4b\npad 1 down{press}\nwait 8b\npad 1 up\nwait 14b\n").x
@@ -368,21 +387,32 @@ def test_library():
             if np.array_equal(go(e, press=" 20")[a0:a1], go(e, press=" 127")[a0:a1]):
                 bad.append(f"{e['name']} ignores pressure")
         alts = {}
+        whole = x[a0:w1]
         for st in e["sets"]:
             alt = st["hi"] if abs(st["hi"] - st["d"]) >= abs(st["lo"] - st["d"]) else st["lo"]
-            y = go(e, f"kset 1 {st['name']} {alt}\n")[a0:a1]
+            yw = go(e, f"kset 1 {st['name']} {alt}\n")
+            y = yw[a0:a1]
             nsets += 1
             if np.array_equal(y, hold) and st["lo"] != st["d"] != st["hi"]:     # (a limit that these two bars never reached:
                 alt = st["lo"] + st["hi"] - alt                                 # the other end, then)
-                y = go(e, f"kset 1 {st['name']} {alt}\n")[a0:a1]
+                yw = go(e, f"kset 1 {st['name']} {alt}\n")
+                y = yw[a0:a1]
             if np.array_equal(y, hold):
                 bad.append(f"{e['name']} {st['name']} changes nothing")
             for other, z in alts.items():
                 if np.array_equal(y, z):
                     bad.append(f"{e['name']} {st['name']} and {other} do the same")
             alts[st["name"]] = y
+            d = rms_db(yw[a0:w1] - whole) - rms_db(whole)
+            bd = float(np.abs(bands_db(yw[a0:w1]) - bands_db(whole)).mean())
+            heard.append((d, bd, f"{e['name']} {st['name']}"))
+            if d < AUD_DIFF and bd < AUD_BANDS:
+                bad.append(f"{e['name']} {st['name']} is barely heard ({d:.1f} dB, bands {bd:.2f} dB)")
+    heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6)))
+    print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f}" for d, bd, n in heard[:10]), flush=True)
     say("library", not bad and len(lib) == 38 and lo[0] > -24 and hi[0] < -8,
-        f"{len(lib)} effects and their {nsets} settings each change the sound, held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
+        f"{len(lib)} effects and their {nsets} settings each change the sound so that it is heard (at least {AUD_DIFF:.0f} dB "
+        f"of difference or {AUD_BANDS} dB in the bands), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
 
 
@@ -1216,12 +1246,12 @@ def test_qa_release():
     every release.)"""
     worst = {}
     for fx in ("WOW", "FM"):
-        s = start(0, f"fx 1 {fx}\nkset 1 DEPTH 100\n") + "wait 8b\n"
+        s = start(0, f"fx 1 {fx}\n") + "wait 8b\n"
         ref = Run(s + "wait 4b\nmark up\nwait 2b\n", block=128).mono
         r = Run(s + "pad 1 down\nwait 4b\npad 1 up\nmark up\nwait 2b\n", block=128)
         up = r.marks["up"]
         worst[fx] = max(lag_of(r.mono, ref, w) for w in range(up + int(0.06 * RATE), up + int(0.16 * RATE), 110))
-    say("qa release", max(worst.values()) <= 20, "let go at full DEPTH, the wobble fades out where it was: the delay after "
+    say("qa release", max(worst.values()) <= 20, "let go at full depth, the wobble fades out where it was: the delay after "
         "the release is never more than " + ", ".join(f"{fx} {v}" for fx, v in worst.items()) + " samples (a jump back to full "
         "depth would be a thousand)")
 
