@@ -8,7 +8,8 @@ src, dst = sys.argv[1], sys.argv[2]
 header = sys.argv[3] if len(sys.argv) > 3 else "pv_bank.h"
 blob = open(src, "rb").read()
 assert blob[:4] == b"PVB2", "not a PIKOVIBE bank of kits (PVB2): make it again with tools/prep_bank.py"
-out = ["/* PIKOVIBE - the kits' bank, made from fm1/bank/bank.bin by fm1/tools/bank_c.py. Not kept in the repository. */",
+# (the FM-1's file word for word as before: a change to it changed bytes of the FM-1 package)
+out = ["/* PIKOVIBE for the FM-1 - the kits' bank, made from bank/bank.bin by tools/bank_c.py. Not kept in the repository. */",
        '#include "%s"' % header,
        "const uint8_t pv_bank_data[] __attribute__((aligned(4))) = {"]
 for i in range(0, len(blob), 32):
