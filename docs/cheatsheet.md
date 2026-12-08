@@ -1,6 +1,6 @@
 # PIKOVIBE on one page
 
-A break machine you play with a ghost (after the Pikocore XL). Version 2.2.0 for the VIBE FM. The full manual:
+A break machine you play with a ghost (after the Pikocore XL). Version 2.3.0 for the VIBE FM. The full manual:
 [README](../README.md); every page, effect and scene: [the FM-1 edition's tables](../fm1/README.md#pages-k1-to-k4).
 
 ## Play
@@ -64,6 +64,12 @@ APACHE, and LIVE. Another bank (`.pvb.wav`) dropped on the Playground or the plu
 VIBE's card or stick (at the top or in `pikovibe/`) takes their place. A WAV loop dropped on the page becomes the
 LIVE kit.
 
+## The stage (Playground, plugin)
+
+The whole instrument to click and touch: the kit's arrows (A), the grooves (SHIFT + pads 13-16), FILL (K4), the tempo (DATA), the
+slices (pads), the effect keys (hold; scroll while held to lock), the pages and the four values (drag or scroll), and
+PLAY, TAPE, KEEP, RESET, UNLOCK (held: PLAIN), DICE, LIVE, THRU.
+
 ## MIDI
 
-Notes 36-51 the slices, 60-70 the effect keys. A DAW's or a MIDI clock's tempo, start and stop are followed (SHIFT + ENTER: SYNC off and on).
+Notes 36-51 the slices, 60-70 the effect keys. Out: every slice that starts as a drum on channel 10 (36 kick, 38 snare, 42 hat), START/STOP, the clock. In a DAW: thirty parameters, an Editor card a page. A DAW's or a MIDI clock's tempo, start and stop are followed (SHIFT + ENTER: SYNC off and on).
