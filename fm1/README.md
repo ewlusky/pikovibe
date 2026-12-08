@@ -2,7 +2,7 @@
 
 A break machine that you play together with a ghost. It runs inside the FM-1, on its own chip, with no computer.
 
-It holds six drum kits. A kit is one set of drums at one tempo with two to four grooves, A to D (a verse, a chorus,
+It holds nine drum kits. A kit is one set of drums at one tempo with two to four grooves, A to D (a verse, a chorus,
 a bridge), and most have a recorded fill. OCT+ and OCT- step through the kit's grooves and ARP plays its fill; each
 lands on the next eighth note at the same place in the bar, so the beat never breaks.
 
@@ -34,7 +34,10 @@ a kit left alone plays on as a song. 3.5 has new kits, nine of them: the breaks 
 Scorpio, The Champ, the Funky Drummer), a jazz-hop band and a fast live kit beside the Amen and the funk kit. 3.6 is the bank for the release: seven kits, and all but THINK
 have four grooves, A to D, and a fill the band plays into: the Amen, Think and Scorpio off the records, a chip song
 over a live break (HERO), RJPasin's guitars over a rolling break (RJPASIN), a late-night jazz bump on vinyl (BUMP) and a
-game tune over a jungle break (FATED). It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
+game tune over a jungle break (FATED). The bank after 3.6 has nine: a jazz break with RJPasin's guitar at 125
+(KENSHIN) and the Apache break with its bongos at 116 (APACHE) fill the gap between the funk records and the fast kits;
+HERO and BUMP move through chords from groove to groove, a near copy is gone from SCORPIO, and each part is kept at the
+rate its own sound needs. It is built on [fm1-base](https://github.com/charlesvestal/fm1-base), in floating point and
 in stereo, with recorded drums.
 
 ## Install
@@ -365,8 +368,8 @@ throw the changes away.
 | 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), LIFE, RING, CHOP and BUILD; a pattern that moves on fast (DRIFT 60) |
 | 8 | WARP | FATED's B at 186, the game tune bent in time and coloured by the ghost; CHAOS, FM, VOWEL, RING |
 | 9 | SWUNG | BUMP's C at 100, the trumpet, swung; EUCLID, WAH, UNISON, PUMP, HALF; HUMAN 60, and a fill at the end of six in ten of its four bars |
-| 10 | WIDE | SCORPIO's D at 112, the whole band, wide and worn; WOW, WAH, PHASE, PAN |
-| 11 | DUB | the AMEN at 140 in echoes; PHASE, FLANGE, COMB, KILL |
+| 10 | WIDE | SCORPIO's C at 112, the whole band, wide and worn; WOW, WAH, PHASE, PAN |
+| 11 | DUB | KENSHIN at 125: the jazz guitar and its break in echoes; PHASE, FLANGE, COMB, KILL |
 | 12 | MASH | HERO at 180, the ghost nearly all in; JAM, WALK, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and another part |
 | 13 | TAPE | SCORPIO's B at 119, the band in bends, brakes and scratches; WOW and FLANGE; a phrase of sixteen bars |
 | 14 | GLITCH | the AMEN's C at 160: grains and crushed rolls; MARKOV, LIFE, FM, RING, CHOP, KILL; PATTERN 14 with DRIFT at 0: two bars the dice wrote once, the same at every PLAY |
@@ -375,7 +378,7 @@ throw the changes away.
 
 ## The kits
 
-Seven kits. A kit is one set of drums at one tempo: its grooves (two bars each) and its fill (one bar). Every
+Nine kits. A kit is one set of drums at one tempo: its grooves (two bars each) and its fill (one bar). Every
 section is cut on its drum hits and brought to the same loudness, and each slice is marked kick, snare or hat, so
 that when the ghost swaps one for another it still sounds like drumming. When the ghost cuts to another section it
 stays inside the kit. With TIME at TAPE the pitch follows the tempo, as a record's would; at GRAIN the pitch stays.
@@ -385,17 +388,22 @@ Turning ALGORITHM changes the kit and leaves the tempo where it is.
 |---|---|---|---|---|
 | AMEN | 165 | A B C | yes | three cuts of the Amen |
 | THINK | 113 | A B | no | Lyn Collins, Think (About It): the drums with the tambourine and the shouts; FILL sends the ghost all in |
-| HERO | 160 | A B C D | yes | a chip song (1UP Sample Pack, Hero) over a live break: bass, then keys, organ, synth chords |
-| SCORPIO | 119 | A B C D | yes | Dennis Coffey, Scorpio: A the drums alone, then the congas, bass and guitar come in |
+| HERO | 160 | A B C D | yes | a chip song (1UP Sample Pack, Hero) over a live break: bass, then keys, organ, synth chords; the chords move i, iv, v, i from A to D |
+| SCORPIO | 119 | A B C | yes | Dennis Coffey, Scorpio: A the drums alone, then the congas, bass and guitar come in |
 | RJPASIN | 170 | A B C D | yes | RJPasin's guitar over a rolling drum-and-bass break: rhythm guitar, the lead from C, an octave up at D |
-| BUMP | 97 | A B C D | yes | a late-night bump on vinyl over the Roach Clip break: upright bass, piano, keys, trumpet, guitar |
+| BUMP | 97 | A B C D | yes | a late-night bump on vinyl over the Roach Clip break: upright bass, piano, keys, trumpet, guitar; D goes up a fourth |
 | FATED | 193 | A B C D | yes | PPEAK's game tune "fated encounter" over a jungle break |
+| KENSHIN | 125 | A B C | yes | a jazz break under RJPasin's guitar loop "Kenshin", the chords i, iv, v; the fill builds back to A |
+| APACHE | 116 | A B | no | the Incredible Bongo Band, Apache: the drums and the bongos; FILL sends the ghost all in |
 
 The kits are the ones the repository's owner kept after listening to a hundred and eighteen, picked so that each
-sounds like no other. A fill is a transition: the band plays into it. AMEN and THINK are kept at 22,050 Hz; the
-others at 14,700 Hz, and the darkest parts (BUMP, SCORPIO's C and fill, HERO's fill) at 11,025 Hz, which loses nothing
-they have and makes room for four grooves a kit. A scene saved by an earlier version plays the kit now in its place
-(kit 7 or 8: the last kit), and FX held with SAVE held brings the factory scenes of this version.
+sounds like no other. A fill is a transition: the band plays into it. Each part is kept at the rate its own sound
+needs (tools/prep_bank.py `rate=auto`): the lowest of 11,025 to 22,050 Hz at which it loses no more than a sixteenth
+of its energy (-12 dB), or a twentieth for the two record breaks AMEN and THINK, whose cymbals and tambourine are the
+point. So a dark record or a low-passed band costs half the room of a bright one, and nine kits fit where seven did.
+No two grooves of a kit are near copies: prep_bank measures every pair (the bands, the chords two beats at a time, the
+kinds of the slices) and names any that are. A scene saved by an earlier version plays the kit now in its place, and
+FX held with SAVE held brings the factory scenes of this version.
 
 Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 

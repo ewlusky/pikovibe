@@ -91,9 +91,9 @@ when it starts, at the FM-1 bank's tempos: drums, a bass and chords of their own
 | 7 | HYPER | 193 | A to D | yes | fast and hard, reese and stabs |
 | 8 | LIVE | | A | | two bars of your input (F3), or a loop you dropped |
 
-**The recorded kits.** The FM-1 edition's seven kits (AMEN, THINK, HERO, SCORPIO, RJPASIN, BUMP and FATED, from
-records and sample packs, cut with fills the band plays into) come as one file,
-[`kits/pikovibe-kits.pvb.wav`](kits/pikovibe-kits.pvb.wav) (740 KB). It is a WAV so that every host takes it: a
+**The recorded kits.** The FM-1 edition's nine kits (AMEN, THINK, HERO, SCORPIO, RJPASIN, BUMP, FATED, KENSHIN and
+APACHE, from records and sample packs, cut with fills the band plays into) come as one file,
+[`kits/pikovibe-kits.pvb.wav`](kits/pikovibe-kits.pvb.wav) (724 KB). It is a WAV so that every host takes it: a
 tenth of a second of silence, and the bank in a chunk of its own. Give it to PIKOVIBE in any of these ways, and
 the recorded kits take the place of the ones made in code (until the firmware starts again):
 
