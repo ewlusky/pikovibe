@@ -7,9 +7,9 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.0.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.1.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
-- **PIKOVIBE for the FM-1, 3.6.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
+- **PIKOVIBE for the FM-1, 4.0** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
 ![PIKOVIBE 2.0 on the VIBE FM](docs/screens.png)
@@ -22,6 +22,12 @@ that play by chance and come round again; a fill that can come by itself; sixtee
 the last bars. Around it is what only the VIBE has: the big screen to touch, sixteen pads, the audio input (LIVE),
 banks and loops from the card, a stick, a folder or a drop.
 
+**2.1** gives every effect three settings that you can hear from one end to the other (a test plays each one and
+fails the build if it is not heard), a little moving picture of each effect while it plays, PLAIN (hold K5: the
+ghost rests, your hands alone) and KEEP for four, eight or two bars (hold K6). The input now goes through the
+effects and onto the tape (F6 THRU), and SHIFT + F3 records two more bars over the LIVE kit (overdub). SHIFT +
+ENTER (SYNC) stops following the host's tempo, or starts again.
+
 ## The first minute
 
 1. **PLAY**. The first kit plays. Every PLAY rolls new dice for the ghost.
@@ -31,7 +37,9 @@ banks and loops from the card, a stick, a folder or a drop.
 4. **OCT +** and **OCT -** step through the kit's grooves A to D. Hold **K4** for the fill.
 5. **A** changes the kit, **B** the scene. Both land on the beat, with no gap.
 6. **F3 LIVE**, then play something into the input: the next two bars become a kit of their own, cut on their hits.
-7. **HOME** shows what every control does.
+   **SHIFT + F3** plays two more bars over it.
+7. Hold **K5** for PLAIN (the ghost rests), **K6** to KEEP four, eight or two bars going round.
+8. **HOME** shows what every control does.
 
 ## Controls
 
@@ -47,21 +55,23 @@ banks and loops from the card, a stick, a folder or a drop.
 | K1 K2 K3 | the SLICE, FEEL and GHOST pages (K3 again: DICE) |
 | K4 | FILL while held; its four values are the FILL page |
 | K5 / K6 | let every lock go / KEEP the last two bars going round |
+| K5 held / K6 held | PLAIN: the ghost rests, your hands alone (again: back) / KEEP four bars, then eight, then two |
 | ENTER | tap tempo |
+| SHIFT + ENTER | SYNC: follow the host's tempo and transport, or not (on at the start) |
 | PLAY / STOP | start (new dice) and stop; STOP while stopped lets go of everything |
 | REC | the tape: grab the last bars, again for a layer; hold to wipe |
 | RETURN | the PLAY page; hold: back to the scene as saved |
 | F1 / F2 | the TAPE page / hold: save the scene |
-| F3 LIVE | the next two bars of the input become the LIVE kit |
+| F3 LIVE | the next two bars of the input become the LIVE kit; with SHIFT (OVERDUB) they go over it |
 | F4 PADS | pads: slices or effects |
 | F5 DICE | new dice now (unless the DICE page's PATTERN names one) |
-| F6 THRU | hear the input |
+| F6 THRU | the input through the effects and the tape, as if it were the kit |
 | ◀ / ▶ | the pages, one after another |
 | HOME | what every control does; HOME again or RETURN closes it |
 | The screen | the tabs open the pages; touch a slice to play it, slide to the next; touch an effect to hold it; drag a value up or down |
 | A pedal | FILL while it is down |
 | MIDI | notes 36 to 51 the slices, 60 to 70 the effect keys, as on the FM-1 |
-| A DAW or a MIDI clock | its tempo, its start and stop |
+| A DAW or a MIDI clock | its tempo, its start and stop (SHIFT + ENTER: SYNC off and on) |
 
 Every control is also reachable with DATA and ENTER alone (FOCUS: hold ENTER), for a controller with few knobs.
 
@@ -113,7 +123,10 @@ groove runs, the take starts on the next bar; stopped, it starts at once. Two ba
 latency the host reports is taken out, and the take becomes the LIVE kit: cut into sixteen slices on its hits,
 each marked kick, snare or hat for the ghost, brought to the kits' loudness. It plays at its own pitch at the tempo
 it was taken at. Press F3 again for another take; the one before goes on playing until the new one is ready.
-**F6 THRU** lets you hear the input while you play along.
+**SHIFT + F3** (OVERDUB) records two more bars on the next bar and lays them over the take that plays, so a riff
+can grow layer by layer; the mix is brought back under its peak.
+**F6 THRU** sends the input through the effects and the tape: hold a black key and it stutters, filters or
+echoes what you play; REC grabs it with the groove.
 
 **A loop from a file**: drop a WAV onto the Playground or the plugin (16 or 24 bit, or float; mono or stereo). It
 becomes the LIVE kit; its length is taken as two bars (or four, or one, whichever gives a tempo from 75 to 190), and
@@ -125,10 +138,10 @@ the tempo is set to it.
 |---|---|
 | The 480 × 320 touch screen | the groove with the line that reads it, the steps, the effect keys, the values; tabs, slices, effects and values answer a finger |
 | Sixteen RGB pads | the slices, lit as they sound (white yours, pink the ghost's), or the effect keys, FILL and the grooves |
-| The audio input | LIVE: two bars of what you play become a kit; THRU to hear it |
+| The audio input | LIVE: two bars of what you play become a kit, OVERDUB grows it; THRU puts it through the effects and the tape |
 | Seven encoders, four with rings | the four values of the page (their rings show them), the kit, the scene, the tempo |
 | Media: card, stick, folder, drop | the recorded kits, loops into LIVE |
-| The DAW or a MIDI clock | the tempo, start and stop follow it |
+| The DAW or a MIDI clock | the tempo, start and stop follow it (SYNC) |
 | 96 kHz | runs at any rate the host gives (above 50 kHz the engine runs at half and is brought up) |
 | FOCUS and HOME | every control by DATA and ENTER; HOME shows them all |
 

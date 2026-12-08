@@ -257,6 +257,7 @@ static struct {
     uint8_t tape_was, keep_was, stopped_was;
     uint8_t tap_n;
     uint8_t plain;                       /* PLAIN (FX held): the ghost quiet */
+    uint32_t wipe_t;                     /* a scene landed: a light runs over the wave from then (0: none) */
     uint8_t keep_i;                      /* KEEP's length: two, four, eight bars (0..2) */
     uint8_t ck_off;                      /* SYNC off: a MIDI clock is not followed */
     uint8_t ck_n;                        /* the clock: beats in ck_beat, up to 9 */
@@ -674,7 +675,11 @@ static void pk_act(int a, int on, uint32_t now)
         pk_ui.ck_n = 0;
         pk_ui.tap_n = 0;                             /* (and the press that began the hold was no tap) */
         pk_ui.tap_t = now - 5000u;
+#ifdef PK_HOST_CLOCK
+        app_say("SYNC", pk_ui.ck_off ? "OFF: OWN TEMPO" : "ON: THE HOST");
+#else
         app_say("SYNC", pk_ui.ck_off ? "OFF" : "ON: MIDI CLOCK");
+#endif
         break;
     case A_KEEP:
         pv_ev_keep();
@@ -1159,6 +1164,7 @@ static void pk_watch(uint32_t now)
     if (g != pk_ui.scene_gen) {                      /* the engine loaded a scene: the settings are the scene's */
         pk_ui.scene_gen = g;
         pk_dirty = 0;
+        pk_ui.wipe_t = now | 1u;                     /* (and a light runs over the wave) */
     }
     pk_touch_apply();
     if (tape != pk_ui.tape_was) {
@@ -1206,14 +1212,172 @@ static void pk_watch(uint32_t now)
 #define PK_GREEN_DIM RGB(30, 84, 46)
 #define PK_WAVE RGB(34, 104, 140)
 
+/* ---------------------------------------------------------- the effect's picture --- */
+/* While an effect sounds, a little picture of it moves in time with the music: CUT stacks the slice's copies and lights
+ * the one that plays, TAPE turns two reels with the sound's own playhead (STOP winds them down, REVERSE and SCRATCH turn
+ * them back), FILTER moves its curve, DIRT bends a wave, MOTION lays waves over each other, LEVEL pumps, pans, chops
+ * or hisses, SPACE throws copies or rooms, and a RULE lights its cells. A box of 36 x 22 at (x0, y0), each pixel s x s;
+ * b: the beat, 0..255; k: the beats counted; hd: the playhead, 0..65535 of the two bars; f: the frame. fx -1: the fill,
+ * two sticks on a drum. The FM-1 shows it in the header, the VIBE on each key whose effect sounds. */
+typedef void (*pk_rect_fn)(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c);
+static int ic_sin(int p)                             /* p 0..255 round the circle: -16..16 (a parabola's sine) */
+{
+    int q = p & 127, v = q * (128 - q) >> 8;
+    return p & 128 ? -v : v;
+}
+static uint32_t ic_hash(uint32_t a)
+{
+    a *= 2654435761u;
+    return a ^ a >> 15;
+}
+static void pk_icon(pk_rect_fn rect, int32_t x0, int32_t y0, int32_t s, int fx, int b, uint32_t k, uint32_t hd, uint32_t f)
+{
+#define IC(x, y, w, h, c) rect(x0 + (int32_t)(x) * s, y0 + (int32_t)(y) * s, (int32_t)(w) * s, (int32_t)(h) * s, c)
+    static const int8_t SP[8][2] = {{4, 0}, {3, -3}, {0, -4}, {-3, -3}, {-4, 0}, {-3, 3}, {0, 4}, {3, 3}};
+    int i, j, n, v, p;
+    if (fx < 0) {                                    /* the fill: two sticks on a drum, in turn */
+        IC(8, 15, 20, 6, C_GRAY);
+        IC(8, 14, 20, 1, C_WHITE);
+        for (i = 0; i < 7; i++) {
+            IC(2 + i, (b < 128 ? 7 : 2) + i, 2, 1, b < 128 ? C_WHITE : C_GRAY);
+            IC(32 - i, (b < 128 ? 2 : 7) + i, 2, 1, b < 128 ? C_GRAY : C_WHITE);
+        }
+    } else if (fx <= FX_HALF) {                      /* CUT: the copies of the slice, the one that plays lit */
+        static const uint8_t N[6] = {4, 5, 8, 3, 4, 2};   /* ROLL BOUNCE BUILD TRIPLET SHUFFLE HALF */
+        n = fx == FX_BUILD ? 2 + (int)(k & 3u) * 2 : N[fx];
+        p = b * n >> 8;
+        if (fx == FX_SHUFFLE)
+            p = (int)(ic_hash(k * 8u + (uint32_t)p) % (uint32_t)n);
+        for (i = 0; i < n; i++) {
+            int w = 36 / n, h = fx == FX_BOUNCE ? 20 - i * 3 : fx == FX_HALF ? 12 : 18;
+            IC(i * w, 21 - h, w - 1, h, i == p ? C_WHITE : C_DIM);
+        }
+    } else if (fx <= FX_REVERSE) {                   /* TAPE: two reels, turned by the playhead itself */
+        p = (int)(hd >> 9) & 7;
+        for (j = 0; j < 2; j++) {
+            int cx = 8 + j * 19, cy = 9;
+            IC(cx - 4, cy - 6, 9, 1, PK_AMBER);
+            IC(cx - 4, cy + 6, 9, 1, PK_AMBER);
+            IC(cx - 6, cy - 4, 1, 9, PK_AMBER);
+            IC(cx + 6, cy - 4, 1, 9, PK_AMBER);
+            IC(cx - 1, cy - 1, 3, 3, C_WHITE);
+            IC(cx + SP[p][0] - (SP[p][0] > 0), cy + SP[p][1] - (SP[p][1] > 0), 2, 2, C_WHITE);
+            IC(cx - SP[p][0] - (SP[p][0] < 0), cy - SP[p][1] - (SP[p][1] < 0), 2, 2, C_WHITE);
+        }
+        IC(4, 20, 28, 1, C_GRAY);
+    } else if (fx <= FX_RADIO) {                     /* FILTER: its curve, the peak moving */
+        int c = fx == FX_SWEEP ? b * 36 >> 8 : fx == FX_WAH ? 18 + ic_sin(b) : fx == FX_RADIO ? 17 + (int)(ic_hash(f) % 3u) : 18;
+        for (i = 0; i < 36; i++) {
+            int d = i > c ? i - c : c - i, h;
+            if (fx == FX_VOWEL) {                    /* two peaks, the formants, gliding apart and back */
+                int d2 = i - 24 + ic_sin(b) / 3;
+                d = i - 10 - ic_sin(b) / 3;
+                d = d < 0 ? -d : d;
+                d2 = d2 < 0 ? -d2 : d2;
+                d = d < d2 ? d : d2;
+            }
+            if (fx == FX_KILL)                       /* a band gone: the curve falls away under the beat */
+                h = d < 6 + (ic_sin(b) >> 2) ? -8 : 4;
+            else
+                h = d < (fx == FX_RADIO ? 4 : 8) ? ((fx == FX_RADIO ? 4 : 8) - d) * (fx == FX_RADIO ? 3 : 2) : 0;
+            IC(i, 15 - h, 1, 2, C_HI);
+        }
+    } else if (fx <= FX_COMB) {                      /* DIRT: a wave, bent */
+        for (i = 0; i < 36; i++) {
+            v = ic_sin((fx == FX_CRUSH ? i & ~3 : i) * 14 + b) >> 1;
+            if (fx == FX_CRUSH)
+                v = v / 3 * 3;
+            else if (fx == FX_FUZZ)
+                v = v > 3 ? 7 : v < -3 ? -7 : v * 2;
+            else if (fx == FX_RING)
+                v = v * ic_sin(i * 5 + b / 2) / 12;
+            else if ((i + (b >> 4)) % 6 == 0)        /* COMB: a ring at every tooth */
+                v += 6;
+            IC(i, 10 - v, 1, 2, PK_RED);
+        }
+    } else if (fx <= FX_OCTAVE) {                    /* MOTION: waves over each other */
+        n = fx == FX_UNISON ? 3 : fx == FX_WOW || fx == FX_FM ? 1 : 2;
+        for (j = 0; j < n; j++)
+            for (i = 0; i < 36; i++) {
+                int fr = fx == FX_OCTAVE ? 12 << j : fx == FX_FM ? 10 + (ic_sin(i * 9 + b) >> 1) : 12 + j * 2;
+                p = i * fr + (fx == FX_WOW ? ic_sin(b) * 3 : b * (j + 1) * (fx == FX_FLANGE || fx == FX_PHASE ? 2 : 1));
+                IC(i, 10 - (ic_sin(p) >> 1), 1, 1, j ? PK_GREEN_DIM : PK_GREEN);
+            }
+    } else if (fx == FX_CHOP) {                      /* LEVEL: CHOP's pieces, open and shut */
+        for (i = 0; i < 6; i++)
+            IC(i * 6, 4, 5, 14, ((i + (b * 6 >> 8)) & 1) ? PK_PINK : C_LINE);
+    } else if (fx == FX_PUMP) {                      /* the speaker, pushed on the beat */
+        v = 6 + (b * 14 >> 8) / 2 * 2;
+        IC(18 - v / 2, 11 - v / 2, v, v, PK_PINK);
+        IC(18 - v / 2 + 2, 11 - v / 2 + 2, v - 4, v - 4, C_BLACK);
+        IC(16, 9, 4, 4, PK_PINK);
+    } else if (fx == FX_PAN) {                       /* a dot from side to side */
+        IC(0, 4, 1, 14, C_GRAY);
+        IC(35, 4, 1, 14, C_GRAY);
+        IC(15 + ic_sin(b), 7, 6, 8, PK_PINK);
+    } else if (fx == FX_NOISE) {                     /* hiss */
+        for (i = 0; i < 30; i++) {
+            uint32_t r = ic_hash(f * 64u + (uint32_t)i);
+            IC(r % 36u, (r >> 8) % 22u, 1, 1, (r >> 16) & 1u ? PK_PINK : C_GRAY);
+        }
+    } else if (fx == FX_ECHO) {                      /* SPACE: ECHO's copies, fainter and further */
+        const uint16_t EC[4] = {C_WHITE, C_HI, PK_WAVE, C_LINE};   /* (not static: the palette is the platform's) */
+        for (i = 3; i >= 0; i--)
+            IC(1 + i * 8 + (b >> 5), 5 + i, 6, 12 - 2 * i, EC[i]);
+    } else if (fx == FX_VERB) {                      /* the room's walls, moving out */
+        for (i = 0; i < 3; i++) {
+            v = ((b >> 4) + i * 5) % 15 + 2;
+            IC(18 - v, 11 - v * 2 / 3, 2 * v, 1, v > 10 ? C_LINE : C_HI);
+            IC(18 - v, 11 + v * 2 / 3, 2 * v, 1, v > 10 ? C_LINE : C_HI);
+            IC(18 - v, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
+            IC(18 + v - 1, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
+        }
+    } else {                                         /* RULE: sixteen cells, the step that plays lit */
+        uint32_t at = (k * 2u + (uint32_t)(b >> 7)) & 15u;
+        for (i = 0; i < 16; i++) {
+            int lit = fx == FX_EUCLID ? (i * 5 + (int)(k >> 2)) % 16 < 5 :
+                      fx == FX_WALK ? i == (int)((k + ic_hash(k >> 1) % 3u) & 15u) :
+                      (int)(ic_hash((uint32_t)fx * 977u + (fx == FX_CHAOS ? f >> 2 : k >> (fx == FX_LIFE ? 2 : 1)) * 16u + (uint32_t)i) & 1u);
+            IC((i & 7) * 4 + 2, 2 + (i >> 3) * 10, 3, 8, (uint32_t)i == at ? C_WHITE : lit ? PK_AMBER : C_LINE);
+        }
+    }
+#undef IC
+}
+
+/* the effect the header shows: the key under my finger, else a locked one, else the ghost's; -1 the fill; -2 none */
+static int pk_head_fx(void)
+{
+    uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost;
+    int p, k = pk_k.pad;
+    if (k >= 0 && (on >> k & 1u))
+        return pk_key_fx(k);
+    for (p = 0; p < PV_NKEYS; p++)
+        if ((on & ~gh) >> p & 1u)
+            return pk_key_fx(p);
+    for (p = 0; p < PV_NKEYS; p++)
+        if (on >> p & 1u)
+            return pk_key_fx(p);
+    return pv_ui.fill ? -1 : -2;
+}
+static uint32_t pk_beat8(uint32_t now)               /* the beat, 0..255 in its top byte's place: from where the kit is */
+{
+    return pv_ui.run ? (uint32_t)pv_ui.base * 8u : now * 131u;   /* (stopped: two beats a second) */
+}
+
 static void pk_draw_head(uint32_t now, int all)
 {
-    int msg = pk_ui.msg_until && (int32_t)(now - pk_ui.msg_until) < 0, beat = pv_ui.run && pv_ui.beat;
-    uint32_t h = PK_H0;
+    int msg = pk_ui.msg_until && (int32_t)(now - pk_ui.msg_until) < 0, beat = pv_ui.run && pv_ui.beat, fx = -2;
+    uint32_t h = PK_H0, bt = pk_beat8(now), f = now / 40u;
     pk_txt t;
-    if (!msg)
+    if (!msg) {
         pk_ui.msg_until = 0;
+        fx = pk_head_fx();
+    }
     h = pk_h(h, (uint32_t)msg);
+    h = pk_h(h, (uint32_t)(fx + 2));
+    if (fx > -2)                                     /* a picture that moves: a frame at a time */
+        h = pk_h(pk_h(pk_h(h, f), bt >> 11 & 31u), (uint32_t)pv_ui.head >> 9);
+    h = pk_h(h, pv_ui.plain);
     if (msg)
         h = pk_hs(pk_hs(h, pk_ui.msg[0]), pk_ui.msg[1]);
     h = pk_h(h, (uint32_t)pv_val[P_TEMPO]);
@@ -1226,7 +1390,12 @@ static void pk_draw_head(uint32_t now, int all)
         int32_t x = cv_text(6, 5, &FONT_B, pk_ui.msg[0], C_WHITE);
         cv_text(x + 7, 5, &FONT_B, pk_ui.msg[1], C_HI);
     } else {
-        cv_text(6, 5, &FONT_B, APP_NAME, C_WHITE);
+        if (fx > -2) {
+            pk_icon(cv_rect, 4, 3, 1, fx, (int)(bt >> 8 & 255u), bt >> 16, pv_ui.head, f);
+            cv_text(46, 5, &FONT_B, fx < 0 ? "FILL" : pv_fx[fx].name, fx < 0 ? PK_PINK : C_WHITE);
+        } else {
+            cv_text(6, 5, &FONT_B, pv_ui.plain ? "PLAIN" : APP_NAME, pv_ui.plain ? C_GRAY : C_WHITE);
+        }
         pk_t0(&t);
         pk_ti(&t, pv_val[P_TEMPO]);
         pk_ts(&t, " BPM");
@@ -1237,9 +1406,10 @@ static void pk_draw_head(uint32_t now, int all)
     cv_blit(0, 0);
 }
 
-static void pk_draw_wave(int all)
+static void pk_draw_wave(uint32_t now, int all)
 {
     const pv_brk_t *b = pv_break(pv_ui.brk);
+    int wx = pk_ui.wipe_t ? (int)((now - pk_ui.wipe_t) * 2u / 3u) : -1;   /* the light, 240 pixels in 360 ms */
     int sl = pv_ui.slice, head = sl >= 0 ? (int)((uint32_t)pv_ui.head * 240u >> 16) : -1;
     int base = pv_ui.run ? (int)((uint32_t)pv_ui.base * 240u >> 16) : -1;
     int start = clamp(pv_val[P_START], 1, 16) - 1, len = clamp(pv_val[P_LENGTH], 1, 16);
@@ -1249,8 +1419,12 @@ static void pk_draw_wave(int all)
         int in = ((s + 16 - start) & 15) < len, kind = s != sl ? 0 : key == s ? 3 : gh == s ? 2 : 1;
         uint32_t h = pk_h(PK_H0, pv_ui.brk);
         uint16_t col = !in ? C_LINE : kind == 3 ? C_WHITE : kind == 2 ? PK_PINK : kind == 1 ? C_HI : PK_WAVE;
+        int lt = wx >= x0 && wx < x0 + 30;           /* under the light that a new scene sends over */
+        if (lt)
+            col = wx < x0 + 15 ? C_WHITE : PK_AMBER;
         if (bx == hx)
             bx = -1;
+        h = pk_h(h, (uint32_t)(lt + (wx < x0 + 15)));
         h = pk_h(h, (uint32_t)(hx + 1));
         h = pk_h(h, (uint32_t)(bx + 1));
         h = pk_h(h, (uint32_t)(kind + 4 * in));
@@ -1563,7 +1737,9 @@ static void pk_draw(uint32_t now)
     pk_ui.all = 0;
     if (all)
         lcd_fill(0, 0, 240, 240, C_BLACK);
-    pk_draw_wave(all);                               /* (first: the playhead is what must not lag) */
+    if (pk_ui.wipe_t && now - pk_ui.wipe_t > 420u)
+        pk_ui.wipe_t = 0;
+    pk_draw_wave(now, all);                          /* (first: the playhead is what must not lag) */
     pk_draw_steps(all);
     pk_input(plat_ms());
     pk_draw_pads(all);

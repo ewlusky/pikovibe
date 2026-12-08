@@ -145,7 +145,7 @@ static int live_kit[2], live_brk[2];     /* LIVE's kit and section in each bank 
 static char bank_name[2][24];
 
 /* ---- control -> audio: one ring ---- */
-enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_LETGO, Q_TEMPO, Q_RUN };
+enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_LETGO, Q_TEMPO, Q_RUN, Q_SYNC };
 typedef struct {
     uint8_t t, id, down, pad;
     int32_t v;
@@ -172,6 +172,9 @@ enum { LV_IDLE, LV_ARMED, LV_REC };
 static float cap_buf[CAP_MAX];
 static volatile uint32_t cap_state, cap_pos, cap_len, cap_done, cap_done_len, cap_bpm10;
 static volatile uint32_t live_arm_req, live_arm_ack, thru_on, in_seen;
+static volatile uint32_t live_dub_req, cap_dub;   /* OVERDUB (SHIFT + LIVE): the take goes over the one that plays */
+static float live_prev[KITS_LIVE_LEN];   /* the take that plays, as made: what an overdub goes over */
+static int live_have;
 static volatile int32_t lat_frames;      /* the input's and the output's latency, for where a bar begins on the input */
 static uint32_t cap_seen, cap_skip, cap_step_was = 99u, cap_armed_t;
 static pv_brk_t live_stage;              /* the next take, made by the control flow */
@@ -252,7 +255,11 @@ static void q_apply(const qev_t *e)
         pl_keys = 0;
         app_tick();
         break;
-    case Q_TEMPO:                        /* (SYNC, ENTER held: the host's tempo and transport are followed, or not) */
+    case Q_SYNC:                         /* SHIFT+ENTER: follow the host's tempo and transport, or not (the FM-1's SEL
+                                          * held; on the VIBE a held ENTER is FOCUS) */
+        pk_act(A_SYNC, 1, pl_now);
+        break;
+    case Q_TEMPO:                        /* (unless SYNC is off: the host's tempo and transport are followed) */
         if (!pk_ui.ck_off)
             pk_set(P_TEMPO, e->v);
         break;
@@ -272,7 +279,8 @@ static void live_capture(const float *in, int n, int steps_n)
         live_arm_ack = live_arm_req;
         st = LV_ARMED;
         cap_armed_t = pl_now;
-        app_say("LIVE", pv_ui.run ? "ON THE NEXT BAR" : "PLAY IT NOW");
+        cap_dub = live_dub_req && live_have;
+        app_say(cap_dub ? "OVERDUB" : "LIVE", pv_ui.run ? "ON THE NEXT BAR" : "PLAY IT NOW");
     }
     if (st == LV_ARMED) {
         uint32_t step = pv_ui.step & 15u;
@@ -289,7 +297,7 @@ static void live_capture(const float *in, int n, int steps_n)
             cap_pos = 0;
             cap_skip = lat_frames > 0 ? (uint32_t)lat_frames >> up2 : 0u;
             st = LV_REC;
-            app_say("LIVE", "RECORDING 2 BARS");
+            app_say(cap_dub ? "OVERDUB" : "LIVE", cap_dub ? "2 BARS OVER THE TAKE" : "RECORDING 2 BARS");
         }
     }
     cap_step_was = pv_ui.step & 15u;
@@ -307,7 +315,7 @@ static void live_capture(const float *in, int n, int steps_n)
             VIBE_RELEASE();
             cap_done = cap_done + 1u;
             st = LV_IDLE;
-            app_say("LIVE", "MAKING THE KIT");
+            app_say(cap_dub ? "OVERDUB" : "LIVE", "MAKING THE KIT");
         }
     }
     cap_state = st;
@@ -362,6 +370,7 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
             in_seen = 1;
         }
         live_capture(in ? in_eng : 0, m, 0);
+        pv_input(in && thru_on ? in_eng : 0, 0.8f);   /* THRU: the input through the effects and onto the tape */
         pv_begin(m);
         pv_main(m);
         pv_verb(m);
@@ -380,10 +389,6 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
             } else {
                 l = eng_l[i];
                 r = eng_r[i];
-            }
-            if (in && thru_on) {
-                l += in[done + i] * 0.8f;
-                r += in[done + i] * 0.8f;
             }
             l *= 0.99f;
             r *= 0.99f;
@@ -781,6 +786,20 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
     }
     for (i = 0; i < KITS_LIVE_LEN; i++)
         live_pcm[i] *= g;
+    if (cap_dub && live_have) {          /* OVERDUB: over the take that plays, the two a little softer, the peak kept down */
+        float pk2 = 0.0f;
+        for (i = 0; i < KITS_LIVE_LEN; i++) {
+            float v = (live_prev[i] + live_pcm[i]) * 0.8f, a = v < 0.0f ? -v : v;
+            live_pcm[i] = v;
+            if (a > pk2)
+                pk2 = a;
+        }
+        if (pk2 > 0.85f)
+            for (i = 0; i < KITS_LIVE_LEN; i++)
+                live_pcm[i] *= 0.85f / pk2;
+    }
+    memcpy(live_prev, live_pcm, sizeof live_prev);
+    live_have = 1;
     memcpy(&e, cur, sizeof e);
     base = (cur->ck_off - (live_take[bk] ? kits_live_take() : 0u));
     kits_encode(bank_mem[bk], base + take * kits_live_take(), live_pcm, KITS_LIVE_LEN, &e);
@@ -1169,10 +1188,12 @@ void vibe_on_event(const vibe_event *e)
             }
             return;
         }
-        if (b == VB_F3) {                /* LIVE: the next two bars of the input become the LIVE kit */
+        if (b == VB_F3) {                /* LIVE: the next two bars of the input become the LIVE kit; with SHIFT (OVERDUB)
+                                          * they go over the take that plays */
             if (e->down) {
                 vibe_request(VIBE_REQ_AUDIO_INPUT);
                 lat_frames = vibe_latency_in() + vibe_latency_out();
+                live_dub_req = (uint32_t)(shift != 0);
                 live_arm_req = live_arm_req + 1u;
             }
             return;
@@ -1192,6 +1213,11 @@ void vibe_on_event(const vibe_event *e)
                 vibe_request(VIBE_REQ_AUDIO_INPUT);
                 thru_on = !thru_on;
             }
+            return;
+        }
+        if (b == VB_ENTER && shift) {    /* SYNC */
+            if (e->down)
+                put(Q_SYNC, 0, 1, 0);
             return;
         }
         if (b == VB_LEFT || b == VB_RIGHT) {   /* the pages, round */
@@ -1394,6 +1420,19 @@ static void draw_steps(void)
     }
 }
 
+/* app.c's picture of an effect, on a key whose effect sounds: dark ink on the key's light */
+static uint32_t ic_fill;
+static void ic_bright(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)   /* ... or its own colours, unlit */
+{
+    vg_rect(x, y, w, h, c == C_BLACK ? ic_fill : ((uint32_t)(c >> 11) * 255u / 31u) << 16 | ((uint32_t)(c >> 5 & 63u) * 255u / 63u) << 8 |
+            (uint32_t)(c & 31u) * 255u / 31u);
+}
+static void ic_ink(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
+{
+    uint32_t lum = (uint32_t)(c >> 11) * 2u + (uint32_t)(c >> 5 & 63u) + (uint32_t)(c & 31u);
+    vg_rect(x, y, w, h, c == C_BLACK ? ic_fill : lum > 70u ? 0x000000u : 0x6A6A6Au);
+}
+
 static void draw_fx(void)
 {
     uint32_t on = pv_ui.pads_on, gh = pv_ui.pads_ghost, la = pk_locked(), pa = pk_parted(), mine = (uint32_t)pk_k.pads | pk_ui.pads_midi;
@@ -1413,7 +1452,13 @@ static void draw_fx(void)
         if (vg_text_width(nm, VG_SMALL) > w - 2)
             nm = pv_fx[fx].tag;
         vg_text(nm, x + 1 + w / 2, FX_Y + 4, VG_SMALL, lit ? 0x000000 : part ? AMBER : TEXT, VG_CENTER);
-        vg_text(pv_fx[fx].group, x + 1 + w / 2, FX_Y + 19, VG_SMALL, lit ? 0x303030 : DIM, VG_CENTER);
+        if (on >> p & 1u) {                      /* it sounds: its picture, moving with the music */
+            uint32_t bt = pk_beat8(pl_now);
+            ic_fill = lit ? fill : CELL;
+            pk_icon(lit ? ic_ink : ic_bright, x + 3, FX_Y + 13, 1, fx, (int)(bt >> 8 & 255u), bt >> 16, pv_ui.head, pl_now / 40u);
+        } else {
+            vg_text(pv_fx[fx].group, x + 1 + w / 2, FX_Y + 19, VG_SMALL, lit ? 0x303030 : DIM, VG_CENTER);
+        }
         if ((l || part) && (m || g))
             vg_rect(x + 1, FX_Y + FX_H - 3, w, 3, AMBER);
     }
@@ -1584,10 +1629,10 @@ static void lights(void)
     }
 }
 
-static const char *const HELP_ROWS[] = {   /* two columns: a "what" of up to about 20 characters fits */
+static const char *const HELP_ROWS[] = {   /* two columns of 11 (vg_controls shows 22 rows, no more): a "what" of up to
+                                            * about 20 characters fits */
     "PADS", "play slices 1-16",
-    "SHIFT+PADS", "fx 1-11, 12 FILL",
-    "SHIFT+13-16", "groove A-D",
+    "SHIFT+PADS", "fx 1-11, FILL, A-D",
     "KEYS", "white slice, black fx",
     "SCREEN", "tap slices, fx, tabs",
     "ENC 1-4", "the values shown",
@@ -1598,14 +1643,15 @@ static const char *const HELP_ROWS[] = {   /* two columns: a "what" of up to abo
     "K1 K2 K3", "SLICE FEEL GHOST",
     "K4", "FILL while held",
     "K5 / K6", "unlock all / KEEP",
-    "ENTER", "tap tempo",
+    "K5 / K6 held", "PLAIN / KEEP 4-8-2",
+    "ENTER", "tap; SHIFT: SYNC",
     "PLAY / STOP", "start / stop, let go",
     "REC", "tape; hold: wipe",
     "RETURN", "PLAY; hold: reset",
     "F1 / F2", "TAPE / hold: save",
-    "F3 LIVE", "2 bars of input: kit",
+    "F3 / SHIFT+F3", "LIVE kit / overdub",
     "F4 / F5", "pads mode / dice",
-    "F6 THRU", "hear the input",
+    "F6 THRU", "input through the fx",
     "DROP", ".pvb bank, WAV loop",
 };
 

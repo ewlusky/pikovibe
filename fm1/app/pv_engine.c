@@ -437,6 +437,8 @@ static uint32_t key_seq[PV_NKEYS], key_n;    /* the order they were pressed in *
 static uint8_t fx_on[FX_COUNT];
 static float fx_x[FX_COUNT], fx_xs[FX_COUNT];
 static uint8_t kept;
+static const float *in_bus;              /* an input for the next pv_main (the VIBE's THRU), and its gain */
+static float in_g;
 static uint8_t plain;                    /* PLAIN: the ghost quiet, whatever GHOST says */
 static volatile float clk_bpm;           /* a MIDI clock's tempo, fine; 0: none, TEMPO rules */
 static uint32_t keep_t;                  /* the step KEEP took its two bars at */
@@ -2056,6 +2058,7 @@ void pv_ev_wipe(void) { ev_put(0, EV_WIPE, 0, 0, 0); }
 void pv_ev_keep_bars(int i) { ev_put(0, EV_KEEPN, (uint32_t)i, 0, 0); }
 void pv_ev_plain(int on) { ev_put(0, EV_PLAIN, (uint32_t)on, 0, 0); }
 void pv_ev_bar(void) { ev_put(0, EV_BAR, 0, 0, 0); }
+void pv_input(const float *in, float gain) { in_bus = in; in_g = gain; }
 void pv_clock(float bpm) { clk_bpm = bpm >= 30.0f && bpm <= 330.0f ? bpm : 0.0f; }
 void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
 void pv_hand_pad(int key, int down) { ev_put(1, EV_PAD, (uint32_t)key, (uint32_t)down, 0); }
@@ -3201,7 +3204,8 @@ static void c_level(float *l, float *r, int n)
     } else {
         static const float STEPS[4] = { 4.0f, 2.0f, 1.0f, 0.5f };
         float steps = STEPS[fint(FX_PUMP, 0) & 3], ph = ph_of(steps), dph = dsong / steps;
-        float depth = a * 0.92f, g = pm_g, t;
+        static const float DIPW[4] = { 0.45f, 0.45f, 0.62f, 0.85f }; /* the quick ones dip for more of their step: a stutter */
+        float depth = a * 0.92f, g = pm_g, t, dw = DIPW[fint(FX_PUMP, 0) & 3];
         int kick = fint(FX_PUMP, 1) & 1, curve = fint(FX_PUMP, 2) & 3;
         for (i = 0; i < n; i++) {
             if (kick) {                                    /* the lows (about 140 Hz): a kick starts it from the top */
@@ -3215,8 +3219,10 @@ static void c_level(float *l, float *r, int n)
             } else {
                 t = ph;
             }
-            if (curve == 0)                                /* DIP: down and back up in under half the time */
-                t = t < 0.45f ? (1.0f - t * 2.22f) * (1.0f - t * 2.22f) : 0.0f;
+            if (curve == 0) {                              /* DIP: down and back up in under half the time */
+                t = t < dw ? 1.0f - t / dw : 0.0f;
+                t *= t;
+            }
             else if (curve == 1)                           /* BREATH: down, and slowly all the way back */
                 t = t < 1.0f ? 1.0f - t : 0.0f;
             else if (curve == 2)                           /* HOLD: down, and up just before the next */
@@ -3591,6 +3597,13 @@ void pv_main(int n)
                 rp_next -= 48.0f;
             }
         }
+    }
+    if (in_bus) {                                          /* an input, through the colours, the echo, the room, the tape */
+        for (i = 0; i < n; i++) {
+            BL[i] += in_bus[i] * in_g;
+            BRt[i] += in_bus[i] * in_g;
+        }
+        in_bus = 0;
     }
     colours(BL, BRt, n);
     /* what the screen shows */

@@ -2,7 +2,7 @@
 
 A break machine that you play together with a ghost. It runs inside the FM-1, on its own chip, with no computer.
 
-It holds six drum kits. A kit is one set of drums at one tempo with two to four grooves, A to D (a verse, a chorus,
+It holds seven drum kits. A kit is one set of drums at one tempo with two to four grooves, A to D (a verse, a chorus,
 a bridge), and most have a recorded fill. OCT+ and OCT- step through the kit's grooves and ARP plays its fill; each
 lands on the next eighth note at the same place in the bar, so the beat never breaks.
 
@@ -16,7 +16,10 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 3.6.1, the release: 3.6's kits and scenes, with the fixes of a QA pass (see the change list at the end). Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
+This is version 4.0 (the change list is at the end). Every effect has three settings now, and each one changes the
+sound so that it is heard (a test turns every one of the 114 and listens); the long holds have jobs of their own:
+PLAIN (FX), KEEP four and eight bars (SEQ) and SYNC (SEL), so the FM-1 follows a MIDI clock; and while an effect
+sounds, a little picture of it moves in the header in time with the music. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
 of its own. 3.1 turned its ten breaks into six kits with sections: the same drums in a main groove, a B, a C and a
 fill, to move between as a song does. The two buttons that were the pitch are the section now; a BEND key with its
@@ -72,7 +75,9 @@ factory scenes, because a scene now names a kit and a section.
    settings: a ROLL in sixteenths beside a ROLL in triplets. The six rules are the last ones, so one turn of SELECT
    to the left from ROLL is CHAOS and six are JAM.
 7. **K1 on the first page is GHOST.** Turn it up and the ghost plays more: cuts, and whatever is on the black keys.
-   At 0 the groove is plain.
+   At 0 the groove is plain. **Hold FX** for PLAIN at any time: the ghost goes quiet and KEEP lets go, and every
+   knob stays where you put it (hold FX again, or turn GHOST, and the ghost is back). Holding **HOME** is the other
+   way back: the whole scene as it was saved.
 8. **OCT+ is the kit's next groove**: B, then C and D where the kit has them, then round to A. **OCT-** is the one
    before, and both together are A. The change comes on the next eighth note at the same place in the bar, so it
    works in the middle of a bar too. The two buttons' lights say which groove plays: neither for A, OCT+ for B, OCT-
@@ -110,7 +115,12 @@ its own set of effects on the keys.
 
 ## The screen
 
-From the top: the name, or what you just did, with the tempo and a square that blinks on the beat. Then the groove's
+From the top: the name, or what you just did, with the tempo and a square that blinks on the beat. While an effect
+sounds, the name gives way to a little picture of it, moving with the music, and its name: CUT effects stack the
+slice's copies and light the one that plays, TAPE effects turn two reels with the sound's own playhead (so STOP winds
+them down and REVERSE and SCRATCH turn them back), a FILTER moves its curve, DIRT bends a wave, MOTION lays waves over
+each other, LEVEL pumps, pans, chops or hisses, SPACE throws copies or rooms, and a RULE lights its cells. The fill
+is two sticks on a drum, and when a scene lands a light runs across the groove. Then the groove's
 outline in its sixteen slices. **The white line is where the sound is read from at this instant**, and the thin grey
 one is where the groove is underneath; when they part, something is bending time. The slice that sounds is lit: white
 when your key plays it, pink when the ghost cut to it. Under it, the sixteen steps of the two bars: which one is now,
@@ -406,6 +416,11 @@ up) are the eleven black keys. ALL NOTES OFF and ALL SOUND OFF (CC 123 and 120, 
 go of everything a note holds. To a computer or a phone the FM-1 is also a USB sound card, so it can be recorded
 with no other cable.
 
+A MIDI clock is followed (SYNC, on as it starts; hold SEL to turn it off and on). The tempo comes from the clock's last
+eight beats, timed where they landed, to the hundredth of a beat a minute (TEMPO shows it to the nearest whole one);
+the steps are pulled gently to the clock's bar lines, counted from its START; START and CONTINUE start PIKOVIBE and
+STOP stops it. When the clock stops for a second, TEMPO stays where the clock left it.
+
 ## What it does with the FM-1's chip
 
 | The board has | PIKOVIBE uses it for |
@@ -477,6 +492,26 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.0
+
+- **Every effect has three settings, and each is heard.** The eleven effects that had a DEPTH or MIX knob doing what
+  pressure does got a setting with a job of its own instead, and every effect that had fewer than three got the rest.
+  Some of them: TRIPLET plays 1/8T, 1/16T or 1/4T with an ACCENT; HALF slows to 1/2, 2/3, 3/4 or 1/4, by tape or
+  grain; STOP can THEN rewind or spin up AGAIN; REVERSE has a LENGTH, a SWELL and ODDS; SWEEP is a low-pass, a
+  high-pass, a band or a notch; KILL takes the lows, the mids, the highs or all of it, held or FLICKed in time; RING
+  has four waves and a MELODY; UNISON has 2, 4 or 6 voices; OCTAVE adds a SECOND voice (a chord) and can CLIMB; CHOP
+  has RHYTHMs; PUMP has four CURVEs (DIP, BREATH, HOLD, BACK) and can duck under the KICKS that really play; PAN can
+  turn its far side dark (SHADE) or jump with the HITS; NOISE is hiss, crackle, bursts on the backbeat or a riser,
+  and can RIDE the hits; ECHO goes from one slap to nearly for ever, its TONE on every repeat; VERB can be GATED;
+  RADIO's GRIT drops the station in and out; MARKOV can learn from the whole KIT. The test in `test/test_engine.py`
+  turns every setting of every effect to its far end and checks that the difference is heard.
+- **FX held: PLAIN.** The ghost goes quiet and KEEP lets go; every knob stays where it is. Held again, or GHOST
+  turned, and the ghost is back. (HOME held is still RESET, the scene as saved.)
+- **SEQ held: KEEP four bars**, held again eight, then two again: the bars up to the press of SEQ.
+- **SEL held: SYNC**, and the FM-1 follows a MIDI clock: its tempo, its bar lines, its START and STOP.
+- **A picture for every effect** in the header while it sounds, moving in time; drumsticks for the fill; a light
+  across the groove when a scene lands.
 
 ## Changes in 3.6.1 (the QA pass)
 

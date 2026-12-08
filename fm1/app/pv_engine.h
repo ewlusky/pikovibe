@@ -87,6 +87,8 @@ void pv_hand_key(int slice, int down, int vel);
 void pv_hand_pad(int key, int down);
 
 /* the audio side */
+void pv_input(const float *in, float gain);   /* in[n] for the next pv_main(n): played through the colours, the echo, the
+                                               * room and onto the tape, as the break is (the VIBE's THRU); 0: none */
 void pv_begin(int n);
 void pv_main(int n);
 void pv_verb(int n);
