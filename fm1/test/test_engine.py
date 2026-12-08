@@ -53,8 +53,8 @@ OFF = []                                                     # the last follow()
 
 def follow(r, skip_pads=0, nb=4):
     """How many 3 ms windows of the sound are the section at the place the playhead said. Windows in which the head
-    jumped, or just after it went to another section, are counted apart: there two readers cross over for 2 ms. The
-    first windows after PLAY are left out too: the sound fades in over the same 2 ms there."""
+    jumped, or just after it jumped or went to another section, are counted apart: there two readers cross over for
+    2 ms. The first windows after PLAY are left out too: the sound fades in over the same 2 ms there."""
     n = r.block
     t = r.t
     ok = bad = jump = quiet = 0
@@ -65,6 +65,7 @@ def follow(r, skip_pads=0, nb=4):
     xf = -(-96 // n) + 1                                     # the crossfade (96 samples), in blocks, and one for its tail
     on = np.flatnonzero(t["slice"] >= 0)
     first = int(on[0]) if len(on) else 0
+    crossing = -1                                            # the last window still in a jump's crossfade
     for k in range(max(nb, first + nb + xf), len(head)):
         bi = int(t["brk"][k])
         if t["slice"][k] < 0 or (t["brk"][k - nb:k + 1] != bi).any() or (t["pads_on"][k - nb:k + 1] & skip_pads).any():
@@ -85,6 +86,9 @@ def follow(r, skip_pads=0, nb=4):
         mid = float(np.median(sp))                           # a short jump too (a slice's start moved onto its hit, a
         if (np.abs(sp) > 1.6).any() or (np.abs(sp - mid) > 0.4 * max(abs(mid), 0.25)).any():   # few samples on)
             jump += 1
+            crossing = k + xf
+            continue
+        if k < crossing:                                     # (the reader the head jumped from is fading out)
             continue
         pos = np.concatenate([head[k - nb + j] + sp[j] * np.arange(n) for j in range(nb)])
         c = max(corr(out, resample(pcm[bi], pos + off)) for off in np.arange(-2.0, 2.01, 0.25))
