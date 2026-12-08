@@ -14,6 +14,7 @@ GROOVES = [i for i, b in enumerate(BANK) if b.sect >= 0]
 DRY = "set GHOST 0\nset DRIVE 0\nset AGE 0\nset WIDTH 0\n"
 # what the eleven black keys hold in a fresh scene (pv_map.h PV_KEYS); a script names a key by its number or its effect
 PADS = ["ROLL", "BEND", "STOP", "SCRATCH", "STRETCH", "SWEEP", "CRUSH", "COMB", "ECHO", "VERB", "REVERSE"]
+PV_DICE_REST = 2                                             # pv_engine.h: a rule let the sound run on in this step
 RESULTS = []
 
 
@@ -47,6 +48,9 @@ def ceiling(x):
     return y
 
 
+OFF = []                                                     # the last follow()'s windows off, for the log
+
+
 def follow(r, skip_pads=0, nb=4):
     """How many 3 ms windows of the sound are the section at the place the playhead said. Windows in which the head
     jumped, or just after it went to another section, are counted apart: there two readers cross over for 2 ms. The
@@ -55,6 +59,7 @@ def follow(r, skip_pads=0, nb=4):
     t = r.t
     ok = bad = jump = quiet = 0
     worst = 1.0
+    OFF.clear()
     head = t["head_fine"] / 256.0
     pcm, blen = {}, {}
     xf = -(-96 // n) + 1                                     # the crossfade (96 samples), in blocks, and one for its tail
@@ -90,6 +95,9 @@ def follow(r, skip_pads=0, nb=4):
             ok += 1
         else:
             bad += 1
+            moved = np.flatnonzero(t["brk"][:k + 1] != bi)
+            OFF.append(f"step {int(t['steps'][k])} section {bi} slice {int(t['slice'][k])} at {head[k]:.0f} of {blen[bi]}, "
+                       f"speed {mid:.3f}, {k - int(moved[-1]) if len(moved) else k} blocks after the section came, match {c:.2f}")
         worst = min(worst, c)
     return ok, bad, jump, quiet, worst
 
@@ -690,6 +698,7 @@ def test_sections():
     plays = step_brk(t, 0, 10 ** 9)
     right = all(b == KITS[int(t["kit"][k])].sec[int(t["sect"][k])] for k in new_steps(t)[:-1] for b in [plays[int(t["steps"][k])]])
     ok, bad, jump, _, worst = follow(r)
+    off_at = list(OFF)
     # the one-bar groove: the playhead crosses the screen once in two bars, and the second bar is the first again
     ones = [i for k in KITS for i in k.sec if BANK[i].beats == 4]
     if ones:
@@ -716,7 +725,8 @@ def test_sections():
         f"asked for in the middle of a step, SECTION {', '.join('BCD'[:big.nsec - 1])} and another KIT each landed on the next step, in place: {landed == want and in_place}; "
         f"every step played the groove shown: {right}; {ok} windows at the playhead, {bad} off (worst match {worst:.2f}); "
         f"a one-bar groove's playhead is within {100 * grid:.1f} % of its place across two bars and the second bar is the first again (match {twice:.3f}); "
-        f"the ghost all in read {len(seen)} of the kit's {len(amen.sec) + len(amen.fill)} sections and none of another kit's: {inside}")
+        f"the ghost all in read {len(seen)} of the kit's {len(amen.sec) + len(amen.fill)} sections and none of another kit's: {inside}"
+        + (f"; off: {'; '.join(off_at[:4])}" if off_at else ""))
 
 
 def test_fill():
@@ -813,6 +823,12 @@ def step_rows(r):
     t = r.t
     return {int(t["steps"][k]): (int(t["slice"][k + 3]), int(t["brk"][k + 3]), int(t["dice"][k + 3]), int(t["rat"][k + 3]))
             for k in all_steps(t) if k + 3 < len(t["steps"])}
+
+
+def kept_rows(row):
+    """step_rows as KEEP keeps them: a rest starts nothing and lets the slice before it run on, so in a rest only the
+    rest itself is the pattern's (the two bars' first step may run on from a step outside them)"""
+    return {g: (-1, -1) + v[2:] if v[2] == PV_DICE_REST else v for g, v in row.items()}
 
 
 def rule_run(fx, sets="", brk=0, bars=8, seed=7, extra="", head=""):
@@ -950,7 +966,7 @@ def test_rules():
     # before KEEP come round again, step for step, with the finger gone and no new roll
     for fx, sets in (("CHAOS", "kset 1 CHAOS 100\n"), ("EUCLID", ""), ("LIFE", "kset 1 START 40\n"), ("JAM", "kset 1 CHANCE 60\n"), ("MARKOV", "")):
         r = Run(start(amen.sec[0], f"seed 7\nfx 1 {fx}\n{sets}") + "wait 4b\npad 1 down 127\nwait 8.2b\nkeep\npad 1 up\nwait 32b\n", block=32)
-        row = step_rows(r)
+        row = kept_rows(step_rows(r))
         played = {g % 16: row[g] for g in range(9, 25)}                 # KEEP came in step 24: steps 9 to 24 are the pattern
         acts = sum(v[2] != 0 or v[3] != 0 for v in played.values())
         wrong = [g for g in range(26, 86) if row[g] != played[g % 16]]
@@ -960,7 +976,7 @@ def test_rules():
     sec0 = amen.sec[0]
     for fx, sets in (("JAM", "kset 1 CHANCE 60\n"), ("WALK", ""), ("MARKOV", ""), ("EUCLID", ""), ("LIFE", "kset 1 START 40\n"), ("CHAOS", "kset 1 CHAOS 100\n")):
         r = Run(start(sec0, f"seed 7\nfx 1 {fx}\n{sets}lock 1\n") + "wait 12.2b\nkeep\nwait 24b\nunlock\nwait 8b\n", block=32)
-        row = step_rows(r)
+        row = kept_rows(step_rows(r))
         played = {g % 16: row[g] for g in range(9, 25)}
         acts = sum(v[2] != 0 or v[3] != 0 for v in played.values())
         wrong = [g for g in range(25, 70) if row[g] != played[g % 16]]
