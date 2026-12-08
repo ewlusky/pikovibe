@@ -2200,8 +2200,9 @@ static void stage_fx(void)
         if ((l || part) && (m || g))
             vg_rect(x, SX_Y + SX_H - 5, w, 5, AMBER);
     }
-    s_cap("EFFECT KEYS - THE BLACK KEYS, SHIFT + PADS 1-11: HOLD TO PLAY, HOLD AND SCROLL TO LOCK (ENCODER 4)", S_X0 + 2,
-          SX_Y + SX_H + 4, VG_LEFT);
+    s_cap("EFFECT KEYS - BLACK KEYS, SHIFT + PADS 1-11: HOLD TO PLAY; HOLD + SCROLL: LOCK (ENC 4)", S_X0 + 2, SX_Y + SX_H + 4,
+          VG_LEFT);
+    s_cap("HOLD: TAPE WIPES, KEEP 4-8-2 BARS, UNLOCK PLAIN", STG_W - 16, SX_Y + SX_H + 4, VG_RIGHT);   /* (the buttons' holds) */
 }
 
 static void stage_vals(uint32_t now, int pg, int key)
@@ -2254,8 +2255,7 @@ static void stage_vals(uint32_t now, int pg, int key)
 
 static void stage_buttons(void)
 {
-    static const char *const CAPN[8] = {"PLAY", "REC; HOLD: WIPE", "K6; HOLD: 4-8-2", "RETURN, HELD", "K5; HOLD: PLAIN", "F5",
-                                        "F3; SHIFT: DUB", "F6"};
+    static const char *const CAPN[8] = {"PLAY", "REC", "K6", "RETURN, HELD", "K5", "F5", "F3; SHIFT: DUB", "F6"};
     int i, st = (int)cap_state;
     for (i = 0; i < 8; i++) {
         int x = SBT_X + (i & 3) * (SBT_W + 6), y = SB_Y + (i >> 2) * (SBT_H + 4), on = 0;
@@ -2272,7 +2272,10 @@ static void stage_buttons(void)
         default: break;
         }
         vg_round(x, y, SBT_W, SBT_H, 8, on ? c : CELL);
-        vg_text(nm, x + SBT_W / 2, y + 2, VG_BOLD | VG_X2, on ? 0x000000 : i == 0 ? GREEN : i == 1 ? RED : TEXT, VG_CENTER);
+        {
+            int f = vg_text_width(nm, VG_BOLD | VG_X2) > SBT_W - 8 ? VG_BIG : VG_BOLD | VG_X2;   /* (a long name: a size smaller) */
+            vg_text(nm, x + SBT_W / 2, f == VG_BIG ? y + 6 : y + 2, f, on ? 0x000000 : i == 0 ? GREEN : i == 1 ? RED : TEXT, VG_CENTER);
+        }
         vg_text(cap, x + SBT_W / 2, y + 33, VG_SMALL, on ? 0x202020 : 0x5A5A66, VG_CENTER);
     }
 }
