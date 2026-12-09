@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.3.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.3.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.0.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -35,6 +35,12 @@ firmware (1.5 MB in all), so there is nothing to find, drop or load. The sixteen
 play with the mouse or a finger, the groove in full width, the effect keys with their moving pictures, the kit, the
 grooves, the values and the buttons. Every slice that starts goes out as a MIDI drum note (with START, STOP and the
 clock), and every page value is a DAW parameter, on cards in the plugin's Editor.
+
+**2.3.1** (not yet released) changes no sound; it mends what a review found. In a DAW the break now stays on the
+bar: the host's tempo is taken with its fractions and every bar line pulls the steps towards it (at 127.5 the break
+was more than a second late after five minutes). Above 50 kHz the tempo is right at every block size (at 96 kHz a
+host that gave odd blocks made it play fast, a block of one frame at twice the speed), and 176.4 and 192 kHz are
+safe. A damaged WAV or bank that is dropped is refused instead of stopping the screen or the sound.
 
 ## The first minute
 
@@ -79,7 +85,7 @@ clock), and every page value is a DAW parameter, on cards in the plugin's Editor
 | The screen | the tabs open the pages; touch a slice to play it, slide to the next; touch an effect to hold it; drag a value up or down |
 | A pedal | FILL while it is down |
 | MIDI | notes 36 to 51 the slices, 60 to 70 the effect keys, as on the FM-1 |
-| A DAW or a MIDI clock | its tempo, its start and stop (SHIFT + ENTER: SYNC off and on) |
+| A DAW or a MIDI clock | its tempo (fractions too), its start and stop, its bar lines (SHIFT + ENTER: SYNC off and on) |
 
 Every control is also reachable with DATA and ENTER alone (FOCUS: hold ENTER), for a controller with few knobs.
 
@@ -191,15 +197,17 @@ the tempo is set to it.
 | The stage (Playground, plugin) | the whole instrument in 960 × 540 to click, drag, scroll and touch |
 | MIDI out | every slice as a drum note on channel 10, START, STOP and the clock |
 | The DAW and the Editor | thirty parameters on cards, four buttons |
-| The DAW or a MIDI clock | the tempo, start and stop follow it (SYNC) |
-| 96 kHz | runs at any rate the host gives (above 50 kHz the engine runs at half and is brought up) |
+| The DAW or a MIDI clock | the tempo, start and stop follow it, and each bar line pulls the steps to it (SYNC) |
+| 96 kHz | runs at any rate and block size the host gives (above 50 kHz the engine runs at a half, a quarter or an eighth and is brought up) |
 | FOCUS and HOME | every control by DATA and ENTER; HOME shows them all |
 
 ## Build
 
 The `vibe-build` workflow (`.github/workflows/vibe-build.yml`) builds it with the VIBE FM SDK's own build at a
 pinned SDK commit, runs `vibe-check`, and plays the scripts in `vibe-test/` with the SDK's `wasmtest` (the display as
-PNG, the sound as WAV, at 48 and 96 kHz). By hand, with the SDK (the first line builds the kits in, as
+PNG, the sound as WAV, at 48 and 96 kHz), and runs `vibe-test/host_test.sh`: the firmware's own C under a small
+host with the address and undefined sanitizers (the tempo at every rate and block size, a host's tempo with a
+fraction for two minutes, damaged files, files dropped before the sound runs). By hand, with the SDK (the first line builds the kits in, as
 `pikovibe/pv_bank_data.c`, which is not kept in the repository):
 
 ```sh
@@ -222,6 +230,10 @@ bank is not built in).
 - The scripts: playing, effects, the GHOST page, kits and grooves, the fill, a touch on a slice, HOME, the tape;
   every kit for four seconds; a LIVE take of a riff on the input; the recorded bank from a media folder. At 48 and
   96 kHz, with the screens and the sound checked.
+- `vibe-test/host_test.sh` (2.3.1): TEMPO 165 plays as 165.0 at 44.1, 48, 88.2, 96 and 192 kHz in blocks of 1, 33,
+  127, 128 and 255; a host at 127.5, 128 and 87.3 keeps every step within 5 ms of its eighths for two minutes; a WAV
+  whose chunk length turns the reader round, a WAV at four billion Hz and two damaged banks are refused; the sound
+  of the scripts above is bit for bit 2.3.0's.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 

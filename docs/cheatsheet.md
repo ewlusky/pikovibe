@@ -1,6 +1,6 @@
 # PIKOVIBE on one page
 
-A break machine you play with a ghost (after the Pikocore XL). Version 2.3.0 for the VIBE FM. The full manual:
+A break machine you play with a ghost (after the Pikocore XL). Version 2.3.1 for the VIBE FM. The full manual:
 [README](../README.md); every page, effect and scene: [the FM-1 edition's tables](../fm1/README.md#pages-k1-to-k4).
 
 ## Play

@@ -1,0 +1,322 @@
+/* PIKOVIBE for the VIBE FM - the checks that need the firmware's own C under a host written here (the SDK's C linked
+ * in, called as a host calls it; the wasmtest scripts beside this file cannot ask these questions):
+ *
+ *   rate <Hz> <block>   the same tempo at every sample rate and block size (above 50 kHz the engine runs at a part of
+ *                       the host's rate: an odd block must not hurry it)
+ *   clock <BPM>         a host that leads (a DAW's transport) at a tempo with a fraction: the steps stay on its
+ *                       eighths for two minutes
+ *   files               a WAV and a bank dropped on it: the good ones are taken; damaged ones (a chunk length that
+ *                       turns the reader round, a rate of billions, a bank's table with wild numbers) are refused,
+ *                       without a hang and without a read outside the file
+ *   quiet               a bank and then a loop dropped while the audio does not run (a browser before its first
+ *                       click): the loop waits for the bank, and lands in the bank that plays
+ *
+ * One case a process (a firmware starts once). Built with the address and undefined sanitizers and run by
+ * vibe-test/host_test.sh, which the vibe-build workflow calls.
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky). */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <unistd.h>
+#include "../pikovibe/main.c"
+
+float *vibe_wasm_io(void);
+void vibe_wasm_init(float sr);
+void vibe_wasm_event(int type, int id, int down, float value, int midi);
+void vibe_wasm_audio(int frames, int has_input);
+uint16_t *vibe_wasm_draw(void);
+void *vibe_wasm_transport(void);
+
+/* ---- the host: no store; one media source, "usb", whose files are made here ---- */
+typedef struct { const char *name; uint8_t *d; uint32_t n; } hfile;
+static hfile HF[8];
+static int nhf;
+static const char *dropped;
+static hfile *hf_find(const char *p, int nl)
+{
+    int i;
+    for (i = 0; i < nhf; i++)
+        if (nl == 4 + (int)strlen(HF[i].name) && !memcmp(p, "usb/", 4) && !memcmp(p + 4, HF[i].name, (size_t)nl - 4u))
+            return &HF[i];
+    return 0;
+}
+void vibe_host_log(const char *s, int len) { (void)s; (void)len; }
+void vibe_host_request(int what) { (void)what; }
+int vibe_host_store(int op, const char *name, int nl, void *data, int len)
+{
+    hfile *f;
+    if (op == 6) {                       /* the sources */
+        const char *s = "usb\t\tUSB\n";
+        int l = (int)strlen(s);
+        if (!nhf || l > len)
+            return 0;
+        memcpy(data, s, (size_t)l);
+        return l;
+    }
+    if (op == 7)                         /* a folder: empty (the files come by a drop) */
+        return 0;
+    if (op == 8) {                       /* a file's size */
+        uint64_t t[2] = {0, 0};
+        if (!(f = hf_find(name, nl)) || len < 16)
+            return -1;
+        t[0] = f->n;
+        memcpy(data, t, 16);
+        return 1;
+    }
+    if (op == 9) {                       /* a read: the offset comes in the data's first eight bytes */
+        uint64_t off;
+        uint32_t cnt;
+        if (!(f = hf_find(name, nl)) || len < 8)
+            return -1;
+        memcpy(&off, data, 8);
+        if (off >= f->n)
+            return 0;
+        cnt = f->n - (uint32_t)off < (uint32_t)len ? f->n - (uint32_t)off : (uint32_t)len;
+        memcpy(data, f->d + off, cnt);
+        return (int)cnt;
+    }
+    if (op == 13) {                      /* a file dropped on the plugin */
+        if (!dropped || len < 32)
+            return 0;
+        memset(data, 0xFF, 12);          /* pad, x, y: none */
+        snprintf((char *)data + 12, (size_t)len - 12u, "usb/%s", dropped);
+        dropped = 0;
+        return 1;
+    }
+    return -1;
+}
+
+static float RATE = 48000.0f;
+static int BLOCK = 128, fails;
+static struct { int has, playing; double bpm, beat; } TR;
+static void block(void)
+{
+    vibe_transport_info *t = vibe_wasm_transport();
+    t->has = TR.has;
+    t->playing = TR.playing;
+    t->bpm = (float)TR.bpm;
+    t->sig_num = t->sig_den = 4;
+    t->beat = TR.beat;
+    t->bar_start = floor(TR.beat / 4.0) * 4.0;
+    vibe_wasm_audio(BLOCK, 0);
+    if (TR.has && TR.playing)
+        TR.beat += (double)BLOCK * TR.bpm / 60.0 / (double)RATE;
+}
+static void run(double secs)
+{
+    long n = (long)(secs * (double)RATE / (double)BLOCK + 0.5);
+    while (n-- > 0)
+        block();
+}
+#define CHECK(c, ...) do { printf((c) ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!(c)) fails++; } while (0)
+
+/* ---- rate: PLAY at the kit's 165, the steps of twenty seconds ---- */
+static void case_rate(void)
+{
+    uint32_t s0;
+    double bpm;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 1, 0, 0);
+    run(0.05);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 0, 0, 0);
+    run(0.05);
+    s0 = pv_ui.steps;
+    run(20.0);
+    bpm = (double)(pv_ui.steps - s0) / 2.0 / 20.0 * 60.0;      /* (a step is an eighth) */
+    CHECK(fabs(bpm - (double)pv_val[P_TEMPO]) < 1.6, "at %.0f Hz in blocks of %d: TEMPO %d, %.1f played", (double)RATE, BLOCK, pv_val[P_TEMPO], bpm);
+}
+
+/* ---- clock: a host at `bpm` from a bar line; each step against the host's eighths ---- */
+static void case_clock(double bpm)
+{
+    uint32_t last, k = 0;
+    double at0 = -1.0, off = 0.0, worst = 0.0;
+    long i, n;
+    vibe_wasm_init(RATE);
+    run(0.5);
+    TR.has = 1;
+    TR.bpm = bpm;
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_TEMPO, 0, (float)bpm, 0);
+    run(0.1);
+    TR.playing = 1;
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_PLAY, 1, 0, 0);
+    last = pv_ui.steps;
+    n = (long)(120.0 * (double)RATE / (double)BLOCK);
+    for (i = 0; i < n; i++) {
+        double e8 = TR.beat * 2.0;
+        block();
+        if (pv_ui.steps != last) {
+            if (at0 < 0.0)
+                at0 = e8;
+            off = (e8 - at0) - (double)k;
+            if (fabs(off) > fabs(worst))
+                worst = off;
+            k += pv_ui.steps - last;
+            last = pv_ui.steps;
+        }
+    }
+    CHECK(k > 100u && fabs(worst) < 0.06, "a host at %.1f for two minutes: %u steps, never more than %.3f of an eighth from its eighths (%.1f ms)",
+          bpm, k, fabs(worst), fabs(worst) * 30000.0 / bpm);
+}
+
+/* ---- files ---- */
+static uint8_t *wav16(uint32_t rate, double secs, uint32_t *n)   /* a loop: 16 bits, stereo, clicks on the quarters */
+{
+    uint32_t fr = (uint32_t)((double)rate * secs), i, bytes = 44u + fr * 4u;
+    uint8_t *b = calloc(1, bytes);
+    memcpy(b, "RIFF", 4);
+    memcpy(b + 8, "WAVEfmt ", 8);
+    b[4] = (uint8_t)(bytes - 8u); b[5] = (uint8_t)((bytes - 8u) >> 8); b[6] = (uint8_t)((bytes - 8u) >> 16);
+    b[16] = 16; b[20] = 1; b[22] = 2;
+    memcpy(b + 24, &rate, 4);
+    b[32] = 4; b[34] = 16;
+    memcpy(b + 36, "data", 4);
+    i = fr * 4u;
+    memcpy(b + 40, &i, 4);
+    for (i = 0; i < fr; i++) {
+        double t = (double)i / (double)rate, ph = fmod(t, 0.5);
+        int16_t v = (int16_t)(12000.0 * sin(6.2831853 * 110.0 * t) * exp(-ph * 8.0));
+        memcpy(b + 44 + i * 4u, &v, 2);
+        memcpy(b + 46 + i * 4u, &v, 2);
+    }
+    *n = bytes;
+    return b;
+}
+static void add(const char *name, uint8_t *d, uint32_t n)
+{
+    HF[nhf].name = name;
+    HF[nhf].d = d;
+    HF[nhf].n = n;
+    nhf++;
+}
+static const char *drop(const char *name)        /* dropped, read, and what PIKOVIBE said */
+{
+    int i;
+    load_msg[0] = 0;
+    dropped = name;
+    vibe_wasm_event(VIBE_EV_MEDIA, VIBE_MEDIA_EV_DROPPED, 1, 0, 0);
+    for (i = 0; i < 400; i++) {
+        run(0.01);
+        vibe_wasm_draw();
+        if (load_msg[0] && strcmp(load_msg, "READING THE FILE") != 0 && !job_on)
+            break;
+    }
+    return load_msg;
+}
+static void case_files(void)
+{
+    uint32_t n, big = 0xFFFFFFF8u, rate = 0xF0000000u, wild = 0xFFFFFF00u, i;
+    uint8_t *good = wav16(44100, 4.0, &n), *b;
+    const char *m;
+    alarm(60);                           /* (a reader that goes round for ever is a failure, not a wait) */
+    add("loop.wav", good, n);
+    b = malloc(n + 8u);                  /* a chunk before the data whose length puts the reader back where it was */
+    memcpy(b, good, 36);
+    memcpy(b + 36, "junk", 4);
+    memcpy(b + 40, &big, 4);
+    memcpy(b + 44, good + 36, n - 36u);
+    add("round.wav", b, n + 8u);
+    b = malloc(n);                       /* a rate of four billion */
+    memcpy(b, good, n);
+    memcpy(b + 24, &rate, 4);
+    add("rate.wav", b, n);
+    add("kits.pvb", (uint8_t *)pv_bank_data, pv_bank_size);
+    b = malloc(pv_bank_size);      /* the bank, its first section's sound said to lie far outside the file */
+    memcpy(b, pv_bank_data, pv_bank_size);
+    memcpy(b + 16 + 12, &wild, 4);
+    add("wild.pvb", b, pv_bank_size);
+    b = malloc(pv_bank_size);      /* the bank, a kit that claims two hundred grooves, a mark with a step past the table */
+    memcpy(b, pv_bank_data, pv_bank_size);
+    {
+        const pv_bank_hdr_t *h = (const pv_bank_hdr_t *)(const void *)pv_bank_data;
+        const pv_brk_t *br = (const pv_brk_t *)(const void *)(pv_bank_data + 16);
+        b[16u + (uint32_t)h->nbreaks * 256u + 12u] = 200;
+        b[br[1].ck_off + 2u] = 200;
+    }
+    add("claims.pvb", b, pv_bank_size);
+    vibe_wasm_init(RATE);
+    run(0.3);
+    i = (uint32_t)pv_nkits();
+    CHECK(i == 10u, "the nine recorded kits and LIVE are built in (%u kits)", i);
+    m = drop("loop.wav");
+    CHECK(!strcmp(m, "LOOP INTO LIVE"), "a 16-bit loop dropped: \"%s\"", m);
+    m = drop("round.wav");
+    CHECK(!strcmp(m, "THAT WAV CANNOT BE READ"), "a WAV whose chunk length turns the reader round: \"%s\"", m);
+    m = drop("rate.wav");
+    CHECK(!strcmp(m, "THAT WAV CANNOT BE READ"), "a WAV at four billion Hz: \"%s\"", m);
+    m = drop("wild.pvb");
+    CHECK(!strcmp(m, "NOT A PIKOVIBE BANK"), "a bank whose sound lies outside the file: \"%s\"", m);
+    m = drop("claims.pvb");
+    CHECK(!strcmp(m, "NOT A PIKOVIBE BANK"), "a bank with a kit of 200 grooves and a mark past the table: \"%s\"", m);
+    m = drop("kits.pvb");
+    CHECK(!strcmp(m, "KITS LOADING"), "the bank itself as a file: \"%s\"", m);
+    run(0.5);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 1, 0, 0);
+    run(0.05);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 0, 0, 0);
+    run(4.0);
+    CHECK(pv_ui.run && pv_nkits() == 10, "and it plays on the loaded bank (%d kits)", pv_nkits());
+}
+
+/* ---- quiet: the audio flow not yet running ---- */
+static void case_quiet(void)
+{
+    uint32_t n, bk;
+    int i;
+    const pv_brk_t *lb;
+    uint8_t *loop = wav16(44100, 4.0, &n);
+    alarm(60);
+    add("loop.wav", loop, n);
+    add("kits.pvb", (uint8_t *)pv_bank_data, pv_bank_size);
+    vibe_wasm_init(RATE);
+    dropped = "kits.pvb";
+    vibe_wasm_event(VIBE_EV_MEDIA, VIBE_MEDIA_EV_DROPPED, 1, 0, 0);
+    for (i = 0; i < 60; i++)
+        vibe_wasm_draw();
+    CHECK(!job_on && bank_req != bank_ack, "a bank dropped before the audio runs: read, and waiting for it");
+    dropped = "loop.wav";
+    vibe_wasm_event(VIBE_EV_MEDIA, VIBE_MEDIA_EV_DROPPED, 1, 0, 0);
+    for (i = 0; i < 60; i++)
+        vibe_wasm_draw();
+    CHECK(job_on && live_req == live_ack, "a loop dropped behind it: it waits for the bank");
+    for (i = 0; i < 200; i++) {
+        run(0.01);
+        vibe_wasm_draw();
+    }
+    bk = bank_cur;
+    lb = (const pv_brk_t *)(const void *)(bank_mem[bk] + sizeof(pv_bank_hdr_t)) + live_brk[bk];
+    CHECK(bk == 1u && !job_on && live_req == live_ack && live_take[bk] == 1u
+          && lb->ck_off == live_base[bk] + kits_live_take() && pv_val[P_KIT] == live_kit[bk],
+          "the audio runs: the bank plays, and the loop is LIVE's take in that bank (\"%s\")", load_msg);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 1, 0, 0);
+    run(0.05);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 0, 0, 0);
+    run(4.0);
+    CHECK(pv_ui.run, "and LIVE plays it");
+}
+
+int main(int argc, char **argv)
+{
+    const char *c = argc > 1 ? argv[1] : "";
+    if (!strcmp(c, "rate") && argc > 3) {
+        RATE = (float)atof(argv[2]);
+        BLOCK = atoi(argv[3]);
+        case_rate();
+    } else if (!strcmp(c, "clock") && argc > 2) {
+        if (argc > 4) {
+            RATE = (float)atof(argv[3]);
+            BLOCK = atoi(argv[4]);
+        }
+        case_clock(atof(argv[2]));
+    } else if (!strcmp(c, "files")) {
+        case_files();
+    } else if (!strcmp(c, "quiet")) {
+        case_quiet();
+    } else {
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet\n");
+        return 2;
+    }
+    return fails != 0;
+}

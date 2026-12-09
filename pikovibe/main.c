@@ -126,16 +126,15 @@ static void cv_blit(uint32_t x, uint32_t y) { (void)x; (void)y; }
 static int32_t text_w(const pk_font_t *f, const char *s) { (void)f; (void)s; return 0; }
 static void lcd_fill(int x, int y, int w, int h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
 /* The FM-1's nine recorded kits, built in: pv_bank_data.c, made from fm1/bank/bank.bin by fm1/tools/bank_c.py before
- * the build (vibe-build does). Built without it, these stand in and the kits are made in code (kits.c). */
-__attribute__((weak, aligned(4))) const uint8_t pv_bank_data[4] = {0};
-__attribute__((weak)) const uint32_t pv_bank_size = 0;
+ * the build (vibe-build does). Built without it, bank_none.c stands in and the kits are made in code (kits.c). */
 
 #define PK_HOST_CLOCK                    /* the host gives its tempo and transport (VIBE_EV_TRANSPORT), not the clock's ticks */
 #include "../fm1/app/app.c"
 
 /* ======================================================================================== the VIBE's side === */
 static float g_sr = 48000.0f, eng_sr = 48000.0f;
-static int up2;                          /* the host runs above 50 kHz: the engine at half, and twice each sample */
+static int up_div = 1;                   /* the host runs above 50 kHz: the engine at a half, a quarter or an eighth of it
+                                          * (never above 50 kHz: its delay lines are that long), each sample that many times */
 
 /* the banks: one plays, the other is made (a file dropped, a bank loaded); LIVE is in both, at their end */
 #define BANK_CAP (5u << 20)
@@ -182,6 +181,7 @@ static uint32_t cap_seen, cap_skip, cap_step_was = 99u, cap_armed_t;
 static pv_brk_t live_stage;              /* the next take, made by the control flow */
 static volatile uint32_t live_req, live_ack;
 static uint32_t live_take[2];            /* which of LIVE's two places the take that plays is in, in each bank */
+static uint32_t live_base[2];            /* where the two places begin (the control flow's own: the header is the audio flow's) */
 static float live_pcm[KITS_LIVE_LEN];
 static float in_peak;                    /* (audio) the input's level, for the screen */
 static volatile uint32_t in_level;
@@ -250,13 +250,16 @@ static void q_apply(const qev_t *e)
         app_tick();
         break;
     case Q_ENC:
-        pl_enc[e->id] += e->v;
+        if (e->id < NE)
+            pl_enc[e->id] += e->v;
         break;
     case Q_MIDI:
         if (pl_mw - pl_mr < 64u)
             pl_midi[pl_mw++ & 63u] = (uint32_t)e->v;
         break;
     case Q_PAGE:
+        if (e->v < 0 || e->v >= PG_COUNT)
+            break;
         pk_ui.page = (uint8_t)e->v;
         app_say(pv_page_name[pk_ui.page], "PAGE");
         break;
@@ -326,7 +329,7 @@ static void live_capture(const float *in, int n, int steps_n)
             cap_len = len > CAP_MAX ? CAP_MAX : len;
             cap_bpm10 = (uint32_t)(tempo * 10.0f);
             cap_pos = 0;
-            cap_skip = lat_frames > 0 ? (uint32_t)lat_frames >> up2 : 0u;
+            cap_skip = lat_frames > 0 ? (uint32_t)lat_frames / (uint32_t)up_div : 0u;
             st = LV_REC;
             app_say(cap_dub ? "OVERDUB" : "LIVE", cap_dub ? "2 BARS OVER THE TAKE" : "RECORDING 2 BARS");
         }
@@ -389,7 +392,32 @@ static void midi_out(int frame)
 }
 
 static float eng_l[PV_MAXBLOCK], eng_r[PV_MAXBLOCK], in_eng[PV_MAXBLOCK];
-static float up_l, up_r;
+static float up_l, up_r, up_cl, up_cr;   /* above 50 kHz: the engine's sample before, and the one in hand */
+static int up_ph;                        /* how many of the host's frames the one in hand has given (0: the next takes a new one) */
+static float in_acc;                     /* the input since the engine's last sample: its mean is the engine's next */
+static int in_cnt;
+
+/* A host that leads (a DAW that plays; on the VIBE and in the browser a MIDI clock): its tempo as fine as it gives it
+ * (TEMPO shows the whole number), and each of its four-quarter lines pulls the steps towards it, as a MIDI clock's bar
+ * line does on the FM-1 (pv_clock, pv_ev_bar). So a DAW at 127.5 and the break stay together for as long as it plays. */
+static uint8_t hc_on;
+static double hc_bar = -1.0;
+static void host_clock(void)
+{
+    const vibe_transport_info *t = vibe_transport();
+    if (!pk_ui.ck_off && t->has && t->playing && t->bpm >= 30.0f && t->bpm <= 330.0f) {
+        double bar = t->beat >= 0.0 && t->beat < 4.0e9 ? (double)(int64_t)(t->beat * 0.25) : -1.0;
+        pv_clock(t->bpm);
+        hc_on = 1;
+        if (pv_ui.run && hc_bar >= 0.0 && bar == hc_bar + 1.0)
+            pv_ev_bar();
+        hc_bar = bar;
+    } else if (hc_on) {
+        pv_clock(0.0f);
+        hc_on = 0;
+        hc_bar = -1.0;
+    }
+}
 
 void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
 {
@@ -421,39 +449,66 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
     pk_input(pl_now);                    /* the panel, the hands, and what the engine did: as the FM-1's loops */
     app_tick();
     pk_watch(pl_now);
+    host_clock();
     while (done < frames) {
-        int n = frames - done, i, m;
+        int n = frames - done, i, m, j = 0;
         if (n > PV_MAXBLOCK / 2)
             n = PV_MAXBLOCK / 2;
-        m = up2 ? (n + 1) / 2 : n;
+        /* The engine's samples this piece needs: one at each frame where the one in hand is used up. The phase lives
+         * across the blocks, so an odd block (a DAW's, at 96 kHz) neither hurries the engine nor drops a sample of it. */
+        m = up_div == 1 ? n : n > (up_div - up_ph) % up_div ? (n - (up_div - up_ph) % up_div + up_div - 1) / up_div : 0;
         if (in) {                        /* the input for LIVE, at the engine's rate; its level */
-            for (i = 0; i < m; i++) {
-                float x = up2 ? 0.5f * (in[done + 2 * i] + (done + 2 * i + 1 < frames ? in[done + 2 * i + 1] : 0.0f)) : in[done + i];
-                float a = x < 0.0f ? -x : x;
-                in_eng[i] = x;
+            for (i = 0; i < n; i++) {
+                float x = in[done + i], a = x < 0.0f ? -x : x;
                 if (a > in_peak)
                     in_peak = a;
+                if (up_div == 1) {
+                    in_eng[i] = x;
+                } else {                 /* (the mean of the frames since the engine's last sample) */
+                    in_acc += x;
+                    in_cnt++;
+                    if ((up_ph + i) % up_div == 0) {
+                        in_eng[j++] = in_acc / (float)in_cnt;
+                        in_acc = 0.0f;
+                        in_cnt = 0;
+                    }
+                }
             }
             in_seen = 1;
         }
-        live_capture(in ? in_eng : 0, m, 0);
-        pv_input(in && thru_on ? in_eng : 0, 0.8f);   /* THRU: the input through the effects and onto the tape */
-        pv_begin(m);
-        pv_main(m);
-        pv_verb(m);
-        pv_end(eng_l, eng_r, m);
-        midi_out(done);
-        for (i = 0; i < n; i++) {
+        if (m > 0) {
+            live_capture(in ? in_eng : 0, m, 0);
+            pv_input(in && thru_on ? in_eng : 0, 0.8f);   /* THRU: the input through the effects and onto the tape */
+            pv_begin(m);
+            pv_main(m);
+            pv_verb(m);
+            pv_end(eng_l, eng_r, m);
+            midi_out(done);
+        }
+        for (i = 0, j = 0; i < n; i++) {
             float l, r;
-            if (up2) {                   /* twice each, the second half way to the next */
-                int j = i >> 1;
-                float nl = eng_l[j], nr = eng_r[j];
-                l = (i & 1) ? nl : 0.5f * (up_l + nl);
-                r = (i & 1) ? nr : 0.5f * (up_r + nr);
-                if (i & 1) {
-                    up_l = nl;
-                    up_r = nr;
+            if (up_div > 1) {            /* each of the engine's samples up_div times, on a line from the one before */
+                int k;
+                if (up_ph == 0) {
+                    up_l = up_cl;
+                    up_r = up_cr;
+                    up_cl = eng_l[j];
+                    up_cr = eng_r[j];
+                    j++;
                 }
+                k = up_ph + 1;
+                if (k == up_div) {
+                    l = up_cl;
+                    r = up_cr;
+                } else if (2 * k == up_div) {
+                    l = 0.5f * (up_l + up_cl);
+                    r = 0.5f * (up_r + up_cr);
+                } else {
+                    float f = (float)k / (float)up_div;
+                    l = up_l + (up_cl - up_l) * f;
+                    r = up_r + (up_cr - up_r) * f;
+                }
+                up_ph = k == up_div ? 0 : k;
             } else {
                 l = eng_l[i];
                 r = eng_r[i];
@@ -563,6 +618,7 @@ static float touch_y0;
 
 static void touch_at(int x, int y, int down)
 {
+    x = clamp(x, 0, 479);                /* (a host's value past the display's 480: the last column, never a tab or knob too far) */
     if (!down) {
         if (touch_kind == 1 || touch_kind == 2)
             hold(&touch_hold, 0, 0, 0.0f);
@@ -675,16 +731,27 @@ static int bank_put(uint32_t to, const uint8_t *src, uint32_t n, const char *nam
     kt = (pv_kit_t *)(void *)(br + nb + 1u);
     memcpy(br, src + 16, nb * 256u);
     memcpy(kt, src + 16u + nb * 256u, nk * 24u);
-    for (i = 0; i < nb; i++) {
-        if (br[i].adpcm_off < head || br[i].ck_off < head || br[i].adpcm_off + (br[i].len + 1u) / 2u > n
-            || br[i].ck_off + (uint32_t)br[i].nck * 4u > n || !br[i].len || !br[i].rate)
+    for (i = 0; i < nb; i++) {           /* (a file's numbers: none trusted, none added before it is known to fit) */
+        const pv_brk_t *b = &br[i];
+        uint32_t marks = (b->len + PV_CK - 1u) >> PV_CK_SHIFT, k;
+        if (b->len < 64u || b->len > (16u << 20) || b->rate < 4000u
+            || b->adpcm_off < head || b->adpcm_off > n || (b->len + 1u) / 2u > n - b->adpcm_off
+            || b->ck_off < head || b->ck_off > n || b->nck < marks || (uint32_t)b->nck * 4u > n - b->ck_off)
             return 0;
+        for (k = 0; k < marks; k++)      /* each mark's step is one of the table's 89 */
+            if (src[b->ck_off + k * 4u + 2u] > 88u)
+                return 0;
+        for (k = 0; k < PV_NSL; k++)     /* a slice starts inside the break (one bar: its second eight a break further on) */
+            if (b->hit[k] > 2u * b->len)
+                return 0;
+        br[i].name[11] = 0;
         br[i].adpcm_off += shift_by;
         br[i].ck_off += shift_by;
     }
     for (i = 0; i < nk; i++) {
         uint32_t s;
-        if (!kt[i].nsec)
+        kt[i].name[11] = 0;
+        if (!kt[i].nsec || kt[i].nsec > PV_KIT_NSEC || kt[i].nfill > PV_KIT_NFILL)
             return 0;
         for (s = 0; s < PV_KIT_NSEC; s++)
             if (kt[i].sec[s] >= nb)
@@ -704,6 +771,7 @@ static int bank_put(uint32_t to, const uint8_t *src, uint32_t n, const char *nam
     live_kit[to] = (int)nk;
     live_take[to] = 0;
     live_brk[to] = (int)nb;
+    live_base[to] = br[nb].ck_off;
     for (i = 0; i < 23u && name[i]; i++)
         bank_name[to][i] = name[i] >= 'a' && name[i] <= 'z' ? (char)(name[i] - 32) : name[i];
     bank_name[to][i] = 0;
@@ -713,8 +781,11 @@ static int bank_put(uint32_t to, const uint8_t *src, uint32_t n, const char *nam
 /* the bank in file_buf (n bytes) into the bank that does not play, and played; 0 = not a bank */
 static int bank_from_file(uint32_t n, const char *name)
 {
-    uint32_t to = bank_cur ^ 1u;
-    if (bank_req != bank_ack || !bank_put(to, file_buf, n, name))
+    uint32_t to;
+    if (bank_req != bank_ack)            /* (the last one not yet the audio flow's: which bank plays is not yet known) */
+        return 0;
+    to = bank_cur ^ 1u;
+    if (!bank_put(to, file_buf, n, name))
         return 0;
     bank_next = to;
     VIBE_RELEASE();
@@ -733,7 +804,7 @@ static int wav_to_live(uint32_t n)
         return 0;
     while (p + 8u <= n) {
         uint32_t id = rd32(file_buf + p), len = rd32(file_buf + p + 4);
-        if (id == 0x20746D66u && len >= 16u) {
+        if (id == 0x20746D66u && len >= 16u && len <= n - p - 8u) {
             fmt = rd16(file_buf + p + 8);
             ch = rd16(file_buf + p + 10);
             rate = rd32(file_buf + p + 12);
@@ -745,9 +816,12 @@ static int wav_to_live(uint32_t n)
             dlen = len > n - data ? n - data : len;
             break;
         }
+        if (len > n - p - 8u)            /* a length past the file's end: no more chunks (and never round and round) */
+            break;
         p += 8u + len + (len & 1u);
     }
-    if (!data || !ch || !rate || (!(fmt == 1u && (bits == 16u || bits == 24u)) && !(fmt == 3u && bits == 32u)))
+    if (!data || !ch || rate < 1000u || rate > 768000u
+        || (!(fmt == 1u && (bits == 16u || bits == 24u)) && !(fmt == 3u && bits == 32u)))
         return 0;
     frames = dlen / (ch * bits / 8u);
     if (frames < 2000u)
@@ -801,6 +875,8 @@ static int wav_to_live(uint32_t n)
             keep = i + 1u;
         }
         (void)step;
+        if (keep < 2u)
+            return 0;
         take_to_live(wav_tmp, keep, bpm);
         put(Q_TEMPO, 0, 1, (int32_t)(bpm + 0.5f));
     }
@@ -816,6 +892,8 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
     float peak = 0.0f, ms = 0.0f, g, ratio = (float)n / (float)KITS_LIVE_LEN;
     uint32_t base;
     (void)bpm;
+    if (n < 2u)
+        return;
     for (i = 0; i < KITS_LIVE_LEN; i++) {   /* stretched or squeezed to two bars at 120: LIVE plays it at the tempo */
         float pos = (float)i * ratio, fr;
         uint32_t a = (uint32_t)pos, b2;
@@ -876,7 +954,7 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
     memcpy(live_prev, live_pcm, sizeof live_prev);
     live_have = 1;
     memcpy(&e, cur, sizeof e);
-    base = (cur->ck_off - (live_take[bk] ? kits_live_take() : 0u));
+    base = live_base[bk];                /* (not from the header: the audio flow may not have taken the last take yet) */
     kits_encode(bank_mem[bk], base + take * kits_live_take(), live_pcm, KITS_LIVE_LEN, &e);
     for (i = 0; i < 16u; i++)
         e.hit[i] = KITS_LIVE_LEN * i / 16u;
@@ -941,12 +1019,23 @@ static void file_job(void)
     int r, want;
     if (!job_on)
         return;
+    if (bank_req != bank_ack || live_req != live_ack)   /* the last bank or take is not yet the audio flow's (a browser
+                                                          * before its first click): this file waits for it */
+        return;
     want = job_size - job_got;
     if (want > 512 * 1024)
         want = 512 * 1024;
     if (job_media)
         r = vibe_media_read(job_name, (uint64_t)job_got, file_buf + job_got, want);
-    else
+    else if (want < 4) {                 /* (the store's read carries its offset in the buffer's first four bytes) */
+        uint8_t t4[4];
+        int k;
+        r = vibe_store_read_at(job_name, job_got, t4, 4);
+        if (r > want)
+            r = want;
+        for (k = 0; k < r; k++)
+            file_buf[job_got + k] = t4[k];
+    } else
         r = vibe_store_read_at(job_name, job_got, file_buf + job_got, want);
     if (r == VIBE_MEDIA_PENDING && job_media)
         return;
@@ -967,8 +1056,12 @@ static void file_job(void)
 static void file_start(const char *name, int media, int size)
 {
     int i;
-    if (job_on || size < 16)
+    if (job_on)
         return;
+    if (size < 16) {
+        say_ui("THE FILE CANNOT BE READ");
+        return;
+    }
     if (size > (int)FILE_CAP) {
         say_ui("TOO BIG: 6 MB AT MOST");
         return;
@@ -1018,7 +1111,7 @@ static void files_poll(void)
         int64_t mt = 0;
         int st = vibe_media_stat(path, &bytes, &mt);
         if (st == 1)
-            file_start(path, 1, (int)bytes);
+            file_start(path, 1, bytes > (uint64_t)FILE_CAP ? (int)FILE_CAP + 1 : (int)bytes);
         return;
     }
     if (aud_ms - poll_t < 1500u)
@@ -1135,6 +1228,8 @@ static void media_scan(void)
 static void live_job(void)
 {
     if (cap_seen == cap_done)
+        return;
+    if (bank_req != bank_ack || live_req != live_ack)   /* (as a file does: after the bank or take before it) */
         return;
     VIBE_ACQUIRE();
     take_to_live(cap_buf, cap_done_len, (float)cap_bpm10 * 0.1f);
@@ -1254,13 +1349,15 @@ void vibe_on_init(float sample_rate)
     uint32_t n;
     int i;
     g_sr = sample_rate > 1000.0f ? sample_rate : 48000.0f;
-    up2 = g_sr > 50000.0f;
-    eng_sr = up2 ? g_sr * 0.5f : g_sr;
+    for (up_div = 1; g_sr / (float)up_div > 50000.0f && up_div < 8; up_div *= 2)
+        ;
+    eng_sr = g_sr / (float)up_div;
     if (!bank_put(0, pv_bank_data, pv_bank_size, "PIKOVIBE")) {   /* the nine recorded kits, or (built without them) */
         const char *nm = "MADE IN CODE";                            /* the seven made in code */
         n = kits_build(bank_mem[0], BANK_CAP);
         live_kit[0] = ((const pv_bank_hdr_t *)(const void *)bank_mem[0])->nkits - 1;
         live_brk[0] = ((const pv_bank_hdr_t *)(const void *)bank_mem[0])->nbreaks - 1;
+        live_base[0] = ((const pv_brk_t *)(const void *)(bank_mem[0] + sizeof(pv_bank_hdr_t)))[live_brk[0]].ck_off;
         for (i = 0; nm[i]; i++)
             bank_name[0][i] = nm[i];
         (void)n;
@@ -1287,7 +1384,7 @@ void vibe_on_init(float sample_rate)
             uint64_t bytes = 0;
             int64_t mt = 0;
             if (vibe_media_stat(p, &bytes, &mt) == 1)
-                file_start(p, 1, (int)bytes);
+                file_start(p, 1, bytes > (uint64_t)FILE_CAP ? (int)FILE_CAP + 1 : (int)bytes);
         }
     }
     vibe_play_keys(0);
