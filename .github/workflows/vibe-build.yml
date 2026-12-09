@@ -56,6 +56,9 @@ jobs:
           cd "$RUNNER_TEMP/sdk"
           node tools/vibe-check.mjs build/pikovibe.wasm --manifest "$GITHUB_WORKSPACE/pikovibe/firmware.json" --seconds 30
 
+      - name: The native checks (every rate and block size, a host's tempo, damaged files) under ASan and UBSan
+        run: sh vibe-test/host_test.sh "$RUNNER_TEMP/sdk"
+
       - name: The scripts (wasmtest)
         run: |
           cd "$RUNNER_TEMP/sdk"
