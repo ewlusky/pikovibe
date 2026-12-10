@@ -14,6 +14,10 @@ There are two editions with one engine:
 
 ![PIKOVIBE 2.0 on the VIBE FM](docs/screens.png)
 
+Watch: [docs/pikovibe-in-60-seconds.mp4](docs/pikovibe-in-60-seconds.mp4) (58 s, sound and picture straight from the
+firmware, no pads touched: PLAY, the ghost turned up, the effect keys, a fill and the grooves, three kits, a LIVE take of
+a synthesised guitar on the input, the dice and KEEP).
+
 2.0 is a new firmware. 1.1.3 was a tape looper with sixteen effects; 2.0 runs the FM-1 edition's app and engine
 unchanged (`fm1/app/app.c`, `fm1/app/pv_engine.c`), so everything that edition grew in its versions 2.0 to 3.6 is
 here: thirty-eight punch-in effects, any of them on any key with settings and a lock of its own; kits with grooves
