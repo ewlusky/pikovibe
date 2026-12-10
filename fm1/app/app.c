@@ -1673,7 +1673,7 @@ static void pk_draw_tape(int all)
  * a hint for what is on, and the load */
 static void pk_draw_status(uint32_t now, int all)
 {
-    uint32_t h, cpu = plat_cpu_pct(), over = pk_over_n, key10, gap10;
+    uint32_t h, cpu = plat_cpu_pct(), over = pk_over_n, gap10;
     int kit = pv_val[P_KIT], sect = pv_val[P_SECT], nsec = pv_kit(kit)->nsec, fill = pv_ui.fill, key, i;
     const char *hint;
     pk_txt a, c;
@@ -1713,28 +1713,24 @@ static void pk_draw_status(uint32_t now, int all)
         return;
     pk_ui.hint_was = hint;
     pk_ui.sta_t = now;
-    /* a key's way to the converter, in tenths of a millisecond: its wait for its block, and the block itself */
-    key10 = (pk_wait / PLAT_TICKS_PER_US + APP_BLOCK * 1000000u / 44118u + 50u) / 100u;
+    /* the figures only when they are news: blocks late (OVER), the panel unread (LAG), the cores nearly full (CPU);
+     * otherwise the line is the hint's (a key's way to the sound stays a host readout, "key_us") */
     gap10 = (pk_ui.gap_show / PLAT_TICKS_PER_US + 50u) / 100u;
     pk_t0(&c);
     if (over) {
         pk_ts(&c, "OVER ");
         pk_ti(&c, (int32_t)over);
-        pk_ts(&c, "  ");
     }
     if (gap10 >= 400u) {                             /* the buttons and knobs went unread for 40 ms or more (a strip
                                                       * of the screen, and the platform's USB start once a second
                                                       * while no cable is in, stay under it; the keys never wait) */
-        pk_ts(&c, "LAG ");
+        pk_ts(&c, c.n ? "  LAG " : "LAG ");
         pk_ti(&c, (int32_t)(gap10 / 10u));
-        pk_ts(&c, "  ");
     }
-    pk_ts(&c, "KEY ");
-    pk_ti(&c, (int32_t)(key10 / 10u));
-    pk_ts(&c, ".");
-    pk_ti(&c, (int32_t)(key10 % 10u));
-    pk_ts(&c, "  CPU ");
-    pk_ti(&c, (int32_t)cpu);
+    if (cpu > 85u) {
+        pk_ts(&c, c.n ? "  CPU " : "CPU ");
+        pk_ti(&c, (int32_t)cpu);
+    }
     h = pk_hs(pk_hs(PK_H0, hint), c.t);
     if (all || h != pk_ui.h_stb) {
         pk_ui.h_stb = h;
@@ -1782,6 +1778,10 @@ void app_ui_init(void)
 void app_frame(void)
 {
     uint32_t now = plat_ms();
+#ifndef PK_HOST_CLOCK
+    pv_spread(plat_headphones() == 0 ? 0.35f : 1.0f);   /* the speaker (it may play one side only): a third of WIDTH;
+                                                         * headphones, or a jack not read yet: all of it */
+#endif
     pk_input(now);
     pk_watch(now);
     pk_speak(now);
