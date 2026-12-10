@@ -9,7 +9,7 @@ There are two editions with one engine:
 
 - **PIKOVIBE for the VIBE FM, 2.3.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
-- **PIKOVIBE for the FM-1, 4.0.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
+- **PIKOVIBE for the FM-1, 4.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
 ![PIKOVIBE 2.0 on the VIBE FM](docs/screens.png)
