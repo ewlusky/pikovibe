@@ -36,7 +36,7 @@ play with the mouse or a finger, the groove in full width, the effect keys with 
 grooves, the values and the buttons. Every slice that starts goes out as a MIDI drum note (with START, STOP and the
 clock), and every page value is a DAW parameter, on cards in the plugin's Editor.
 
-**2.3.1** (not yet released) changes no sound; it mends what a review found. In a DAW the break now stays on the
+**2.3.1** changes no sound; it mends what a review found. In a DAW the break now stays on the
 bar: the host's tempo is taken with its fractions and every bar line pulls the steps towards it (at 127.5 the break
 was more than a second late after five minutes). Above 50 kHz the tempo is right at every block size (at 96 kHz a
 host that gave odd blocks made it play fast, a block of one frame at twice the speed), and 176.4 and 192 kHz are
