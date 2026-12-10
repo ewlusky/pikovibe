@@ -215,7 +215,7 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 |---|---|---|---|---|
 | K1 | SWING | 0 to 100 | 0 | pushes every second eighth note late |
 | K2 | AGE | 0 to 100 | 10 | tape wow, hiss and dullness |
-| K3 | WIDTH | 0 to 100 | 50 | how far the slices spread across the stereo field (by kind, the top band most; the two sides always add up to the mono sound) |
+| K3 | WIDTH | 0 to 100 | 50 | how far the slices spread across the stereo field |
 | K4 | TOUCH | OFF, LIGHT, NORMAL, FIRM | NORMAL | how the keys answer velocity and pressure |
 
 **SLICE** (EDIT)
