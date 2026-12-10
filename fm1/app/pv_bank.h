@@ -32,15 +32,20 @@ typedef struct {
     uint16_t bpm10;                      /* the tempo it was played at, in tenths */
     uint16_t nck;
     uint8_t  beats;                      /* 8: two bars. 4: one bar, and slices 8..15 are slices 0..7 again */
-    uint8_t  flags;                      /* PV_BRK_FILL */
+    uint8_t  flags;                      /* PV_BRK_FILL; bits 1-2: the top the engine rebuilds over the cut (PV_TOP_*) */
     uint32_t hit[PV_NSL];                /* each slice's start, on its drum hit (one bar: 8..15 are len further on) */
     uint8_t  kind[PV_NSL];               /* 0 rest, 1 kick, 2 snare, 3 hat */
     uint8_t  weight[PV_NSL];             /* how loud the slice is, 0..255 */
     uint8_t  env[PV_ENV_N];              /* the outline for the screen */
-    uint8_t  pad[8];
+    uint8_t  top[8];                     /* each slice's rebuilt top, 4 bits (slice s: top[s >> 1] >> 4 * (s & 1)):
+                                          * 0 none, n: -2 + 2.5 (n - 1) dB on the envelope of the octave under the cut */
 } pv_brk_t;
 
 #define PV_BRK_FILL 1u
+#define PV_TOP_SHIFT 1                   /* flags >> PV_TOP_SHIFT & 3: */
+#define PV_TOP_NONE 0u                   /*   nothing rebuilt (a section kept whole) */
+#define PV_TOP_10K 1u                    /*   made from a 22,050 Hz file: a top that ends at 10 kHz */
+#define PV_TOP_FULL 2u                   /*   made from a 44,100 Hz file: a top that falls from the cut to 16 kHz */
 #define PV_KIT_NSEC 4
 #define PV_KIT_NFILL 2
 

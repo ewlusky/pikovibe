@@ -39,6 +39,25 @@ jobs:
       - name: The control map, then the engine on the bench
         run: sh fm1/build.sh check
 
+      # (the top-rebuild branch only: an A/B to listen to, as FLAC in the log between @@FILE and @@END)
+      - name: A/B of the rebuilt top
+        if: always()
+        run: |
+          sudo apt-get install -y -qq flac
+          cd fm1/test && python3 ab_top.py ../out/ab && cd ../..
+          flac -s -f --best --delete-input-file fm1/out/ab/*.wav
+          for f in fm1/out/ab/*.flac; do
+            echo "@@FILE $(basename "$f") $(stat -c %s "$f")"
+            base64 -w 120 "$f"
+            echo "@@END"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ab-top
+          path: fm1/out/ab/
+
   host:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

@@ -363,6 +363,8 @@ typedef struct {
     float bend, amp;
     pan_t pan, pant;                     /* where it sits, and where it is going (a slice that carries on into the next) */
     float bz;                            /* its body: one pole at 2 kHz (SPLIT) */
+    float tg;                            /* its top: the slice's level (0: none), */
+    float tz, te, tn1, tn2, tq[3][2];    /* the envelope's band and follower, the noise's two poles and its ceiling */
     float g, gt, gstep;                  /* its fade */
     float lpz, lpc;                      /* a roll's sweep: one pole */
     int32_t life;                        /* samples left, < 0: until the next slice */
@@ -424,6 +426,12 @@ static float tempo;
 /* settings as the engine uses them (apply) */
 static float snap, gate_frac, swing, width, age;
 static float spread = 1.0f;              /* pv_spread: how much of WIDTH the speakers get */
+/* the top over a section's cut, rebuilt as it plays: noise over the cut, as loud as the bank says for the slice, on the
+ * envelope of the octave under the cut, its ceiling as high as the file the section was made from went */
+static float TOPG[16];                   /* a slice's code -> level */
+static float TOPF[3][3][5];              /* [PV_TOP_*][section]: b0 b1 b2 a1 a2 (Butterworth: 6th order at 9 kHz, 4th at 6.5) */
+static float top_att, top_rel;           /* the follower: 0.3 ms up, 12 ms down */
+static uint32_t top_seed = 0x2545F491u;
 static int time_grain, loop_start, loop_len;
 static float ghost_amt, w_cuts, w_rolls, w_warps, w_cols;
 static float drive_g, drive_mk, drive_fold;
@@ -565,6 +573,34 @@ static pan_t sl_pan(const pv_brk_t *b, int s, int who)
     return pan_of(0.9f * d, 0.25f * d);
 }
 void pv_spread(float s) { spread = s < 0.0f ? 0.0f : s > 1.0f ? 1.0f : s; }
+static float top_gain(const pv_brk_t *b, int s)
+{
+    int c = (b->top[(s >> 1) & 7] >> ((s & 1) * 4)) & 15;
+    return ((b->flags >> PV_TOP_SHIFT) & 3u) && c ? TOPG[c] : 0.0f;
+}
+static void top_init(void)
+{
+    static const float Q10[3] = { 1.9319f, 0.7071f, 0.5176f }, Q16[2] = { 1.3066f, 0.5412f };
+    for (int c = 1; c < 16; c++)
+        TOPG[c] = f_exp2((-2.0f + 2.5f * (float)(c - 1)) * (3.321928f / 20.0f));
+    for (int m = 0; m < 3; m++)
+        for (int k = 0; k < 3; k++) {
+            float fc = m == (int)PV_TOP_FULL ? 6500.0f : 9000.0f, *f = TOPF[m][k];
+            float q = m == (int)PV_TOP_FULL ? (k < 2 ? Q16[k] : 0.0f) : Q10[k];
+            if (m == (int)PV_TOP_NONE || q == 0.0f || fc > 0.45f * SR) {   /* (a section that passes as it is) */
+                f[0] = 1.0f;
+                f[1] = f[2] = f[3] = f[4] = 0.0f;
+                continue;
+            }
+            float sn = fsin(fc * ISR), cs = fsin(fc * ISR + 0.25f), al = sn / (2.0f * q), a0 = 1.0f + al;
+            f[0] = f[2] = 0.5f * (1.0f - cs) / a0;
+            f[1] = (1.0f - cs) / a0;
+            f[3] = -2.0f * cs / a0;
+            f[4] = (1.0f - al) / a0;
+        }
+    top_att = f_coef(0.0003f);
+    top_rel = f_coef(0.012f);
+}
 static void head_speeds(head_t *h)
 {
     float tape = h->unit * inv_sps * h->bend;
@@ -602,6 +638,10 @@ static void trig(int bi, int slice, float start, float amp, pan_t pan, float ben
     h->amp = amp;
     h->pan = h->pant = pan;
     h->bz = 0.0f;
+    h->tg = top_gain(h->b, slice);
+    h->tz = 1e30f;                                         /* (the envelope's band starts from the first sample) */
+    h->te = h->tn1 = h->tn2 = 0.0f;
+    memset(h->tq, 0, sizeof h->tq);
     h->bend = bend;
     h->lpc = lpc;
     h->lpz = 0.0f;
@@ -652,6 +692,7 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
             h->slice = (uint8_t)s;
             h->unit = u - d;
             h->pant = sl_pan(b, s, 0);
+            h->tg = top_gain(b, s);
             h->life = !run ? (int32_t)sps : swing > 0.001f && !hold_heads ? (int32_t)(sps * 1.02f) : -1;
             head_speeds(h);
             cur_start = sl_start(b, s);
@@ -2350,6 +2391,8 @@ static void heads(float *l, float *r, int i0, int m)
     for (int k = 0; k < NHEAD; k++) {
         head_t *h = &HD[k];
         float rs, as, g, gt, gs, amp, bz;
+        float tg, tz, te, tn1, tn2, ac, ae, q00, q01, q10, q11, q20, q21;
+        float(*tf)[5];
         pan_t p, pt;
         int32_t len;
         place_t pos;
@@ -2367,6 +2410,21 @@ static void heads(float *l, float *r, int i0, int m)
         pt = h->pant;
         bz = h->bz;
         pos = h->pos;
+        /* the cut where it is heard now: 0.46 of the section's rate, moved by the speed it is read at */
+        tg = rs > 0.001f && 0.46f * rs * SR < 15000.0f ? h->tg : 0.0f;
+        ac = tg > 0.0f ? 1.0f - f_exp2(-4.1700f * rs) : 0.0f;   /* one pole at the cut (1 - e^(-2 pi 0.46 rs)) ... */
+        ae = tg > 0.0f ? 1.0f - f_exp2(-2.0850f * rs) : 0.0f;   /* ... and at half of it */
+        tf = TOPF[(h->b->flags >> PV_TOP_SHIFT) & 3u];
+        tz = h->tz;
+        te = h->te;
+        tn1 = h->tn1;
+        tn2 = h->tn2;
+        q00 = h->tq[0][0];
+        q01 = h->tq[0][1];
+        q10 = h->tq[1][0];
+        q11 = h->tq[1][1];
+        q20 = h->tq[2][0];
+        q21 = h->tq[2][1];
         for (i = i0; i < i0 + m; i++) {
             float s, tm = TM[i];
             if (!h->grain) {
@@ -2394,6 +2452,33 @@ static void heads(float *l, float *r, int i0, int m)
                 h->gph = ph;
             }
             pl_move(&pos, as * tm, len);
+            if (tg > 0.0f) {                               /* the top over the cut */
+                float v, nz, y;
+                if (tz > 1e29f)
+                    tz = s;
+                tz += ae * (s - tz);
+                v = s - tz;
+                v = v < 0.0f ? -v : v;
+                te += (v > te ? top_att : top_rel) * (v - te);
+                top_seed = top_seed * 1664525u + 1013904223u;
+                nz = (float)(int32_t)top_seed * 8.0659e-10f;     /* -1.73..1.73: one of power */
+                tn1 += ac * (nz - tn1);
+                nz -= tn1;
+                tn2 += ac * (nz - tn2);
+                nz -= tn2;
+                y = tf[0][0] * nz + q00;
+                q00 = tf[0][1] * nz - tf[0][3] * y + q01;
+                q01 = tf[0][2] * nz - tf[0][4] * y;
+                nz = y;
+                y = tf[1][0] * nz + q10;
+                q10 = tf[1][1] * nz - tf[1][3] * y + q11;
+                q11 = tf[1][2] * nz - tf[1][4] * y;
+                nz = y;
+                y = tf[2][0] * nz + q20;
+                q20 = tf[2][1] * nz - tf[2][3] * y + q21;
+                q21 = tf[2][2] * nz - tf[2][4] * y;
+                s += tg * te * y;
+            }
             if (h->lpc < 1.0f) {
                 h->lpz += h->lpc * (s - h->lpz);
                 s = h->lpz;
@@ -2428,6 +2513,16 @@ static void heads(float *l, float *r, int i0, int m)
         h->pan.top = p.top - pt.top < 0.001f && pt.top - p.top < 0.001f ? pt.top : p.top;
         h->pan.body = p.body - pt.body < 0.001f && pt.body - p.body < 0.001f ? pt.body : p.body;
         h->bz = bz;
+        h->tz = tz < 1e29f ? rest(tz) : tz;
+        h->te = rest(te);
+        h->tn1 = rest(tn1);
+        h->tn2 = rest(tn2);
+        h->tq[0][0] = rest(q00);
+        h->tq[0][1] = rest(q01);
+        h->tq[1][0] = rest(q10);
+        h->tq[1][1] = rest(q11);
+        h->tq[2][0] = rest(q20);
+        h->tq[2][1] = rest(q21);
         h->g = g;
         h->gt = gt;
         h->gstep = gs;
@@ -3964,6 +4059,7 @@ void pv_init(const uint8_t *bank, float sr)
         float y = x * (1.0f - x2 * (1.0f / 6.0f - x2 * (1.0f / 120.0f - x2 * (1.0f / 5040.0f - x2 * (1.0f / 362880.0f - x2 * (1.0f / 39916800.0f))))));
         SIN[i] = (qd & 2) ? -y : y;
     }
+    top_init();
     for (i = 0; i < 256; i++) {                            /* mu-law back to 16 bits */
         int u = ~i & 255, s = (((u & 0x0F) << 3) + 0x84) << ((u >> 4) & 7);
         s -= 0x84;

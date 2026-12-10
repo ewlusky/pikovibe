@@ -62,6 +62,8 @@ LOSS_DB = -8.75               # rate=auto: the A-weighted energy a section may l
 SPK_HZ = 350.0                 # loudness match: a small speaker's high-pass (12 dB an octave)
 MATCH_DB = (-6.0, 3.0)         # ... and the most a kit is moved down, up
 BEAM = 8                       # ADPCM: paths the encoder keeps
+R_ENG = 44117.647              # the engine's rate on the FM-1 (the top's levels are measured as it plays them)
+TOP_G0, TOP_STEP = -2.0, 2.5   # the top: code 1's level (dB) and each code's step (pv_bank.h)
 LPC_N, LPC_BLK, W_G1, W_G2 = 10, 256, 0.94, 0.6    # ... its noise weighting
 NEAR_MEL_DB = 5.0              # near copies: mel bands closer than this (dB, time-aligned, loud bins) ...
 NEAR_CHROMA = 0.04             # ... the chords two beats at a time closer than this (1 - cosine) ...
@@ -356,6 +358,76 @@ def adpcm_encode(pcm):
     return data, marks, np.array(dec, dtype=np.int16)
 
 
+def _resp_onepole_lp(z, a):
+    return a / (1.0 - (1.0 - a) * z)
+
+
+def _resp_butter_lp(f, rate, fc, qs):
+    """the engine's ceiling: RBJ low-pass biquads at fc, one a Q"""
+    z = np.exp(-1j * 2 * np.pi * f / rate)
+    h = np.ones_like(z)
+    w = 2 * math.pi * fc / rate
+    for q in qs:
+        al = math.sin(w) / (2 * q)
+        cs = math.cos(w)
+        b = np.array([(1 - cs) / 2, 1 - cs, (1 - cs) / 2]) / (1 + al)
+        a = np.array([1.0, -2 * cs / (1 + al), (1 - al) / (1 + al)])
+        h = h * (b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z)
+    return h
+
+
+def top_codes(dec, rate, hits, nsl, src, sr, gain_db):
+    """the top the engine rebuilds over a section's cut (pv_engine.c heads(): noise over the cut through two poles and
+    a ceiling, on the envelope of the octave under the cut, at the slice's level): (mode, 16 codes). Each slice's code
+    makes that noise as loud as the file's own top over the cut was in that slice, as the engine plays it at 1x."""
+    if rate >= 20000:
+        return 0, [0] * NSL
+    mode = 1 if sr < 44100 else 2                         # PV_TOP_10K, PV_TOP_FULL
+    rs = rate / R_ENG
+    n = int(round(len(dec) / rs))
+    x = dec.astype(np.float64) / 32768.0                  # the engine's read: Hermite, at rs a sample
+    p = np.arange(n) * rs
+    i = np.floor(p).astype(np.int64)
+    f = p - i
+    L = len(x)
+    ym, y0, y1, y2 = x[(i - 1) % L], x[i % L], x[(i + 1) % L], x[(i + 2) % L]
+    a = ((((0.5 * (y2 - ym) + 1.5 * (y0 - y1)) * f + (ym - 2.5 * y0 + 2.0 * y1 - 0.5 * y2)) * f
+          + 0.5 * (y1 - ym)) * f + y0)
+    ae = 1 - math.exp(-2 * math.pi * 0.23 * rs)
+    z = np.exp(-1j * 2 * np.pi * np.fft.rfftfreq(n))
+    v = np.abs(np.fft.irfft(np.fft.rfft(a) * (1 - _resp_onepole_lp(z, ae)), n))   # the octave under the cut, up
+    att, rel = 1 - math.exp(-1 / (0.0003 * R_ENG)), 1 - math.exp(-1 / (0.012 * R_ENG))
+    env = np.empty(n)
+    e = 0.0
+    for _ in range(2):                                     # twice round the loop: the seam's release is right
+        for k, vk in enumerate(v.tolist()):
+            e += (att if vk > e else rel) * (vk - e)
+            env[k] = e
+    fg = np.linspace(0, R_ENG / 2, 8193)                   # the noise's power through its filters (white, one of power)
+    zg = np.exp(-1j * 2 * np.pi * fg / R_ENG)
+    ac = 1 - math.exp(-2 * math.pi * 0.46 * rs)
+    hp = (1 - _resp_onepole_lp(zg, ac)) ** 2
+    ceil = (_resp_butter_lp(fg, R_ENG, 9000.0, (1.9319, 0.7071, 0.5176)) if mode == 1
+            else _resp_butter_lp(fg, R_ENG, 6500.0, (1.3066, 0.5412)))
+    pw = float(np.mean(np.abs(hp * ceil) ** 2))
+    S = np.fft.rfft(src * 10 ** (gain_db / 20.0))         # the file's own top over the cut
+    S[np.fft.rfftfreq(len(src), 1.0 / sr) < 0.46 * rate] = 0
+    top = np.fft.irfft(S, len(src))
+    codes = []
+    for s in range(nsl):
+        h0, h1 = hits[s], hits[s + 1] if s + 1 < nsl else len(dec)
+        o0, o1 = int(h0 / rs), int(h1 / rs)
+        t0, t1 = int(h0 * sr / rate), int(h1 * sr / rate)
+        if o1 <= o0 or t1 <= t0:
+            codes.append(0)
+            continue
+        want = float(np.mean(top[t0:t1] ** 2))
+        have = pw * float(np.mean(env[o0:o1] ** 2)) + 1e-30
+        c = int(round((10 * math.log10(want / have + 1e-30) - TOP_G0) / TOP_STEP)) + 1
+        codes.append(0 if c < 1 else min(15, c))
+    return mode, (codes + codes)[:NSL] if nsl < NSL else codes
+
+
 def find(name, dirs):
     for d in dirs:
         if os.path.isfile(os.path.join(d, name)):
@@ -560,13 +632,15 @@ def prepare(e, dirs, groove=None, match_db=0.0):
     if nsl < NSL:                                          # one bar: the second bar's slices are the first's again
         hits = hits + [h + len(pcm) for h in hits]
         cls, acc = cls + cls, acc + acc
+    src, src_rate = cut(e, dirs, None)
+    top_mode, top = top_codes(dec, rate, hits, nsl, src, src_rate, gain_db)
     cols = np.array_split(np.abs(df), ENV_N)
     env = [int(min(255, round(255 * math.sqrt(float(c.max()))))) for c in cols]
     err = df - pcm.astype(np.float64) / 32768.0
     snr = 10 * math.log10(float(np.mean(df ** 2)) / max(1e-12, float(np.mean(err ** 2))))
     return {"e": e, "rate": rate, "len": len(pcm), "data": data, "marks": marks, "hits": hits, "cls": cls,
             "acc": acc, "env": env, "gain_db": gain_db, "held_db": held_db, "snr_db": snr, "pcm": dec, "raw": raw,
-            "out": y}
+            "out": y, "top_mode": top_mode, "top": top}
 
 
 def groove_marks(y, rate, beats):
@@ -713,8 +787,10 @@ def main():
             blob.append(0)
         e = b["e"]
         rec = struct.pack("<12sIIIHHHBB", e["name"].encode()[:11], ad_off, b["len"], ck_off, b["rate"],
-                          int(round(e["bpm"] * 10)), len(b["marks"]), e["beats"], 1 if e["role"] == "FILL" else 0)
-        rec += struct.pack("<16I", *b["hits"]) + bytes(b["cls"]) + bytes(b["acc"]) + bytes(b["env"]) + bytes(8)
+                          int(round(e["bpm"] * 10)), len(b["marks"]), e["beats"],
+                          (1 if e["role"] == "FILL" else 0) | b["top_mode"] << 1)
+        rec += struct.pack("<16I", *b["hits"]) + bytes(b["cls"]) + bytes(b["acc"]) + bytes(b["env"])
+        rec += bytes(b["top"][2 * k] | b["top"][2 * k + 1] << 4 for k in range(8))
         assert len(rec) == brk_n, len(rec)
         table += rec
         nbytes = len(b["data"]) + 4 * len(b["marks"])
@@ -724,11 +800,13 @@ def main():
                         "seconds": round(b["len"] / b["rate"], 3), "bytes": nbytes, "loss_db": e["loss_db"],
                         "gain_db": round(b["gain_db"], 1), "peaks_held_db": round(b["held_db"], 1),
                         "adpcm_snr_db": round(b["snr_db"], 1), "hits": b["hits"], "kinds": b["cls"],
-                        "weights": b["acc"]})
+                        "weights": b["acc"], "top": ["none", "to 10 kHz", "full"][b["top_mode"]],
+                        "top_codes": b["top"]})
         kinds = "".join(".KSH"[c] for c in b["cls"][: 2 * e["beats"]])
         print(f"{e['name']:11s} {e['bpm']:5.1f} bpm {b['rate']:5d} Hz (lost {e['loss_db']:5.1f} dB) {b['len']:6d} samples "
               f"{nbytes / 1024:6.1f} KB  gain {b['gain_db']:+5.1f} dB "
-              f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  {kinds}")
+              f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  {kinds}  top "
+              f"{''.join('%x' % c for c in b['top'][: 2 * e['beats']])}")
     size = off + len(blob)
     hdr = struct.pack("<4sHHIHH", b"PVB2", nb, 10, size, nk, 0)
     os.makedirs(out, exist_ok=True)
