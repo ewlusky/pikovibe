@@ -10,6 +10,13 @@
  *                       without a hang and without a read outside the file
  *   quiet               a bank and then a loop dropped while the audio does not run (a browser before its first
  *                       click): the loop waits for the bank, and lands in the bank that plays
+ *   undo                DICE, DICE, then SHIFT + DICE (UNDO) back through them: the numbers come back in turn, sixteen
+ *                       at most, and PATTERN set keeps its own
+ *   clkin <BPM>         a pulse a sixteenth at CLK IN: TEMPO takes it, the steps stay on the pulses for a minute,
+ *                       SYNC off leaves them, a clock that stops leaves TEMPO where it was
+ *   gate                GATE OUT up for a sixteenth at every kick (and only then), CV OUT its accent, down at STOP
+ *   link                the FM-1's screen for VIBE FM Link: drawn, sent, every band there, and a message too long for
+ *                       it stays inside the picture
  *
  * One case a process (a firmware starts once). Built with the address and undefined sanitizers and run by
  * vibe-test/host_test.sh, which the vibe-build workflow calls.
@@ -27,6 +34,8 @@ void vibe_wasm_event(int type, int id, int down, float value, int midi);
 void vibe_wasm_audio(int frames, int has_input);
 uint16_t *vibe_wasm_draw(void);
 void *vibe_wasm_transport(void);
+void *vibe_wasm_rear(void);
+void *vibe_wasm_link_screen(void);
 
 /* ---- the host: no store; one media source, "usb", whose files are made here ---- */
 typedef struct { const char *name; uint8_t *d; uint32_t n; } hfile;
@@ -297,6 +306,207 @@ static void case_quiet(void)
     CHECK(pv_ui.run, "and LIVE plays it");
 }
 
+/* ---- undo: the dice back, one at a time ---- */
+static void press(int b, int sh)
+{
+    if (sh)
+        vibe_wasm_event(VIBE_EV_BUTTON, VB_SHIFT, 1, 0, 0);
+    vibe_wasm_event(VIBE_EV_BUTTON, b, 1, 0, 0);
+    run(0.02);
+    vibe_wasm_event(VIBE_EV_BUTTON, b, 0, 0, 0);
+    if (sh)
+        vibe_wasm_event(VIBE_EV_BUTTON, VB_SHIFT, 0, 0, 0);
+    run(0.1);
+}
+static void case_undo(void)
+{
+    int p[20], i, ok = 1;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(0.5);
+    p[0] = pk_ui.pat;
+    for (i = 1; i < 20; i++) {           /* nineteen new dice */
+        press(VB_F5, 0);
+        p[i] = pk_ui.pat;
+    }
+    CHECK(p[0] > 0 && p[19] > 0, "PLAY rolled %d, DICE %d nineteen rolls later", p[0], p[19]);
+    for (i = 18; i >= 3; i--) {          /* UNDO sixteen times: each the number before */
+        press(VB_F5, 1);
+        if (pk_ui.pat != p[i])
+            ok = 0;
+    }
+    CHECK(ok, "SHIFT + DICE sixteen times: the sixteen numbers before, in turn (now %d)", pk_ui.pat);
+    press(VB_F5, 1);
+    CHECK(pk_ui.pat == p[3] && !strcmp(pk_ui.msg[1], "NO DICE BEFORE THESE"), "a seventeenth: none kept that far back (\"%s %s\")",
+          pk_ui.msg[0], pk_ui.msg[1]);
+    press(VB_F5, 0);
+    i = pk_ui.pat;
+    press(VB_F5, 1);
+    CHECK(pk_ui.pat == p[3], "DICE then UNDO: the ones before again (%d, %d)", i, pk_ui.pat);
+    vibe_wasm_event(VIBE_EV_EDITOR, ED_DICE, 1, 0, 0);
+    run(0.1);
+    vibe_wasm_event(VIBE_EV_EDITOR, ED_UNDO, 1, 0, 0);
+    run(0.1);
+    CHECK(pk_ui.pat == p[3], "the Editor's NEW DICE and UNDO DICE: the same (%d)", pk_ui.pat);
+    {                                    /* the stage's DICE: a click rolls, a SHIFT-click takes it back */
+        float at = (float)((SB_Y + SBT_H + 4 + 20) * 4096 + SBT_X + (SBT_W + 6) + 40);
+        vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_DOWN, 1, at, 0);
+        vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_UP, 0, at, 0);
+        run(0.1);
+        i = pk_ui.pat;
+        vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_DOWN, 1, at, VIBE_STAGE_MOD_SHIFT << 8);
+        vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_UP, 0, at, VIBE_STAGE_MOD_SHIFT << 8);
+        run(0.1);
+        CHECK(i != p[3] && pk_ui.pat == p[3], "the stage's DICE rolls (%d), SHIFT-clicked takes it back (%d)", i, pk_ui.pat);
+    }
+    pk_set(P_PATTERN, 7);
+    press(VB_F5, 1);
+    CHECK(pk_ui.pat == p[3] && !strcmp(pk_ui.msg[1], "KEEPS ITS DICE"), "PATTERN set: UNDO leaves its dice (\"%s %s\")", pk_ui.msg[0], pk_ui.msg[1]);
+}
+
+/* ---- clkin: a modular clock, a pulse a sixteenth ---- */
+static void case_clkin(double bpm)
+{
+    double per = 60.0 / bpm / 4.0, t = 0.0, next = 0.0, worst = 0.0;
+    uint32_t s0 = 0, n = 0, n0 = 0, seen = 0;
+    int t0 = -1, armed = 0, at0 = -1, meas = 0;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    t0 = pv_val[P_TEMPO];
+    while (t < 75.0) {                   /* (a pulse whenever its time has come: the blocks between) */
+        if (t >= next) {
+            vibe_wasm_event(VIBE_EV_CLOCK, 0, 1, n ? (float)per : 0.0f, 0);
+            n++;
+            next += per;
+            meas = at0 >= 0 && (n - n0) % 16u == 0u;   /* a bar line since it started: looked at after this block */
+            if (n == 9u) {               /* the clock runs: PLAY, between two pulses */
+                block();
+                t += (double)BLOCK / (double)RATE;
+                vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 1, 0, 0);
+                vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 0, 0, 0);
+                block();
+                t += (double)BLOCK / (double)RATE;
+                armed = !pk_ui.run && ci_arm;
+            }
+        }
+        block();
+        t += (double)BLOCK / (double)RATE;
+        if (at0 < 0 && pv_ui.run) {      /* it started: at which pulse */
+            at0 = (int)n;
+            n0 = n;
+            s0 = pv_ui.steps;
+        } else if (meas) {
+            double off = (double)(pv_ui.steps - s0) - (double)(n - n0) / 2.0;   /* (a step is an eighth: two pulses) */
+            seen++;
+            meas = 0;
+            if (fabs(off) > fabs(worst))
+                worst = off;
+        }
+    }
+    CHECK(pv_val[P_TEMPO] == (int)(bpm + 0.5), "CLK IN at %.1f BPM: TEMPO %d (it was %d)", bpm, pv_val[P_TEMPO], t0);
+    CHECK(armed && at0 == 10, "PLAY between pulses 9 and 10 waits for the next one, and starts on it (on %d)", at0);
+    CHECK(seen > 10u && seen + 1u >= (n - n0) / 16u && fabs(worst) < 0.5,
+          "for a minute the steps keep to the pulses: at each of %u bar lines (of %u) the step the pulses say (%.1f off)",
+          seen, (n - n0) / 16u, worst);
+    run(1.5);                            /* the clock stops: TEMPO stays */
+    CHECK(pv_val[P_TEMPO] == (int)(bpm + 0.5) && !ci_on, "the clock stops: TEMPO stays at %d", pv_val[P_TEMPO]);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_SHIFT, 1, 0, 0);   /* SYNC off */
+    press(VB_ENTER, 0);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_SHIFT, 0, 0, 0);
+    for (n = 0; n < 40u; n++) {
+        vibe_wasm_event(VIBE_EV_CLOCK, 0, 1, n ? 0.1f : 0.0f, 0);
+        run(0.1);
+    }
+    CHECK(pv_val[P_TEMPO] == (int)(bpm + 0.5), "SYNC off: a clock at 150 is left alone (TEMPO %d)", pv_val[P_TEMPO]);
+}
+
+/* ---- gate: GATE OUT and CV OUT with the kicks ---- */
+static void case_gate(void)
+{
+    const float *rear = (const float *)vibe_wasm_rear();
+    uint32_t last = 0;
+    int kicks = 0, ons = 0, wrong = 0, was = 0, i, n, up = 0, longest = 0, shortest = 1 << 30;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    press(VB_PLAY, 0);
+    last = pv_ui.steps;
+    n = (int)(10.0 * RATE / (float)BLOCK);
+    for (i = 0; i < n; i++) {
+        int g;
+        block();
+        g = rear[1] > 2.5f;
+        if (pv_ui.steps != last) {
+            int sl = pv_ui.slice, k = sl >= 0 && !(pv_ui.dice & PV_DICE_REST) ? pv_break(pv_ui.brk)->kind[sl & 15] & 3 : 0;
+            last = pv_ui.steps;
+            if (k == 1) {
+                kicks++;
+                if (!g || rear[0] < 0.0f || rear[0] > 5.0f)
+                    wrong++;
+            }
+        }
+        if (g && !was) {
+            ons++;
+            up = 0;
+        }
+        if (g)
+            up++;
+        if (!g && was) {
+            if (up > longest)
+                longest = up;
+            if (up < shortest)
+                shortest = up;
+        }
+        was = g;
+    }
+    {
+        double want = 15.0 / (double)pv_val[P_TEMPO], lo = (double)shortest * BLOCK / RATE, hi = (double)longest * BLOCK / RATE;
+        CHECK(kicks > 4 && ons == kicks && !wrong, "ten seconds: %d kicks, the gate up %d times, at each kick with CV 0-5 V", kicks, ons);
+        CHECK(lo > want - 0.01 && hi < want + 0.01, "each a sixteenth at %d BPM (%.0f ms): %.0f to %.0f ms", pv_val[P_TEMPO], want * 1000.0,
+              lo * 1000.0, hi * 1000.0);
+    }
+    for (i = 0; i < 200 && !(rear[1] > 2.5f); i++)
+        block();
+    press(VB_PLAY, 0);                   /* STOP while it is up */
+    CHECK(!pv_ui.run && rear[1] < 2.5f, "STOP: the gate goes down");
+}
+
+/* ---- link: the FM-1's screen ---- */
+static void case_link(void)
+{
+    const uint32_t *ls = (const uint32_t *)vibe_wasm_link_screen();
+    uint32_t s0, lit = 0, band[8] = {0};
+    static const int BY[9] = {0, 28, 92, 106, 134, 150, 182, 204, 240};
+    int i, j;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    press(VB_PLAY, 0);
+    for (i = 0; i < 60; i++) {
+        run(0.032);
+        vibe_wasm_draw();
+    }
+    s0 = ls[0];
+    for (i = 0; i < 240 * 240; i++)
+        if (lk_px[i]) {
+            lit++;
+            for (j = 0; j < 8; j++)
+                if (i / 240 >= BY[j] && i / 240 < BY[j + 1])
+                    band[j]++;
+        }
+    CHECK(s0 > 0u && lit > 10000u, "drawn and sent (%u times so far): %u pixels lit", s0, lit);
+    for (i = 0, j = 1; i < 8; i++)
+        if (band[i] < 60u)
+            j = 0;
+    CHECK(j, "every band has something in it: head %u, wave %u, steps %u, keys %u, tabs %u, values %u, tape %u, status %u",
+          band[0], band[1], band[2], band[3], band[4], band[5], band[6], band[7]);
+    app_say("PATTERN KEEPS ITS DICE 99 AND MORE", "AND A SECOND PART THAT IS FAR TOO LONG");
+    for (i = 0; i < 4; i++) {
+        run(0.032);
+        vibe_wasm_draw();
+    }
+    CHECK(ls[0] > s0, "a message far too long for the screen: drawn inside it (sent again: %u)", ls[0]);
+}
+
 int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -314,8 +524,16 @@ int main(int argc, char **argv)
         case_files();
     } else if (!strcmp(c, "quiet")) {
         case_quiet();
+    } else if (!strcmp(c, "undo")) {
+        case_undo();
+    } else if (!strcmp(c, "clkin") && argc > 2) {
+        case_clkin(atof(argv[2]));
+    } else if (!strcmp(c, "gate")) {
+        case_gate();
+    } else if (!strcmp(c, "link")) {
+        case_link();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | gate | link\n");
         return 2;
     }
     return fails != 0;

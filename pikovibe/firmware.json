@@ -1,8 +1,8 @@
 {
   "name": "PIKOVIBE",
-  "version": "2.3.1",
+  "version": "2.4.0",
   "author": "Evan",
-  "description": "A break machine you play with a ghost, after the Pikocore XL: nine recorded kits built in, with grooves A to D and fills, 38 punch-in effects, dice you can keep, a tape that grabs the last bars, and LIVE: two bars of your input become a kit while THRU plays the input through the effects. A big stage to click and touch, every hit out as MIDI drums, every page value a DAW parameter",
+  "description": "A break machine you play with a ghost, after the Pikocore XL: nine recorded kits built in, with grooves A to D and fills, 38 punch-in effects, dice you can keep or UNDO, a tape that grabs the last bars, and LIVE: two bars of your input become a kit while THRU plays the input through the effects. A big stage to click and touch, every hit out as MIDI drums, every page value a DAW parameter, the kicks on GATE OUT and CV OUT, a clock on CLK IN, and its own screen on an FM-1 under VIBE FM Link",
   "license": "MIT",
   "play_keys": false,
   "touch": "drag",

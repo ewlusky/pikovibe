@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.3.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.4.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.1.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -46,6 +46,17 @@ was more than a second late after five minutes). Above 50 kHz the tempo is right
 host that gave odd blocks made it play fast, a block of one frame at twice the speed), and 176.4 and 192 kHz are
 safe. A damaged WAV or bank that is dropped is refused instead of stopping the screen or the sound.
 
+**2.4** reaches past the box. **SHIFT + F5** (UNDO) brings back the dice before, up to sixteen rolls back, so a roll
+that lost a good groove costs nothing (also SHIFT-click DICE on the stage, and UNDO DICE in the Editor). On the
+VIBE's rear, **GATE OUT** opens for a sixteenth with every kick that plays, yours, the ghost's or the groove's, and
+**CV OUT** holds that kick's accent (0 to 5 V), so a modular kick or envelope plays along with the cuts; a clock on
+**CLK IN** (a pulse a sixteenth) sets the tempo, PLAY waits for its next pulse, and each of its bars pulls the steps
+onto it. An FM-1 under VIBE FM Link now shows PIKOVIBE's own FM-1 screen, the groove with its read line, the steps,
+the keys and the values, as the FM-1 edition draws it. And the kits sound as in the FM-1 edition 4.1: every slice
+placed in stereo by what it is (the kick's body in the middle, snares and hats to the sides), the nine kits matched
+in loudness (1.6 LU apart instead of 3.2, measured on this edition), their rates chosen by ear and coded with less
+noise.
+
 ## The first minute
 
 1. **PLAY**. The first kit plays. Every PLAY rolls new dice for the ghost.
@@ -82,7 +93,7 @@ safe. A damaged WAV or bank that is dropped is refused instead of stopping the s
 | F1 / F2 | the TAPE page / hold: save the scene |
 | F3 LIVE | the next two bars of the input become the LIVE kit; with SHIFT (OVERDUB) they go over it |
 | F4 PADS | pads: slices or effects |
-| F5 DICE | new dice now (unless the DICE page's PATTERN names one) |
+| F5 DICE | new dice now (unless the DICE page's PATTERN names one); with SHIFT (UNDO) the dice before, up to sixteen back |
 | F6 THRU | the input through the effects and the tape, as if it were the kit |
 | ◀ / ▶ | the pages, one after another |
 | HOME | what every control does; HOME again or RETURN closes it |
@@ -90,6 +101,8 @@ safe. A damaged WAV or bank that is dropped is refused instead of stopping the s
 | A pedal | FILL while it is down |
 | MIDI | notes 36 to 51 the slices, 60 to 70 the effect keys, as on the FM-1 |
 | A DAW or a MIDI clock | its tempo (fractions too), its start and stop, its bar lines (SHIFT + ENTER: SYNC off and on) |
+| CLK IN | a clock of sixteenths: its tempo, PLAY on its next pulse, its bars pull the steps (a DAW or MIDI clock goes first) |
+| GATE OUT / CV OUT | a sixteenth of gate with every kick that plays / that kick's accent, 0 to 5 V |
 
 Every control is also reachable with DATA and ENTER alone (FOCUS: hold ENTER), for a controller with few knobs.
 
@@ -118,7 +131,8 @@ Each part of it is one of the VIBE's own controls, and says which under it:
 - **The pages** (MENU ◀ ▶) and **the four values** (encoders 1 to 4): drag up or down, or scroll. While an effect key
   is held (a key on the keyboard, or a finger on a touch screen) the values are its three settings and its LOCK.
 - **The buttons**: PLAY, TAPE (REC; held: wipe), KEEP (K6; held: four, eight, two bars), RESET (RETURN held),
-  UNLOCK (K5: every lock off; held: PLAIN, and it says PLAIN while the ghost is quiet), DICE (F5), LIVE (F3;
+  UNLOCK (K5: every lock off; held: PLAIN, and it says PLAIN while the ghost is quiet), DICE (F5; SHIFT-click:
+  UNDO), LIVE (F3;
   SHIFT-click: OVERDUB), THRU (F6).
 
 What the last press did shows over the groove, as on the display. Everything on the stage is also on the display and
@@ -128,11 +142,29 @@ the controls, and the sound is the same whether the stage is shown or not.
 
 - **Thirty parameters**: the tempo, the kit (by name), the groove and every page's four values (PLAY, GHOST, DICE,
   FILL, FEEL, SLICE, TAPE), with their own names and ranges. The DAW automates them; a knob turned on PIKOVIBE goes back
-  to the DAW. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with four buttons: PLAY /
-  STOP, NEW DICE, KEEP and RESET.
+  to the DAW. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with five buttons: PLAY /
+  STOP, NEW DICE, UNDO DICE, KEEP and RESET.
 - **MIDI out**: every slice that starts goes out on channel 10 as the drum it is (kick 36, snare 38, hat 42), as loud
   as the slice, so a drum machine or a DAW track plays along with the cuts; START and STOP with PLAY; a MIDI clock at
   the tempo (silent while a DAW or another clock leads).
+
+## The rear: GATE, CV and CLK IN
+
+- **GATE OUT** goes up for a sixteenth (half a step) with every kick that sounds: the groove's, a slice you play, the
+  ghost's cut to one. **CV OUT** holds that kick's accent from 0 to 5 V until the next. Patch the gate into a kick
+  drum or an envelope and the modular plays the break's kicks as they are cut; the CV can open a filter on the loud
+  ones. STOP lets the gate down.
+- **CLK IN** takes a clock of sixteenths (four pulses a beat, as most modular clocks and drum machines send). After two
+  pulses the tempo is the clock's and TEMPO shows it; PLAY waits for the next pulse and starts on it, and every
+  sixteen pulses a bar line pulls the steps onto the clock, as a DAW's does. When the pulses stop for a second, TEMPO
+  stays where the clock left it. SHIFT + ENTER (SYNC off) ignores the clock; a DAW or a MIDI clock goes first.
+
+## On an FM-1 under VIBE FM Link
+
+VIBE FM Link 0.4 plays a Vibe from an FM-1. PIKOVIBE sends that FM-1 its own screen, the one the FM-1 edition draws:
+the groove with the line that reads it, the sixteen steps, the keys, the page's tabs and knobs, the tape and what
+the last press did. The FM-1's knobs are the page's four values (their names on its display), SELECT the tempo,
+ALGORITHM the kit and PRESETS the scene, as in the FM-1 edition.
 
 ## Without pads
 
@@ -202,6 +234,8 @@ the tempo is set to it.
 | MIDI out | every slice as a drum note on channel 10, START, STOP and the clock |
 | The DAW and the Editor | thirty parameters on cards, four buttons |
 | The DAW or a MIDI clock | the tempo, start and stop follow it, and each bar line pulls the steps to it (SYNC) |
+| CV OUT, GATE OUT, CLK IN | the kicks to a modular (gate a sixteenth, CV the accent); a clock of sixteenths leads the tempo and the bar |
+| VIBE FM Link | an FM-1 shows PIKOVIBE's FM-1 screen and plays it with its knobs and keys |
 | 96 kHz | runs at any rate and block size the host gives (above 50 kHz the engine runs at a half, a quarter or an eighth and is brought up) |
 | FOCUS and HOME | every control by DATA and ENTER; HOME shows them all |
 
@@ -238,10 +272,17 @@ bank is not built in).
   127, 128 and 255; a host at 127.5, 128 and 87.3 keeps every step within 5 ms of its eighths for two minutes; a WAV
   whose chunk length turns the reader round, a WAV at four billion Hz and two damaged banks are refused; the sound
   of the scripts above is bit for bit 2.3.0's.
+- `vibe-test/host_test.sh` (2.4.0): SHIFT + DICE gives back sixteen rolls in turn and says when there is none, also
+  from the Editor and the stage, and leaves a kept PATTERN alone; a clock on CLK IN at 60, 100 and 127.5 BPM sets the
+  tempo, PLAY pressed between two pulses starts on the next, and for over a minute every bar line of the clock finds
+  the step it should (none off); the tempo stays when the clock stops, and SYNC off ignores it; every kick opens the
+  gate for a sixteenth (within 10 ms) with its accent on CV, and STOP closes it; the FM-1 screen is drawn in every band
+  and sent again when it changes. The scripts' sound is bit for bit that of the build before these were added.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 
-Not yet tried on a VIBE Box or in a DAW.
+Not yet tried on a VIBE Box or in a DAW, and the FM-1 screen not yet on an FM-1 (it was checked as the runtime
+hands it to the host, drawn into pictures).
 
 ## Licence and credits
 

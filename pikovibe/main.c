@@ -1,7 +1,8 @@
 /* PIKOVIBE 2 for the VIBE FM - the FM-1 edition's app and engine (fm1/app: app.c, pv_engine.c, one source for both)
  * on the VIBE: its keys, pads, encoders and buttons become the FM-1's panel, its 480 x 320 display gets pages of its
- * own, and what the FM-1 cannot do is added around it: kits made in code (no sample ships with the firmware), any
- * kit bank or loop dropped on it, the audio input played into a kit of its own (LIVE), the pads, a touch screen.
+ * own, and what the FM-1 cannot do is added around it: any kit bank or loop dropped on it, the audio input played
+ * into a kit of its own (LIVE), the pads, a touch screen, the stage, the DAW, the rear (the kicks on GATE OUT and
+ * CV OUT, a clock on CLK IN), and the FM-1's own screen on an FM-1 under VIBE FM Link.
  *
  * Two flows (VIBE_PARALLEL_AUDIO). Everything the FM-1 does in its interrupts and its main loop happens here in the
  * audio flow, at the start of each block, in the order the controls moved: app.c's panel (pk_input), its hands
@@ -118,13 +119,98 @@ static void ann_say(const char *s, int a, int b) { (void)s; (void)a; (void)b; }
 static int ann_where(void) { return 0; }
 static void ann_tick(uint32_t now) { (void)now; }
 static void ann_later(const char *s, int a, uint32_t d, uint32_t now) { (void)s; (void)a; (void)d; (void)now; }
-/* app.c draws the FM-1's 240 x 240 screen through these; on the VIBE the pages are drawn below instead */
-static void cv_begin(uint32_t w, uint32_t h, uint16_t c) { (void)w; (void)h; (void)c; }
-static void cv_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
-static int32_t cv_text(int32_t x, int32_t y, const pk_font_t *f, const char *s, uint16_t c) { (void)y; (void)f; (void)s; (void)c; return x; }
-static void cv_blit(uint32_t x, uint32_t y) { (void)x; (void)y; }
-static int32_t text_w(const pk_font_t *f, const char *s) { (void)f; (void)s; return 0; }
-static void lcd_fill(int x, int y, int w, int h, uint16_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
+/* app.c draws the FM-1's 240 x 240 screen through these, band by band: a band into the canvas, the canvas onto the
+ * screen. On the VIBE its pages are drawn below instead, and the FM-1's screen goes to an FM-1 under VIBE FM Link
+ * (link_draw, from the drawing flow only). fm1-base's fonts stay with the FM-1 edition: here a 5 x 7 pixel font
+ * stands in for FONT_T and FONT_XS, and the same twice as tall and bold for FONT_B */
+#include "link_font.h"
+static uint16_t lk_px[240 * 240];        /* the FM-1's screen (static: the host reads it after the draw) */
+static uint16_t cv_px[APP_CANVAS_PX];
+static int32_t cv_w, cv_h;
+static uint8_t lk_dirty;
+static void cv_begin(uint32_t w, uint32_t h, uint16_t c)
+{
+    uint32_t i;
+    cv_w = w > 240u ? 240 : (int32_t)w;
+    cv_h = (uint32_t)cv_w * h > APP_CANVAS_PX ? (int32_t)(APP_CANVAS_PX / (uint32_t)cv_w) : (int32_t)h;
+    for (i = 0; i < (uint32_t)(cv_w * cv_h); i++)
+        cv_px[i] = c;
+}
+static void cv_rect(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
+{
+    int32_t i, j;
+    if (x < 0) {
+        w += x;
+        x = 0;
+    }
+    if (y < 0) {
+        h += y;
+        y = 0;
+    }
+    if (x + w > cv_w)
+        w = cv_w - x;
+    if (y + h > cv_h)
+        h = cv_h - y;
+    for (j = 0; j < h; j++)
+        for (i = 0; i < w; i++)
+            cv_px[(y + j) * cv_w + x + i] = c;
+}
+static int32_t lk_adv(const pk_font_t *f) { return f->h >= 16 ? 7 : 6; }   /* a glyph and a pixel between */
+static int32_t lk_glyphs(const char *s)  /* (a middle dot, C2 B7, is one; other bytes past ASCII are left out) */
+{
+    int32_t n = 0;
+    for (; *s; s++)
+        if ((uint8_t)*s < 0x80u || (uint8_t)*s == 0xC2u)
+            n++;
+    return n;
+}
+static int32_t text_w(const pk_font_t *f, const char *s)
+{
+    int32_t n = lk_glyphs(s);
+    return n ? n * lk_adv(f) - 1 : 0;
+}
+static int32_t cv_text(int32_t x, int32_t y, const pk_font_t *f, const char *s, uint16_t c)
+{
+    int big = f->h >= 16, a = (int)lk_adv(f), r, b;
+    int32_t x0 = x;
+    if (f->h > 7)                        /* (the glyph's top: a pixel down in FONT_XS's and FONT_B's lines) */
+        y++;
+    for (; *s; s++) {
+        uint8_t ch = (uint8_t)*s;
+        const uint8_t *g;
+        if (ch >= 0x80u) {
+            if (ch == 0xC2u && (uint8_t)s[1] == 0xB7u) {   /* the middle dot */
+                cv_rect(x + 2, y + (big ? 6 : 3), big ? 2 : 1, big ? 2 : 1, c);
+                x += a;
+                s++;
+            }
+            continue;
+        }
+        g = LK_FONT[ch >= 32u && ch < 127u ? ch - 32u : '?' - 32];
+        for (r = 0; r < 7; r++)
+            for (b = 0; b < 5; b++)
+                if (g[r] >> (4 - b) & 1u)
+                    cv_rect(x + b, y + (big ? 2 * r : r), big ? 2 : 1, big ? 2 : 1, c);
+        x += a;
+    }
+    return x > x0 ? x - 1 : x;
+}
+static void cv_blit(uint32_t x, uint32_t y)
+{
+    int32_t j, i;
+    for (j = 0; j < cv_h && (int32_t)y + j < 240; j++)
+        for (i = 0; i < cv_w && (int32_t)x + i < 240; i++)
+            lk_px[((int32_t)y + j) * 240 + (int32_t)x + i] = cv_px[j * cv_w + i];
+    lk_dirty = 1;
+}
+static void lcd_fill(int x, int y, int w, int h, uint16_t c)
+{
+    int i, j;
+    for (j = y < 0 ? 0 : y; j < y + h && j < 240; j++)
+        for (i = x < 0 ? 0 : x; i < x + w && i < 240; i++)
+            lk_px[j * 240 + i] = c;
+    lk_dirty = 1;
+}
 /* The FM-1's nine recorded kits, built in: pv_bank_data.c, made from fm1/bank/bank.bin by fm1/tools/bank_c.py before
  * the build (vibe-build does). Built without it, bank_none.c stands in and the kits are made in code (kits.c). */
 
@@ -146,7 +232,7 @@ static int live_kit[2], live_brk[2];     /* LIVE's kit and section in each bank 
 static char bank_name[2][24];
 
 /* ---- control -> audio: one ring ---- */
-enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_LETGO, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET };
+enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_LETGO, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET, Q_UNDO, Q_CLK };
 typedef struct {
     uint8_t t, id, down, pad;
     int32_t v;
@@ -206,12 +292,115 @@ static const struct { uint8_t p; const char *id, *grp; } DAW[] = {
     {P_TSPEED, "tape_speed", "SOUND \xC2\xB7 TAPE"}, {P_TFADE, "tape_fade", "SOUND \xC2\xB7 TAPE"},
 };
 #define NDAW ((int)(sizeof DAW / sizeof DAW[0]))
-enum { ED_PLAY = 1, ED_DICE, ED_KEEP, ED_RESET };
+enum { ED_PLAY = 1, ED_DICE, ED_KEEP, ED_RESET, ED_UNDO };
 
 /* ---- what the audio flow leaves for the screen ---- */
 static volatile uint32_t aud_ms, aud_blocks;
 
 /* ======================================================================================== audio flow === */
+/* UNDO for the dice (SHIFT + F5, SHIFT + the stage's DICE, the Editor's UNDO DICE): every number PLAY or DICE rolled
+ * is kept, sixteen back, and UNDO plays the one before again. A number is the whole of the ghost's dice (the engine
+ * draws each move from it and where it is), so the dice come back as they were. PATTERN set keeps its own, as for DICE */
+#define DH_N 16u
+static uint8_t dh[DH_N], dh_n, dh_pat;
+static void dice_watch(void)             /* (a new number since the last look: the one before goes on the list) */
+{
+    uint32_t i;
+    if (pk_ui.pat == dh_pat)
+        return;
+    if (dh_pat) {
+        if (dh_n == DH_N) {
+            for (i = 1; i < DH_N; i++)
+                dh[i - 1u] = dh[i];
+            dh_n--;
+        }
+        dh[dh_n++] = dh_pat;
+    }
+    dh_pat = pk_ui.pat;
+}
+static void dice_undo(void)
+{
+    dice_watch();
+    if (pv_val[P_PATTERN]) {
+        pk_say_num("PATTERN", "KEEPS ITS DICE", pv_val[P_PATTERN]);
+        return;
+    }
+    if (!dh_n) {
+        app_say("UNDO", "NO DICE BEFORE THESE");
+        return;
+    }
+    dh_pat = dh[--dh_n];
+    pk_ui.pat = dh_pat;
+    pv_seed(pv_pattern_seed(dh_pat));
+    pk_say_num("UNDO: DICE", "", dh_pat);
+}
+
+/* CLK IN (the VIBE's rear jack): a pulse a sixteenth, as a modular clock gives it. The tempo from its last eight
+ * pulses, finer than TEMPO's whole numbers (a jump in tempo forgets the ones before); PLAY starts on the next pulse,
+ * and every sixteenth pulse from there is a bar line the steps are pulled to, as the FM-1 follows a MIDI clock. A
+ * host that leads (a DAW) comes first and SYNC off leaves both; a clock that stops for a second leaves TEMPO where it
+ * took it */
+static uint8_t hc_on;                    /* a host leads (host_clock) */
+static uint32_t ci_us[8], ci_n, ci_ms, ci_count;
+static uint8_t ci_on, ci_run, ci_arm;
+static void clk_in(uint32_t us)
+{
+    uint32_t i, sum = 0;
+    if (pk_ui.ck_off || hc_on || us < 15000u || us > 2000000u)   /* (a sixteenth at 1000 BPM .. at 7.5) */
+        return;
+    if (ci_n && pl_now - ci_ms > 1000u)  /* (a clock again after a gap: its tempo from the start) */
+        ci_n = 0;
+    if (ci_n) {                          /* a jump in tempo: the pulses before it are forgotten */
+        for (i = 0; i < ci_n; i++)
+            sum += ci_us[i];
+        if ((float)us > (float)sum / (float)ci_n * 1.06f || (float)us * 1.06f < (float)sum / (float)ci_n)
+            ci_n = 0;
+    }
+    if (ci_n == 8u) {
+        for (i = 1; i < 8u; i++)
+            ci_us[i - 1u] = ci_us[i];
+        ci_n = 7u;
+    }
+    ci_us[ci_n++] = us;
+    ci_ms = pl_now;
+    for (i = 0, sum = 0; i < ci_n; i++)
+        sum += ci_us[i];
+    if (ci_n >= 2u) {
+        float bpm = 60.0e6f * (float)ci_n / ((float)sum * 4.0f);
+        if (bpm >= 30.0f && bpm <= 330.0f) {
+            pv_clock(bpm);
+            ci_on = 1;
+            if ((int)(bpm + 0.5f) != pv_val[P_TEMPO])
+                pk_set(P_TEMPO, (int)(bpm + 0.5f));
+        }
+    }
+    if (ci_arm) {                        /* PLAY pressed while the clock runs: now */
+        ci_arm = 0;
+        if (!pk_ui.run)
+            pk_act(A_PLAY, 1, pl_now);
+    }
+    if (pk_ui.run != ci_run) {           /* PLAY: the pulses counted from the first one after it */
+        ci_run = pk_ui.run;
+        ci_count = 0;
+    }
+    if (ci_on && ci_run && ci_count++ && (ci_count - 1u) % 16u == 0u)
+        pv_ev_bar();
+}
+static void clk_watch(void)              /* (each block) */
+{
+    if (ci_on && (hc_on || pk_ui.ck_off || pl_now - ci_ms > 1000u)) {
+        if (!hc_on)
+            pv_clock(0.0f);
+        ci_on = 0;
+        ci_n = 0;
+        if (ci_arm) {                    /* (PLAY was waiting for a pulse that did not come: it starts) */
+            ci_arm = 0;
+            if (!pk_ui.run)
+                pk_act(A_PLAY, 1, pl_now);
+        }
+    }
+}
+
 static void vb_restart(uint32_t bk)      /* the engine on bank bk, the scene as it was (a bank swapped: from the top) */
 {
     int i, was = pk_ui.run;
@@ -234,6 +423,11 @@ static void q_apply(const qev_t *e)
 {
     switch (e->t) {
     case Q_BTN:
+        if (e->id == B_PLAY && ci_on && !pk_ui.run) {   /* a clock at CLK IN: PLAY starts on its next pulse */
+            if (e->down)
+                ci_arm = 1;
+            break;
+        }
         if (e->down)
             pl_btn |= 1u << e->id;
         else
@@ -268,6 +462,7 @@ static void q_apply(const qev_t *e)
         pk_say_val(P_SECT);
         break;
     case Q_DICE:                         /* new dice now, as PLAY rolls them (unless PATTERN keeps one) */
+        dice_watch();
         if (pv_val[P_PATTERN]) {
             pk_say_num("PATTERN", "KEEPS ITS DICE", pv_val[P_PATTERN]);
         } else {
@@ -296,6 +491,12 @@ static void q_apply(const qev_t *e)
         break;
     case Q_RESET:                        /* the Editor's RESET: RETURN held */
         pk_act(A_RESET, 1, pl_now);
+        break;
+    case Q_UNDO:                         /* SHIFT + DICE: the dice before these */
+        dice_undo();
+        break;
+    case Q_CLK:                          /* a pulse at CLK IN, so long after the one before (microseconds) */
+        clk_in((uint32_t)e->v);
         break;
     case Q_RUN:                          /* the host's transport (the DAW, a MIDI clock): start and stop with it */
         if (!pk_ui.ck_off && (e->v != 0) != (pk_ui.run != 0))
@@ -356,12 +557,17 @@ static void live_capture(const float *in, int n, int steps_n)
 }
 
 /* MIDI out (SDK 9), from this flow only: every slice that starts as the drum it is, on channel 10 (kick 36, snare 38,
- * hat 42, as loud as the slice); START and STOP; the tempo for the SDK's clock (silent while a host leads) */
+ * hat 42, as loud as the slice); START and STOP; the tempo for the SDK's clock (silent while a host leads). And the
+ * VIBE's rear jacks: GATE OUT up for a sixteenth at every kick, CV OUT the kick's accent (0 to 5 V, as loud as it is):
+ * a modular kick, a sidechain or an envelope plays with the break */
 static int mo_run, mo_note = -1, mo_tempo;
 static uint32_t mo_steps;
-static void midi_out(int frame)
+static int32_t go_left;                  /* the engine's samples GATE OUT stays up */
+static void midi_out(int frame, int m)
 {
     static const uint8_t GM[4] = {0, 36, 38, 42};
+    if (go_left > 0 && (go_left -= m) <= 0)
+        vibe_gate_out(0);
     if ((int)pv_ui.run != mo_run) {
         mo_run = pv_ui.run;
         if (mo_note >= 0)
@@ -369,6 +575,10 @@ static void midi_out(int frame)
         mo_note = -1;
         mo_steps = 0xFFFFFFFFu;
         vibe_transport_out(mo_run);
+        if (!mo_run && go_left > 0) {
+            go_left = 0;
+            vibe_gate_out(0);
+        }
     }
     if (mo_run && pv_ui.steps != mo_steps) {
         int sl = pv_ui.slice;
@@ -382,6 +592,11 @@ static void midi_out(int frame)
             if (k) {
                 mo_note = GM[k];
                 vibe_midi_send_at(0x99, (uint8_t)mo_note, (uint8_t)(30 + (int)b->weight[sl & 15] * 97 / 255), frame);
+            }
+            if (k == 1) {                /* a kick: the gate, and its accent on CV */
+                vibe_cv_out(5.0f * (float)b->weight[sl & 15] / 255.0f);
+                vibe_gate_out(1);
+                go_left = (int32_t)(eng_sr * 15.0f / (float)(pv_val[P_TEMPO] > 30 ? pv_val[P_TEMPO] : 30));
             }
         }
     }
@@ -400,7 +615,6 @@ static int in_cnt;
 /* A host that leads (a DAW that plays; on the VIBE and in the browser a MIDI clock): its tempo as fine as it gives it
  * (TEMPO shows the whole number), and each of its four-quarter lines pulls the steps towards it, as a MIDI clock's bar
  * line does on the FM-1 (pv_clock, pv_ev_bar). So a DAW at 127.5 and the break stay together for as long as it plays. */
-static uint8_t hc_on;
 static double hc_bar = -1.0;
 static void host_clock(void)
 {
@@ -450,6 +664,8 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
     app_tick();
     pk_watch(pl_now);
     host_clock();
+    clk_watch();
+    dice_watch();
     while (done < frames) {
         int n = frames - done, i, m, j = 0;
         if (n > PV_MAXBLOCK / 2)
@@ -483,7 +699,7 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
             pv_main(m);
             pv_verb(m);
             pv_end(eng_l, eng_r, m);
-            midi_out(done);
+            midi_out(done, m);
         }
         for (i = 0, j = 0; i < n; i++) {
             float l, r;
@@ -1320,6 +1536,7 @@ static void daw_init(void)
     }
     vibe_editor_button("KIT", "PLAY / STOP", ED_PLAY);
     vibe_editor_button("DICE", "NEW DICE", ED_DICE);
+    vibe_editor_button("DICE", "UNDO DICE", ED_UNDO);
     vibe_editor_button("GHOST", "KEEP", ED_KEEP);
     vibe_editor_button("PLAY", "RESET", ED_RESET);
 }
@@ -1443,9 +1660,9 @@ static void vb_button(int b, int down)
             pads_fx = !pads_fx;
         return;
     }
-    if (b == VB_F5) {
+    if (b == VB_F5) {                /* DICE: new dice; with SHIFT (UNDO) the ones before */
         if (down)
-            put(Q_DICE, 0, 1, 0);
+            put(shift ? Q_UNDO : Q_DICE, 0, 1, 0);
         return;
     }
     if (b == VB_F6) {                /* THRU: hear the input */
@@ -1546,6 +1763,10 @@ void vibe_on_event(const vibe_event *e)
         else if (e->id == VIBE_TRANSPORT_PLAY)
             put(Q_RUN, 0, 1, e->down ? 1 : 0);
         return;
+    case VIBE_EV_CLOCK:                  /* CLK IN: a pulse; the time since the one before (0: the first) */
+        if (e->value > 0.0f && e->value < 4.0f)
+            put(Q_CLK, 0, 1, (int32_t)(e->value * 1.0e6f + 0.5f));
+        return;
     case VIBE_EV_PEDAL:                  /* the foot: FILL while it is down */
         if (e->id == VIBE_PEDAL_SWITCH)
             put(Q_BTN, B_ARP, e->down, 0);
@@ -1573,6 +1794,8 @@ void vibe_on_event(const vibe_event *e)
             put(Q_BTN, B_SEQ, 1, 0), put(Q_BTN, B_SEQ, 0, 0);
         else if (e->id == ED_RESET)
             put(Q_RESET, 0, 1, 0);
+        else if (e->id == ED_UNDO)
+            put(Q_UNDO, 0, 1, 0);
         return;
     case VIBE_EV_MEDIA:
         return;
@@ -1856,7 +2079,7 @@ static void draw_caps(void)
         for (i = 0; t[i]; i++) sub[3][i] = t[i];
     }
     {
-        const char *t = pv_val[P_PATTERN] ? "KEPT" : "ROLL";
+        const char *t = pv_val[P_PATTERN] ? "KEPT" : shift ? "UNDO" : "ROLL";
         for (i = 0; t[i]; i++) sub[4][i] = t[i];
     }
     {
@@ -1944,6 +2167,69 @@ static void lights(void)
     }
 }
 
+/* ---- the FM-1's own screen, for an FM-1 under VIBE FM Link 0.4 (SDK 25): app.c's bands, drawn as the FM-1 draws
+ * them from what the audio flow left, each only when it changed. The head is drawn here as app.c draws it, but
+ * without clearing the message's time, which the audio flow writes ---- */
+static uint32_t lk_hhead;
+static uint8_t lk_all = 1;
+static void lk_head(uint32_t now, int all)
+{
+    int msg = pk_ui.msg_until && (int32_t)(now - pk_ui.msg_until) < 0, beat = pv_ui.run && pv_ui.beat;
+    int fx = msg ? -2 : pk_head_fx();
+    uint32_t h = PK_H0, bt = pk_beat8(now), f = now / 40u;
+    pk_txt t;
+    h = pk_h(h, (uint32_t)msg);
+    h = pk_h(h, (uint32_t)(fx + 2));
+    if (fx > -2)                         /* a picture that moves: a frame at a time */
+        h = pk_h(pk_h(pk_h(h, f), bt >> 11 & 31u), (uint32_t)pv_ui.head >> 9);
+    h = pk_h(h, pv_ui.plain);
+    if (msg)
+        h = pk_hs(pk_hs(h, pk_ui.msg[0]), pk_ui.msg[1]);
+    h = pk_h(h, (uint32_t)pv_val[P_TEMPO]);
+    h = pk_h(h, (uint32_t)(pv_ui.run + 2 * beat));
+    if (!all && h == lk_hhead)
+        return;
+    lk_hhead = h;
+    cv_begin(240, 28, C_BLACK);
+    if (msg) {
+        int32_t x = cv_text(6, 5, &FONT_B, pk_ui.msg[0], C_WHITE);
+        cv_text(x + 7, 5, &FONT_B, pk_ui.msg[1], C_HI);
+    } else {
+        if (fx > -2) {
+            pk_icon(cv_rect, 4, 3, 1, fx, (int)(bt >> 8 & 255u), bt >> 16, pv_ui.head, f);
+            cv_text(46, 5, &FONT_B, fx < 0 ? "FILL" : pv_fx[fx].name, fx < 0 ? PK_PINK : C_WHITE);
+        } else {
+            cv_text(6, 5, &FONT_B, pv_ui.plain ? "PLAIN" : APP_NAME, pv_ui.plain ? C_GRAY : C_WHITE);
+        }
+        pk_t0(&t);
+        pk_ti(&t, pv_val[P_TEMPO]);
+        pk_ts(&t, " BPM");
+        cv_text(222 - text_w(&FONT_B, t.t), 5, &FONT_B, t.t, C_HI);
+    }
+    cv_rect(228, 9, 8, 8, beat ? PK_GREEN : pv_ui.run ? PK_GREEN_DIM : C_LINE);   /* the beat */
+    cv_rect(0, 27, 240, 1, C_LINE);
+    cv_blit(0, 0);
+}
+static void link_draw(uint32_t now)
+{
+    int all = lk_all;
+    lk_all = 0;
+    if (all)
+        lcd_fill(0, 0, 240, 240, C_BLACK);
+    pk_draw_wave(now, all);
+    pk_draw_steps(all);
+    pk_draw_pads(all);
+    lk_head(now, all);
+    pk_draw_tabs(all);
+    pk_draw_knobs(now, all);
+    pk_draw_tape(all);
+    pk_draw_status(now, all);
+    if (lk_dirty) {                      /* (the host sends the rows that changed) */
+        lk_dirty = 0;
+        vibe_link_screen(lk_px);
+    }
+}
+
 static const char *const HELP_ROWS[] = {   /* two columns of 11 (vg_controls shows 22 rows, no more): a "what" of up to
                                             * about 20 characters fits */
     "PADS", "play slices 1-16",
@@ -1965,8 +2251,8 @@ static const char *const HELP_ROWS[] = {   /* two columns of 11 (vg_controls sho
     "RETURN", "PLAY; hold: reset",
     "F1 / F2", "TAPE / hold: save",
     "F3 / SHIFT+F3", "LIVE kit / overdub",
-    "F4 / F5", "pads mode / dice",
-    "F6 THRU", "input through the fx",
+    "F4 / F6", "pads mode / THRU in",
+    "F5 / SHIFT+F5", "dice / UNDO dice",
     "DROP", ".pvb bank, WAV loop",
 };
 
@@ -1979,6 +2265,7 @@ void vibe_on_draw(uint16_t *fb)
     files_poll();
     media_scan();
     file_job();
+    link_draw(now);
     vg_begin(fb);
     lights();
     if (help) {
@@ -2352,7 +2639,7 @@ static void stage_vals(uint32_t now, int pg, int key)
 
 static void stage_buttons(void)
 {
-    static const char *const CAPN[8] = {"PLAY", "REC", "K6", "RETURN, HELD", "K5", "F5", "F3; SHIFT: DUB", "F6"};
+    static const char *const CAPN[8] = {"PLAY", "REC", "K6", "RETURN, HELD", "K5", "SHIFT: UNDO", "F3; SHIFT: DUB", "F6"};
     int i, st = (int)cap_state;
     for (i = 0; i < 8; i++) {
         int x = SBT_X + (i & 3) * (SBT_W + 6), y = SB_Y + (i >> 2) * (SBT_H + 4), on = 0;
