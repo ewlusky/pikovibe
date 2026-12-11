@@ -423,7 +423,6 @@ static float tempo;
 
 /* settings as the engine uses them (apply) */
 static float snap, gate_frac, swing, width, age;
-static float spread = 1.0f;              /* pv_spread: how much of WIDTH the speakers get */
 static int time_grain, loop_start, loop_len;
 static float ghost_amt, w_cuts, w_rolls, w_warps, w_cols;
 static float drive_g, drive_mk, drive_fold;
@@ -564,7 +563,6 @@ static pan_t sl_pan(const pv_brk_t *b, int s, int who)
     d = (s & 1) ? 1.0f : -1.0f;
     return pan_of(0.9f * d, 0.25f * d);
 }
-void pv_spread(float s) { spread = s < 0.0f ? 0.0f : s > 1.0f ? 1.0f : s; }
 static void head_speeds(head_t *h)
 {
     float tape = h->unit * inv_sps * h->bend;
@@ -1733,7 +1731,7 @@ static void apply(int n)
     gate_frac = pct(P_GATE);
     swing = pct(P_SWING) * 0.33f;
     age = pct(P_AGE);
-    width = pct(P_WIDTH) * spread;
+    width = pct(P_WIDTH);
     loop_start = ival(P_START) - 1;
     loop_len = ival(P_LENGTH);
     snap = pct(P_SNAP);
