@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.4.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.4.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.1.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -56,6 +56,10 @@ the keys and the values, as the FM-1 edition draws it. And the kits sound as in 
 placed in stereo by what it is (the kick's body in the middle, snares and hats to the sides), the nine kits matched
 in loudness (1.6 LU apart instead of 3.2, measured on this edition), their rates chosen by ear and coded with less
 noise.
+
+**2.4.1**: pulses at CLK IN slower than a sixteenth at 60 BPM are taken as quarter notes, as a hand taps them (the
+Playground's Pulse button on the rear): the tempo follows the taps. 2.4.0 read them as sixteenths, so a few taps on
+that button slowed the break to a quarter of their tempo (taps at 120 played it at 30).
 
 ## The first minute
 
@@ -158,8 +162,10 @@ the controls, and the sound is the same whether the stage is shown or not.
   ones. STOP lets the gate down.
 - **CLK IN** takes a clock of sixteenths (four pulses a beat, as most modular clocks and drum machines send). After two
   pulses the tempo is the clock's and TEMPO shows it; PLAY waits for the next pulse and starts on it, and every
-  sixteen pulses a bar line pulls the steps onto the clock, as a DAW's does. When the pulses stop for a second, TEMPO
-  stays where the clock left it. SHIFT + ENTER (SYNC off) ignores the clock; a DAW or a MIDI clock goes first.
+  sixteen pulses a bar line pulls the steps onto the clock, as a DAW's does. Pulses slower than a sixteenth at 60 BPM
+  are quarter notes, as a hand taps them (in the Playground: the rear's CLK IN set to Tap, then Pulse): the tempo
+  follows the taps, and the bar is left alone. When the pulses stop for a second, TEMPO stays where they left it.
+  SHIFT + ENTER (SYNC off) ignores the clock; a DAW or a MIDI clock goes first.
 
 ## On an FM-1 under VIBE FM Link
 
@@ -277,7 +283,8 @@ bank is not built in).
 - `vibe-test/host_test.sh` (2.4.0): SHIFT + DICE gives back sixteen rolls in turn and says when there is none, also
   from the Editor and the stage, and leaves a kept PATTERN alone; a clock on CLK IN at 60, 100 and 127.5 BPM sets the
   tempo, PLAY pressed between two pulses starts on the next, and for over a minute every bar line of the clock finds
-  the step it should (none off); the tempo stays when the clock stops, and SYNC off ignores it; every kick opens the
+  the step it should (none off); the tempo stays when the clock stops, and SYNC off ignores it; taps a beat apart
+  (a little off each time) set 120 BPM, PLAY starts on a tap and the groove runs two steps a tap (2.4.1); every kick opens the
   gate for a sixteenth (within 10 ms) with its accent on CV, and STOP closes it; the FM-1 screen is drawn in every band
   and sent again when it changes. The scripts' sound is bit for bit that of the build before these were added.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F

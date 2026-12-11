@@ -14,6 +14,8 @@
  *                       at most, and PATTERN set keeps its own
  *   clkin <BPM>         a pulse a sixteenth at CLK IN: TEMPO takes it, the steps stay on the pulses for a minute,
  *                       SYNC off leaves them, a clock that stops leaves TEMPO where it was
+ *   clktap              CLK IN pulses a hand gives (the Playground's Pulse button), a beat apart: TEMPO follows
+ *                       the taps, PLAY starts on one, the groove runs at their tempo; then a clock of sixteenths again
  *   gate                GATE OUT up for a sixteenth at every kick (and only then), CV OUT its accent, down at STOP
  *   link                the FM-1's screen for VIBE FM Link: drawn, sent, every band there, and a message too long for
  *                       it stays inside the picture
@@ -421,6 +423,57 @@ static void case_clkin(double bpm)
     CHECK(pv_val[P_TEMPO] == (int)(bpm + 0.5), "SYNC off: a clock at 150 is left alone (TEMPO %d)", pv_val[P_TEMPO]);
 }
 
+/* ---- clktap: pulses a beat apart, as a hand taps them (a little off each time): quarter notes ---- */
+static void case_clktap(void)
+{
+    static const double JIT[8] = {0.0, 0.008, -0.006, 0.003, -0.009, 0.005, 0.0, -0.004};
+    double t = 0.0, next = 0.0, prev = 0.0;
+    uint32_t n = 0, s0 = 0, s1 = 0, n0 = 0;
+    int t0, armed = 0, at0 = -1, tempo4 = 0;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    t0 = pv_val[P_TEMPO];
+    while (t < 10.0) {                   /* a tap at 120 BPM, every half second give or take 9 ms */
+        if (t >= next) {
+            vibe_wasm_event(VIBE_EV_CLOCK, 0, 1, n ? (float)(next - prev) : 0.0f, 0);
+            prev = next;
+            n++;
+            next = 0.5 * (double)n + JIT[n & 7u];
+            if (n == 4u)
+                tempo4 = pv_val[P_TEMPO];
+            if (n == 5u) {               /* PLAY between two taps: it waits for the next */
+                block();
+                t += (double)BLOCK / (double)RATE;
+                vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 1, 0, 0);
+                vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 0, 0, 0);
+                block();
+                t += (double)BLOCK / (double)RATE;
+                armed = !pk_ui.run && ci_arm;
+            }
+        }
+        block();
+        t += (double)BLOCK / (double)RATE;
+        if (at0 < 0 && pv_ui.run) {
+            at0 = (int)n;
+            n0 = n;
+            s0 = pv_ui.steps;
+        }
+    }
+    s1 = pv_ui.steps;
+    CHECK(abs(tempo4 - 120) <= 2 && abs(pv_val[P_TEMPO] - 120) <= 2 && ci_div == 1u,
+          "taps a beat apart: TEMPO %d after four, %d after %u (it was %d), taken as quarter notes", tempo4, pv_val[P_TEMPO], n, t0);
+    CHECK(armed && at0 == 6, "PLAY between taps 5 and 6 starts on the next tap (on %d)", at0);
+    CHECK(n > n0 && abs((int)(s1 - s0) - (int)(2u * (n - n0))) <= 2,
+          "the groove at the taps' tempo: %u steps over %u taps (two a tap)", s1 - s0, n - n0);
+    run(1.5);                            /* the taps stop: TEMPO stays */
+    CHECK(abs(pv_val[P_TEMPO] - 120) <= 2 && !ci_on, "the taps stop: TEMPO stays at %d", pv_val[P_TEMPO]);
+    for (n = 0; n < 40u; n++) {          /* then a clock of sixteenths at 100 */
+        vibe_wasm_event(VIBE_EV_CLOCK, 0, 1, n ? 0.15f : 0.0f, 0);
+        run(0.15);
+    }
+    CHECK(pv_val[P_TEMPO] == 100 && ci_div == 4u, "a clock of sixteenths after the taps: TEMPO %d", pv_val[P_TEMPO]);
+}
+
 /* ---- gate: GATE OUT and CV OUT with the kicks ---- */
 static void case_gate(void)
 {
@@ -528,12 +581,14 @@ int main(int argc, char **argv)
         case_undo();
     } else if (!strcmp(c, "clkin") && argc > 2) {
         case_clkin(atof(argv[2]));
+    } else if (!strcmp(c, "clktap")) {
+        case_clktap();
     } else if (!strcmp(c, "gate")) {
         case_gate();
     } else if (!strcmp(c, "link")) {
         case_link();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | gate | link\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link\n");
         return 2;
     }
     return fails != 0;

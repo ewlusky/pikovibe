@@ -14,7 +14,7 @@ ${CC:-cc} -std=gnu99 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=u
     "$SDK/sdk/src/vibe_sdk.c" "$SDK/sdk/src/vibe_font.c" -lm
 for c in "rate 48000 128" "rate 44100 127" "rate 96000 128" "rate 96000 127" "rate 96000 1" "rate 88200 33" \
          "rate 192000 255" "clock 127.5" "clock 128" "clock 87.3" "clock 127.5 96000 255" "files" "quiet" \
-         "undo" "clkin 100" "clkin 127.5" "clkin 60" "gate" "link"; do
+         "undo" "clkin 100" "clkin 127.5" "clkin 60" "clktap" "gate" "link"; do
     ASAN_OPTIONS=detect_leaks=0 "$OUT" $c
 done
 echo "host_test: all passed"
