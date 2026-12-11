@@ -335,14 +335,15 @@ static void dice_undo(void)
     pk_say_num("UNDO: DICE", "", dh_pat);
 }
 
-/* CLK IN (the VIBE's rear jack): a pulse a sixteenth, as a modular clock gives it. The tempo from its last eight
- * pulses, finer than TEMPO's whole numbers (a jump in tempo forgets the ones before); PLAY starts on the next pulse,
- * and every sixteenth pulse from there is a bar line the steps are pulled to, as the FM-1 follows a MIDI clock. A
- * host that leads (a DAW) comes first and SYNC off leaves both; a clock that stops for a second leaves TEMPO where it
- * took it */
+/* CLK IN (the VIBE's rear jack): a pulse a sixteenth, as a modular clock gives it (and the SDK's MIDI clock stand-in,
+ * 6 ticks a pulse). The tempo from its last eight pulses, finer than TEMPO's whole numbers (a jump in tempo forgets
+ * the ones before); PLAY starts on the next pulse, and every sixteenth pulse from there is a bar line the steps are
+ * pulled to, as the FM-1 follows a MIDI clock. Pulses slower than a sixteenth at 60 BPM are quarter notes: a hand on
+ * a button (the Playground's Pulse), so the tempo follows the taps and no bar is pulled. A host that leads (a DAW)
+ * comes first and SYNC off leaves both; a clock that stops for a second leaves TEMPO where it took it */
 static uint8_t hc_on;                    /* a host leads (host_clock) */
-static uint32_t ci_us[8], ci_n, ci_ms, ci_count;
-static uint8_t ci_on, ci_run, ci_arm;
+static uint32_t ci_us[8], ci_n, ci_ms, ci_count, ci_div = 4u;   /* ci_div: pulses a beat, 4 or 1 */
+static uint8_t ci_on, ci_run, ci_arm, ci_bars;
 static void clk_in(uint32_t us)
 {
     uint32_t i, sum = 0;
@@ -366,7 +367,13 @@ static void clk_in(uint32_t us)
     for (i = 0, sum = 0; i < ci_n; i++)
         sum += ci_us[i];
     if (ci_n >= 2u) {
-        float bpm = 60.0e6f * (float)ci_n / ((float)sum * 4.0f);
+        float avg = (float)sum / (float)ci_n, bpm;
+        uint32_t div = avg > 270000.0f ? 1u : avg < 230000.0f ? 4u : ci_div;   /* (a little either way: as it was) */
+        if (div != ci_div) {             /* sixteenths <-> quarters: which pulse is the bar is not known now */
+            ci_div = div;
+            ci_bars = 0;
+        }
+        bpm = 60.0e6f / (avg * (float)ci_div);
         if (bpm >= 30.0f && bpm <= 330.0f) {
             pv_clock(bpm);
             ci_on = 1;
@@ -382,8 +389,9 @@ static void clk_in(uint32_t us)
     if (pk_ui.run != ci_run) {           /* PLAY: the pulses counted from the first one after it */
         ci_run = pk_ui.run;
         ci_count = 0;
+        ci_bars = ci_div == 4u;          /* (taps keep the tempo, not the bar) */
     }
-    if (ci_on && ci_run && ci_count++ && (ci_count - 1u) % 16u == 0u)
+    if (ci_on && ci_run && ci_bars && ci_count++ && (ci_count - 1u) % 16u == 0u)
         pv_ev_bar();
 }
 static void clk_watch(void)              /* (each block) */

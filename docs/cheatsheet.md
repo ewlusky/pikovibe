@@ -1,6 +1,6 @@
 # PIKOVIBE on one page
 
-A break machine you play with a ghost (after the Pikocore XL). Version 2.4.0 for the VIBE FM. The full manual:
+A break machine you play with a ghost (after the Pikocore XL). Version 2.4.1 for the VIBE FM. The full manual:
 [README](../README.md); every page, effect and scene: [the FM-1 edition's tables](../fm1/README.md#pages-k1-to-k4).
 
 ## Play
@@ -78,5 +78,5 @@ Notes 36-51 the slices, 60-70 the effect keys. Out: every slice that starts as a
 ## The rear and the FM-1
 
 GATE OUT: a sixteenth with every kick that plays; CV OUT: that kick's accent, 0-5 V. CLK IN: a clock of sixteenths
-sets the tempo, PLAY starts on its next pulse, its bars pull the steps. An FM-1 under VIBE FM Link shows PIKOVIBE's
+sets the tempo, PLAY starts on its next pulse, its bars pull the steps; taps a beat apart set the tempo too. An FM-1 under VIBE FM Link shows PIKOVIBE's
 own FM-1 screen.
