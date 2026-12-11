@@ -12,6 +12,7 @@
    "lufs": -14.7,
    "lufs_speaker": -17.0,
    "match_db": -2.93,
+   "lufs_fm1": -17.5,
    "pairs": [
     {
      "pair": "AB",
@@ -36,6 +37,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": -0.7,
    "bytes": 69053
   },
   {
@@ -49,6 +51,7 @@
    "lufs": -15.0,
    "lufs_speaker": -17.1,
    "match_db": -1.81,
+   "lufs_fm1": -17.4,
    "pairs": [
     {
      "pair": "AB",
@@ -59,6 +62,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": -0.8,
    "bytes": 47712
   },
   {
@@ -74,6 +78,7 @@
    "lufs": -13.0,
    "lufs_speaker": -19.4,
    "match_db": 1.29,
+   "lufs_fm1": -20.7,
    "pairs": [
     {
      "pair": "AB",
@@ -119,6 +124,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": 2.5,
    "bytes": 78675
   },
   {
@@ -133,6 +139,7 @@
    "lufs": -14.0,
    "lufs_speaker": -18.2,
    "match_db": 0.34,
+   "lufs_fm1": -21.5,
    "pairs": [
     {
      "pair": "AB",
@@ -157,6 +164,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": 3.3,
    "bytes": 82666
   },
   {
@@ -172,6 +180,7 @@
    "lufs": -13.2,
    "lufs_speaker": -18.5,
    "match_db": 0.0,
+   "lufs_fm1": -19.6,
    "pairs": [
     {
      "pair": "AB",
@@ -217,6 +226,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": 1.4,
    "bytes": 95411
   },
   {
@@ -232,6 +242,7 @@
    "lufs": -13.5,
    "lufs_speaker": -18.6,
    "match_db": 0.86,
+   "lufs_fm1": -18.1,
    "pairs": [
     {
      "pair": "AB",
@@ -277,6 +288,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": -0.1,
    "bytes": 134172
   },
   {
@@ -292,6 +304,7 @@
    "lufs": -14.4,
    "lufs_speaker": -17.6,
    "match_db": -1.5,
+   "lufs_fm1": -18.0,
    "pairs": [
     {
      "pair": "AB",
@@ -337,6 +350,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": -0.2,
    "bytes": 63463
   },
   {
@@ -351,6 +365,7 @@
    "lufs": -14.3,
    "lufs_speaker": -17.4,
    "match_db": -1.32,
+   "lufs_fm1": -18.2,
    "pairs": [
     {
      "pair": "AB",
@@ -375,6 +390,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": 0.0,
    "bytes": 93477
   },
   {
@@ -388,6 +404,7 @@
    "lufs": -13.2,
    "lufs_speaker": -19.6,
    "match_db": 2.06,
+   "lufs_fm1": -21.0,
    "pairs": [
     {
      "pair": "AB",
@@ -398,6 +415,7 @@
     }
    ],
    "near_copies": [],
+   "speaker_db": 2.8,
    "bytes": 46494
   }
  ],

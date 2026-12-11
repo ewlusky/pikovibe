@@ -162,6 +162,7 @@ int pv_nbreaks(void) { return NB; }
 const pv_brk_t *pv_break(int i) { return &BR[i < 0 ? 0 : i >= NB ? NB - 1 : i]; }
 int pv_nkits(void) { return NK; }
 const pv_kit_t *pv_kit(int i) { return &KT[i < 0 ? 0 : i >= NK ? NK - 1 : i]; }
+float pv_kit_speaker(int i) { return f_exp2((float)pv_kit(i)->spk_db10 * (0.1f / 6.0206f)); }
 /* the top of a setting whose range is the bank's: the kits, and the grooves of the kit in v */
 static inline int bank_hi(int id, const volatile int16_t *v, int hi)
 {

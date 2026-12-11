@@ -66,6 +66,7 @@ int pv_nbreaks(void);                    /* the bank's sections, every kit's in 
 const pv_brk_t *pv_break(int i);
 int pv_nkits(void);
 const pv_kit_t *pv_kit(int i);
+float pv_kit_speaker(int i);             /* kit i's trim on the FM-1's built-in speaker, as a gain (spk_voice.h) */
 
 /* events, from the main loop */
 void pv_ev_play(int on);

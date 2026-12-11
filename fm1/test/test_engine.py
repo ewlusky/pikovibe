@@ -7,7 +7,7 @@ import sys
 
 import numpy as np
 
-from bench import BANK as BANKFILE, FM1, RATE, Run, corr, dicetest, load_bank, resample
+from bench import BANK as BANKFILE, FM1, RATE, Run, corr, dicetest, load_bank, resample, spktest
 
 BANK, KITS = load_bank()
 GROOVES = [i for i, b in enumerate(BANK) if b.sect >= 0]
@@ -500,6 +500,18 @@ def test_dice():
     bad = [ln for ln in lines if ln.startswith("FAIL")]
     say("dice", ok and not bad, lines[-1] + (": " + "; ".join(bad) if bad else
         " (the same roll for the same question, fair chances, ranks that are a shuffle, thinning that only adds and comes back, variations held, a wanderer with no jumps, the finds)"))
+
+
+def test_speaker():
+    """The voice for the FM-1's built-in speaker (app/spk_voice.h, the jack empty) keeps its promises: spk_test.c
+    counts them. The bank gives each kit its trim on that speaker (pv_kit_t.spk_db10, -4 to +6 dB)."""
+    ok, lines = spktest()
+    bad = [ln for ln in lines if ln.startswith("FAIL")]
+    trims = [k.spk_db10 for k in KITS]
+    ok = ok and not bad and len(trims) == len(KITS) and all(-40 <= t <= 60 for t in trims) and any(trims)
+    say("speaker", ok, lines[-1] + (": " + "; ".join(bad) if bad else
+        " (the curve as designed, the trim, no sample over the ceiling, the limiter letting go, 64 samples late, no "
+        "denormals in silence); kit trims on the speaker " + " ".join(f"{t / 10:+.1f}" for t in trims) + " dB"))
 
 
 def beat_table(r, key, lo, hi):
@@ -1319,7 +1331,7 @@ def test_qa_nofill_tap():
         f"{hit} of the six taps, and on none of the {int((~near).sum())} steps away from them: {outside == 0}")
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_keys, test_dice, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_controls, test_library, test_keys, test_dice, test_speaker, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_autofill, test_blocks, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 

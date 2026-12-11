@@ -50,7 +50,9 @@ typedef struct {
     uint8_t  sec[PV_KIT_NSEC];           /* its grooves' places among the sections, A first */
     uint8_t  fill[PV_KIT_NFILL];
     uint16_t bpm10;                      /* the tempo it was played at, in tenths */
-    uint16_t reserved;
+    int16_t  spk_db10;                   /* its trim on the FM-1's built-in speaker (spk_voice.h), tenths of a dB: the
+                                          * speaker plays nothing under ~280 Hz, so a bass-heavy kit gets more (0 in a
+                                          * bank made before 4.2) */
 } pv_kit_t;
 
 typedef struct {
