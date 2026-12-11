@@ -526,11 +526,14 @@ recording the USB sound, which gets the sound as it is), the mono sound now goes
   break with its cymbals 2. The kits, 2 LU apart on headphones, come out 1.8 LU apart through the speaker's curve
   (without the trims: 4 LU, and the grooves 13).
 
-Checked on a real FM-1 with a microphone (an earlier build with one trim a kit and the limiter at a fixed level): the
-voice switches off for a USB recording, nothing goes over the ceiling, the high-pass costs nothing that was heard, and
-the speaker's curve predicts a groove's loss within about 1 LU for most kits. That build was 1 to 2 LU louder than
-4.1.1 at a third of MASTER because the limiter worked there; this one leaves it alone there. Headphones and the USB
-sound do not change. The voice is one header with no platform calls, for the other firmwares to copy.
+Checked on a real FM-1 with a microphone 15 cm from the speaker, every kit at its own tempo, at a third of MASTER:
+4.2 is 2.9 LU (AMEN) to 8.7 LU (BUMP) louder than 4.1.1, the most where the speaker lost the most, and nothing is
+limited at that volume. Through the speaker the kits are 2.9 LU apart (leaving out RJPASIN, whose takes varied by
+2.7 LU), as in the USB recording (2.8); without the voice they were 8.9 apart. The speaker's curve predicted each
+groove's loss within about 1 LU for most kits; BUMP's A, heard 2.3 LU under it in two rounds, gets 2 dB more
+(kits.txt `spk=`). The voice switches off for a USB recording, and the high-pass costs nothing that was heard.
+Headphones and the USB sound do not change. The voice is one header with no platform calls, for the other firmwares
+to copy.
 
 ## Changes in 4.1.1
 

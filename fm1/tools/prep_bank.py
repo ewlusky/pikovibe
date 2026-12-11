@@ -6,7 +6,8 @@
 
 kits.txt names the kits and, under each, its sections:
     KIT NAME [loss=DB]
-    A     FILE  [bpm=N] [from=BEAT] [rate=HZ|auto] [loss=DB]  a groove: two bars (8 beats, 16 eighth-note slices)
+    A     FILE  [bpm=N] [from=BEAT] [rate=HZ|auto] [loss=DB] [spk=DB]
+                                                              a groove: two bars (8 beats, 16 eighth-note slices)
     B     FILE  ... [beats=4]                                 up to four grooves, A to D; beats=4 (or _beats4 in the
                                                               file's name): one bar, kept once and played twice
     FILL  FILE  [bpm=N] [from=BEAT] [lead=BEATS]              a fill: one bar (4 beats); lead: that many beats of the
@@ -31,8 +32,10 @@ the speaker plays nothing under about 280 Hz: a jazz groove that is an upright b
 its cymbals 2. So every groove and fill is measured once more as that speaker plays it (its response as measured on a
 real FM-1, after the voice), and what it loses there against what the bank's parts usually lose is given back: a trim,
 -6 to +6 dB, that the firmware applies on the speaker only (pv_brk_t.spk_db10, in tenths of a dB). The speaker then
-keeps the balance the headphones have, kit against kit and groove against groove. bank.json records each part's
-lufs_fm1 (on the speaker, before the trim) and speaker_db, and each kit's lufs_fm1 after the trims.
+keeps the balance the headphones have, kit against kit and groove against groove. A line's spk=DB adds to its trim
+what a microphone at a real FM-1's speaker heard and the curve did not (kits.txt says when and how it was measured).
+bank.json records each part's lufs_fm1 (on the speaker, before the trim) and speaker_db, and each kit's lufs_fm1 after
+the trims.
 
 Two grooves of one kit that are near copies (the same drums, the same harmony, the same level) waste the room and make
 a SECTION change that nobody hears. Each kit's pairs of grooves are measured (mel bands, time-aligned; the chord
@@ -403,7 +406,7 @@ def parse_list(path):
         kit = kits[-1]
         fill = role == "FILL"
         e = {"role": role, "kit": kit["name"], "file": ln[1], "rate": 22050, "from": 0.0, "beats": 4 if fill else 8,
-             "bpm": None, "lead": 0.0, "loss": kit["loss"]}
+             "bpm": None, "lead": 0.0, "loss": kit["loss"], "spk": 0.0}
         e["name"] = (kit["name"] + " " + (role if not fill else "FILL%d" % (len(kit["fills"]) + 1)))[:11]
         m = re.search(r"_bpm(\d+)", ln[1])
         if m:
@@ -413,8 +416,8 @@ def parse_list(path):
             e["beats"] = 4                                 # a groove of one bar is kept once and played twice
         for kv in ln[2:]:
             k, v = kv.split("=")
-            if k not in ("bpm", "from", "lead", "rate", "beats", "loss"):
-                raise SystemExit(f"{path}: {kv}: bpm=, from=, lead=, rate=, beats= or loss=")
+            if k not in ("bpm", "from", "lead", "rate", "beats", "loss", "spk"):
+                raise SystemExit(f"{path}: {kv}: bpm=, from=, lead=, rate=, beats=, loss= or spk=")
             if k == "rate" and v == "auto":
                 e[k] = "auto"
             else:
@@ -724,7 +727,7 @@ def main():
         b["lufs_fm1"] = lufs(loud_blocks(b["out"], b["rate"], speaker="fm1"))
     usual = float(np.median([b["lufs_fm1"] - b["lufs"] for b in brs]))
     for b in brs:                                          # and its trim there (pv_brk_t.spk_db10)
-        b["speaker_db"] = round(min(SPK_TRIM[1], max(SPK_TRIM[0], usual - (b["lufs_fm1"] - b["lufs"]))), 1)
+        b["speaker_db"] = round(min(SPK_TRIM[1], max(SPK_TRIM[0], usual - (b["lufs_fm1"] - b["lufs"]) + b["e"]["spk"])), 1)
     for k in ksum:
         secs = k.pop("secs")
         k["lufs_fm1"] = round(lufs(sum(([p * 10 ** (brs[i]["speaker_db"] / 10.0) for p in

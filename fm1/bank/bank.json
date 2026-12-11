@@ -282,7 +282,7 @@
     }
    ],
    "near_copies": [],
-   "lufs_fm1": -18.7,
+   "lufs_fm1": -18.3,
    "bytes": 134172
   },
   {
@@ -1888,7 +1888,7 @@
    "peaks_held_db": 1.6,
    "adpcm_snr_db": 27.3,
    "lufs_fm1": -21.2,
-   "speaker_db": 2.3,
+   "speaker_db": 4.3,
    "hits": [
     0,
     4437,
