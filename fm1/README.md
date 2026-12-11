@@ -16,8 +16,8 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.1 (the change list is at the end): stereo by the kind of each slice, kits matched in loudness, and
-each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
+This is version 4.1.1 (the change list is at the end): stereo by the kind of each slice on headphones, mono on the
+built-in speaker, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
 sound so that it is heard (a test turns every one of the 114 and listens); the long holds have jobs of their own:
 PLAIN (FX), KEEP four and eight bars (SEQ) and SYNC (SEL), so the FM-1 follows a MIDI clock; and while an effect
 sounds, a little picture of it moves in the header in time with the music. The bank has nine kits. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
@@ -441,7 +441,7 @@ STOP stops it. When the clock stops for a second, TEMPO stays where the clock le
 | A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, thirty-eight effects |
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
 | Stereo output | WIDTH (each slice placed by its kind, in two bands), a ping-pong echo, a stereo comb and room, PAN, UNISON |
-| The headphone jack's switch | The spread is whole on headphones and a third on the speaker, which may play one side only |
+| The headphone jack's switch | Stereo on headphones; with the jack empty the sound is folded to mono, because the built-in speaker plays the left channel only |
 | Audio in blocks of 128 frames, half the usual | A key reaches the sound one block sooner |
 | Flash that is read in place | The kits stay packed in the flash (695 KB of the megabyte) and are unpacked a piece at a time, so any slice of any section is ready at once and changing the kit or the section leaves no gap |
 
@@ -505,6 +505,14 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.1.1
+
+Measured on a real FM-1 (12-10, a microphone at its speaker, the jack empty): the built-in speaker plays the left
+channel only. With the jack empty the sound is now folded to mono, each side (L + R) / 2, gliding over a few ms when a
+plug goes in or out, so whatever sits to the right (PAN, the echo's right taps, UNISON's copies, a hat placed wide) is
+no longer lost or quieter on the speaker. Headphones keep the stereo. (4.1 gave the speaker a third of WIDTH, which on
+one channel only tilted the hits' levels by where they stood.)
 
 ## Changes in 4.1
 

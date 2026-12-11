@@ -322,6 +322,9 @@ static volatile uint32_t pk_over_n;      /* blocks that took too long */
 static volatile uint32_t pk_mark_t;      /* when a key was sent to the engine (plat_ticks24) ... */
 static volatile uint8_t pk_mark;
 static volatile uint32_t pk_wait;        /* ... and how long it waited for its block, in ticks */
+static volatile uint8_t pk_spk;          /* the built-in speaker plays: it has one channel (the left), so the sound is folded to
+                                          * mono for it; headphones get the stereo */
+static float pk_fold;                    /* the fold, glided: 0 stereo .. 0.5 mono */
 
 static void pk_job(uint32_t n) { pv_verb((int)n); }
 
@@ -343,10 +346,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         pk_job(n);                                   /* one core, or an empty room: here */
     pv_end(pk_l, pk_r, (int)n);
     for (i = 0; i < n; i++) {
-        float l, r;
+        float l, r, d;
         pk_gain += (gain - pk_gain) * 0.004f;
-        l = pk_l[i] * pk_gain;
-        r = pk_r[i] * pk_gain;
+        pk_fold += ((pk_spk ? 0.5f : 0.0f) - pk_fold) * 0.004f;
+        d = (pk_r[i] - pk_l[i]) * pk_fold;            /* mono: each side (l + r) / 2, so a sound panned right is not lost */
+        l = (pk_l[i] + d) * pk_gain;
+        r = (pk_r[i] - d) * pk_gain;
         lr[2 * i] = (int32_t)(l > 8388000.0f ? 8388000.0f : l < -8388000.0f ? -8388000.0f : l);
         lr[2 * i + 1] = (int32_t)(r > 8388000.0f ? 8388000.0f : r < -8388000.0f ? -8388000.0f : r);
     }
@@ -1779,8 +1784,8 @@ void app_frame(void)
 {
     uint32_t now = plat_ms();
 #ifndef PK_HOST_CLOCK
-    pv_spread(plat_headphones() == 0 ? 0.35f : 1.0f);   /* the speaker (it may play one side only): a third of WIDTH;
-                                                         * headphones, or a jack not read yet: all of it */
+    pk_spk = (uint8_t)(plat_headphones() == 0);      /* the speaker plays the left channel only (measured 12-10): mono for it;
+                                                      * headphones, or a jack not read yet: stereo */
 #endif
     pk_input(now);
     pk_watch(now);

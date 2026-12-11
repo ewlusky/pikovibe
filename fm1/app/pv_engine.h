@@ -94,8 +94,6 @@ void pv_main(int n);
 void pv_verb(int n);
 int pv_verb_busy(void);                  /* 0: the room is empty and pv_verb costs next to nothing */
 void pv_end(float *l, float *r, int n);  /* the block, about -1..1 */
-void pv_spread(float s);                 /* how much of WIDTH the sides get, 0..1: 1 (the default) on headphones, less on a
-                                         * speaker that may not play both sides */
 
 /* what the screen and the lights show; written by the audio side */
 enum { PV_TAPE_EMPTY, PV_TAPE_WAIT, PV_TAPE_PLAY, PV_TAPE_ADD };
