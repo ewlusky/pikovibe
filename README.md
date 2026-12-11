@@ -121,6 +121,8 @@ the tab line names its effect and says what it does. Then the four values, and t
 The Playground and the plugin open on the stage, in the device's place (the device is one key away: STAGE or Esc).
 Each part of it is one of the VIBE's own controls, and says which under it:
 
+![The stage of PIKOVIBE 2.4: ECHO held, the ghost's ROLL and REVERSE in pink](docs/stage.png)
+
 - **The kit** (encoder A): the arrows step through the kits; drag the name up or down, or scroll on it.
 - **The grooves A to D** (SHIFT + pads 13 to 16; OCT - and OCT + step through them) and **FILL** (K4, held: the fill
   plays while the mouse is down).
