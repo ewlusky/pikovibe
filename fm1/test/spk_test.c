@@ -44,11 +44,32 @@ static float rnd(unsigned *s)
     return (float)(*s >> 8) * (2.0f / 16777216.0f) - 1.0f;
 }
 
+/* drums, far too loud: kicks at 60 Hz and noise hits, n samples into buf; -> the loudest sample after the voice (99 when
+ * one is NaN) */
+static float drums(spk_voice_t *v, int n)
+{
+    unsigned seed = 12345u;
+    float top = 0.0f;
+    int i;
+    for (i = 0; i < n; i++) {
+        float t = (float)(i % 11025) / SR, e = expf(-t * 30.0f);
+        buf[i] = 0.9f * e * sinf(6.2831853f * 60.0f * t) + 1.2f * expf(-t * 80.0f) * rnd(&seed) * ((i / 11025) & 1 ? 1.0f : 0.3f);
+    }
+    spk_voice_block(v, buf, n);
+    for (i = 0; i < n; i++) {
+        float a = fabsf(buf[i]);
+        if (!(a == a))
+            top = 99.0f;
+        else if (a > top)
+            top = a;
+    }
+    return top;
+}
+
 int main(void)
 {
     static const float F[] = { 100, 200, 300, 400, 590, 1000, 4000, 12000 };
     static const double WANT[] = { -27.55, -3.99, 4.90, 5.38, 1.99, 6.13, 6.97, 7.00 };   /* the design, +7 dB in */
-    unsigned seed = 12345u;
     int i, k, n;
     double worst = 0.0;
     float top = 0.0f;
@@ -67,21 +88,15 @@ int main(void)
         check(fabs(g - 6.02) < 0.1, "a trim of 2 adds 6 dB once it has glided (dB, want)", g, 6.02);
     }
 
-    /* drums, far too loud: kicks at 60 Hz and noise hits; no sample goes over the ceiling, none is NaN */
-    n = (int)(6.0f * SR);
+    /* the caller's ceiling (MASTER short of the top): the same drums pass far over SV_CEIL, never over it */
     spk_voice_init(&v);
-    for (i = 0; i < n; i++) {
-        float t = (float)(i % 11025) / SR, e = expf(-t * 30.0f);
-        buf[i] = 0.9f * e * sinf(6.2831853f * 60.0f * t) + 1.2f * expf(-t * 80.0f) * rnd(&seed) * ((i / 11025) & 1 ? 1.0f : 0.3f);
-    }
-    spk_voice_block(&v, buf, n);
-    for (i = 0; i < n; i++) {
-        float a = fabsf(buf[i]);
-        if (!(a == a))
-            top = 99.0f;
-        else if (a > top)
-            top = a;
-    }
+    v.ceiling = 8.0f * SV_CEIL;
+    top = drums(&v, (int)(6.0f * SR));
+    check(top <= v.ceiling * 1.000001f && top > 1.5f * SV_CEIL, "a ceiling of the caller's, 8 times SV_CEIL: the drums pass far over SV_CEIL and never over it (max, ceiling)", (double)top, (double)v.ceiling);
+
+    /* the drums under SV_CEIL: no sample goes over the ceiling, none is NaN */
+    spk_voice_init(&v);
+    top = drums(&v, (int)(6.0f * SR));
     check(top <= SV_CEIL * 1.000001f && top > 0.8f * SV_CEIL, "drums 9 dB over: the loudest sample is at the ceiling, never over (max, ceiling)", (double)top, (double)SV_CEIL);
 
     /* and the gain comes back: 0.5 s after the loud part, a quiet 1 kHz is at its full gain again */

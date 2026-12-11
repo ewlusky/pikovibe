@@ -441,7 +441,7 @@ STOP stops it. When the clock stops for a second, TEMPO stays where the clock le
 | A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, thirty-eight effects |
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
 | Stereo output | WIDTH (each slice placed by its kind, in two bands), a ping-pong echo, a stereo comb and room, PAN, UNISON |
-| The headphone jack's switch | Stereo on headphones. With the jack empty, the built-in speaker (which plays the left channel only, nothing under about 280 Hz, and peaks at 560-700 Hz) gets the sound in mono with a voice of its own: the bass it cannot play taken out, the peak halved, 7 dB more and a limiter, each kit trimmed for it |
+| The headphone jack's switch | Stereo on headphones. With the jack empty, the built-in speaker (which plays the left channel only, nothing under about 280 Hz, and peaks at 560-700 Hz) gets the sound in mono with a voice of its own: the bass it cannot play taken out, the peak halved, 7 dB more and a limiter near the top of MASTER, each groove and fill trimmed for it |
 | Audio in blocks of 128 frames, half the usual | A key reaches the sound one block sooner |
 | Flash that is read in place | The kits stay packed in the flash (695 KB of the megabyte) and are unpacked a piece at a time, so any slice of any section is ready at once and changing the kit or the section leaves no gap |
 
@@ -517,13 +517,20 @@ recording the USB sound, which gets the sound as it is), the mono sound now goes
 
 - a high-pass at 270 Hz (4th order): what the speaker cannot play no longer uses up the room;
 - -5 dB at 590 Hz: half the bump (all of it would cost level where the speaker is strongest);
-- +7 dB, and a limiter that looks 1.45 ms ahead, so no sample is clipped and the drums keep their attack;
-- each kit's own trim for the speaker (-0.8 to +3.3 dB; bank.json `speaker_db`), measured through the speaker's
-  curve, so the bass-heavy kits (SCORPIO, APACHE, HERO, RJPASIN) come closer to the others there.
+- +7 dB, and a limiter that looks 1.45 ms ahead, so no sample is clipped and the drums keep their attack. The voice
+  comes before MASTER, so the limiter is set by MASTER: it only takes what would clip at the output, which happens
+  near the top of the pot. Short of it, the +7 dB and the trims come through whole and nothing pumps;
+- each groove and fill's own trim for the speaker (-3.2 to +6 dB; bank.json `speaker_db` for each section): what the
+  part loses through the speaker's curve against what the bank's parts usually lose is given back, so the speaker
+  keeps the balance the headphones have. A jazz groove that is mostly upright bass (BUMP B) loses 14 LU there and a
+  break with its cymbals 2. The kits, 2 LU apart on headphones, come out 1.8 LU apart through the speaker's curve
+  (without the trims: 4 LU, and the grooves 13).
 
-Measured through a model of the speaker fitted to the measurement, the kits come out about 4 LU louder on average, at
-the same MASTER. Headphones and the USB sound do not change. The voice is one header with no platform calls, for the
-other firmwares to copy.
+Checked on a real FM-1 with a microphone (an earlier build with one trim a kit and the limiter at a fixed level): the
+voice switches off for a USB recording, nothing goes over the ceiling, the high-pass costs nothing that was heard, and
+the speaker's curve predicts a groove's loss within about 1 LU for most kits. That build was 1 to 2 LU louder than
+4.1.1 at a third of MASTER because the limiter worked there; this one leaves it alone there. Headphones and the USB
+sound do not change. The voice is one header with no platform calls, for the other firmwares to copy.
 
 ## Changes in 4.1.1
 

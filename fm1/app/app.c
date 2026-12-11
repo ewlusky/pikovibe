@@ -330,7 +330,6 @@ static spk_voice_t pk_sv;                /* the speaker's voice (spk_voice.h): t
 static float pk_sv_buf[APP_BLOCK];
 static uint8_t pk_sv_on;                 /* pk_sv runs (else it starts afresh: its state would be stale) */
 static float pk_vmix;                    /* the voice's share, glided 0..1 */
-static volatile float pk_trim = 1.0f;    /* the kit's trim on the speaker (pv_kit_speaker), from the main loop */
 
 static void pk_job(uint32_t n) { pv_verb((int)n); }
 
@@ -338,7 +337,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i;
     int on2, sv = 0;
-    float gain = pk_quiet ? 0.0f : (float)master_q12 * (8300000.0f / 4096.0f);
+    float gain = pk_quiet ? 0.0f : (float)master_q12 * (8300000.0f / 4096.0f), gm;
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     if (pk_mark) {                                   /* a key's event is taken by this block */
@@ -360,7 +359,10 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
             spk_voice_init(&pk_sv);
             pk_sv_on = 1;
         }
-        pk_sv.trim_t = pk_trim;
+        pk_sv.trim_t = pv_speaker_trim();            /* the groove or fill that plays: its trim on the speaker */
+        gm = gain > pk_gain ? gain : pk_gain;        /* MASTER as it is or where it glides to, the louder: the voice runs
+                                                      * before it, so it limits only what would clip at the output */
+        pk_sv.ceiling = gm * 16.0f > 8300000.0f ? SV_CEIL * (8300000.0f / gm) : SV_CEIL * 16.0f;
         for (i = 0; i < n; i++)
             pk_sv_buf[i] = 0.5f * (pk_l[i] + pk_r[i]);
         spk_voice_block(&pk_sv, pk_sv_buf, (int)n);
@@ -1817,7 +1819,6 @@ void app_frame(void)
     pk_spk = (uint8_t)(plat_headphones() == 0);      /* the speaker plays the left channel only (measured 12-10): mono for it;
                                                       * headphones, or a jack not read yet: stereo */
 #endif
-    pk_trim = pv_kit_speaker(pv_ui.kit);             /* the kit that plays, on the speaker */
     pk_input(now);
     pk_watch(now);
     pk_speak(now);

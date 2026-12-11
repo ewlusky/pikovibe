@@ -504,14 +504,16 @@ def test_dice():
 
 def test_speaker():
     """The voice for the FM-1's built-in speaker (app/spk_voice.h, the jack empty) keeps its promises: spk_test.c
-    counts them. The bank gives each kit its trim on that speaker (pv_kit_t.spk_db10, -4 to +6 dB)."""
+    counts them. The bank gives each groove and fill its trim on that speaker (pv_brk_t.spk_db10, -6 to +6 dB)."""
     ok, lines = spktest()
     bad = [ln for ln in lines if ln.startswith("FAIL")]
-    trims = [k.spk_db10 for k in KITS]
-    ok = ok and not bad and len(trims) == len(KITS) and all(-40 <= t <= 60 for t in trims) and any(trims)
+    trims = [b.spk_db10 for b in BANK]
+    ok = ok and not bad and all(-60 <= t <= 60 for t in trims) and any(trims)
     say("speaker", ok, lines[-1] + (": " + "; ".join(bad) if bad else
-        " (the curve as designed, the trim, no sample over the ceiling, the limiter letting go, 64 samples late, no "
-        "denormals in silence); kit trims on the speaker " + " ".join(f"{t / 10:+.1f}" for t in trims) + " dB"))
+        " (the curve as designed, the trim, no sample over the ceiling, the ceiling the caller sets, the limiter "
+        "letting go, 64 samples late, no denormals in silence); the parts' trims on the speaker "
+        f"{min(trims) / 10:+.1f} to {max(trims) / 10:+.1f} dB, " +
+        ", ".join(f"{k.name} " + " ".join(f"{BANK[i].spk_db10 / 10:+.1f}" for i in k.sec) for k in KITS)))
 
 
 def beat_table(r, key, lo, hi):

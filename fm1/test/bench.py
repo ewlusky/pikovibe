@@ -32,6 +32,7 @@ class Break:
         self.kind = list(blob[off + 96:off + 112])
         self.weight = list(blob[off + 112:off + 128])
         self.env = list(blob[off + 128:off + 248])
+        self.spk_db10 = struct.unpack_from("<h", blob, off + 248)[0]    # its trim on the FM-1's built-in speaker
         self._blob = blob
         self._pcm = None
 
@@ -67,7 +68,6 @@ class Kit:
         self.sec = list(blob[off + 14:off + 14 + self.nsec])
         self.fill = list(blob[off + 18:off + 18 + self.nfill])
         self.bpm10 = struct.unpack_from("<H", blob, off + 20)[0]
-        self.spk_db10 = struct.unpack_from("<h", blob, off + 22)[0]     # its trim on the FM-1's built-in speaker
 
 
 def load_bank(path=BANK):

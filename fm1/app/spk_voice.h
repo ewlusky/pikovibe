@@ -10,14 +10,17 @@
  * at the FM-1's 44,117.647 Hz):
  *   1. a 4th-order Butterworth high-pass at 270 Hz: what the speaker cannot play only used up the headroom;
  *   2. -5 dB at 590 Hz (Q 2): half of the bump (all of it would cost level where the speaker is strongest);
- *   3. +7 dB (SV_MAKEUP), times the caller's trim (trim_t, linear: a kit's own, say), glided over 45 ms;
+ *   3. +7 dB (SV_MAKEUP), times the caller's trim (trim_t, linear: the part that plays, say), glided over 10 ms;
  *   4. a limiter that looks 64 samples (1.45 ms) ahead: the gain is set for each piece of 32 samples, never above
- *      what that piece and the next one need, and ramps in between, so no sample goes over SV_CEIL and none is
- *      clipped; it lets go with an 80 ms time constant.
+ *      what that piece and the next one need, and ramps in between, so no sample goes over the ceiling and none is
+ *      clipped; it lets go with an 80 ms time constant. The ceiling is SV_CEIL unless the caller sets its own
+ *      (ceiling): the voice runs before MASTER, so SV_CEIL times full volume's gain over the volume's gain now limits
+ *      only what would clip at the output, and leaves the sound alone at every volume short of the top.
  * Three biquads and a few compares a sample, one division every 32. The sound comes out 64 samples late.
  *
  *     spk_voice_t v;  spk_voice_init(&v);            (again whenever it was left unused: its state is stale)
  *     v.trim_t = 1.0f;                               (any time; it glides)
+ *     v.ceiling = SV_CEIL * full_gain / gain;        (any time; SV_CEIL until then)
  *     spk_voice_block(&v, mono, n);
  */
 #pragma once
@@ -28,7 +31,7 @@
 #define SV_CEIL 0.89f                     /* -1 dB */
 #define SV_MAKEUP 2.2387211f              /* +7 dB */
 #define SV_REL 0.0090257f                 /* the limiter letting go, a piece: 80 ms */
-#define SV_TRIM 0.00050358f               /* the trim's glide, a sample: 45 ms */
+#define SV_TRIM 0.0022641f                /* the trim's glide, a sample: 10 ms */
 
 /* b0, b1, b2, a1, a2 at 44,117.647 Hz (RBJ): high-pass 270 Hz Q 0.5412 and Q 1.3066 (Butterworth, 4th order),
  * peaking 590 Hz -5 dB Q 2 */
@@ -46,6 +49,7 @@ typedef struct {
     float need;                           /* the gain the piece now going out needs */
     float g, step, goal;                  /* the gain, its ramp a sample and where the ramp ends */
     float trim, trim_t;                   /* the caller's trim (linear) and where it glides to */
+    float ceiling;                        /* no sample goes over it (SV_CEIL, or the caller's) */
     float dn;                             /* +-1e-15 at the Nyquist rate, under everything: no filter state decays
                                            * into denormal numbers in silence (slow on some FPUs) */
 } spk_voice_t;
@@ -62,6 +66,7 @@ static inline void spk_voice_init(spk_voice_t *v)
     v->need = v->g = v->goal = 1.0f;
     v->step = 0.0f;
     v->trim = v->trim_t = 1.0f;
+    v->ceiling = SV_CEIL;
     v->dn = 1e-15f;
 }
 
@@ -92,7 +97,7 @@ static inline void spk_voice_block(spk_voice_t *v, float *x, int n)
         if (a > v->pk)
             v->pk = a;
         if (++v->c == SV_CH) {            /* a piece is in: the one before it goes out next, ramped to a gain that */
-            float need = v->pk > SV_CEIL ? SV_CEIL / v->pk : 1.0f;   /* suits it and this one */
+            float need = v->pk > v->ceiling ? v->ceiling / v->pk : 1.0f;   /* suits it and this one */
             float goal = v->goal + SV_REL * (1.0f - v->goal);
             if (goal > v->need)
                 goal = v->need;
