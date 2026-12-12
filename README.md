@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.4.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.5.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.2** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -60,6 +60,12 @@ noise.
 **2.4.1**: pulses at CLK IN slower than a sixteenth at 60 BPM are taken as quarter notes, as a hand taps them (the
 Playground's Pulse button on the rear): the tempo follows the taps. 2.4.0 read them as sixteenths, so a few taps on
 that button slowed the break to a quarter of their tempo (taps at 120 played it at 30).
+
+**2.5** gives the kits their highs back. Most parts are kept at 11,025 to 15,750 Hz so that nine kits fit, and so the
+air of the hats and cymbals over about half that rate was gone. The engine now rebuilds it as it plays, as the FM-1
+edition 4.2 does: noise over each part's cut, shaped by the level just under it so it comes and goes with each hat and
+crash, as loud in each slice as the recording's own top was there, and the same every time the slice plays. It moves
+with the tape (BEND and the tape tricks carry it along), and the sound under the cut does not change.
 
 ## The first minute
 
