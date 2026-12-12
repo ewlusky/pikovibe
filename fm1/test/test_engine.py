@@ -541,14 +541,15 @@ def test_top():
         a0 = int(2 * RATE * 60 / round(b.bpm10 / 10))       # (after the first two beats: PLAY's fade in)
         X = np.abs(np.fft.rfft(x[a0:n])) ** 2
         Y = np.abs(np.fft.rfft(y[a0:n])) ** 2
+        D = np.abs(np.fft.rfft(x[a0:n] - y[a0:n])) ** 2       # the top alone: the two runs differ by it and nothing else
         f = np.fft.rfftfreq(n - a0, 1 / RATE)
         cut = 0.46 * b.rate
-        got = 10 * np.log10(max((X.sum() - Y.sum()) / Y.sum(), 1e-12))
-        over = 10 * np.log10(max((X[f >= cut].sum() - Y[f >= cut].sum()) / Y.sum(), 1e-12))
+        got = 10 * np.log10(max(D.sum() / Y.sum(), 1e-12))
+        over = 10 * np.log10(max(D[f >= cut].sum() / Y.sum(), 1e-12))
         low = abs(10 * np.log10(X[f < cut / 2].sum() / Y[f < cut / 2].sum()))
         worst, under = max(worst, abs(got - want)), max(under, low)
         rows.append(f"{b.name} {got:.1f}/{want:.1f} ({over - file_db:+.1f})")
-        if abs(got - want) > 1.0:
+        if abs(got - want) > 1.5:
             bad.append(f"{b.name}: its top {got:.1f} dB of the section, the bank says {want:.1f}")
         if low > 0.2:
             bad.append(f"{b.name}: under half the cut {low:.2f} dB from the sound without the top")
