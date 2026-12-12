@@ -37,6 +37,16 @@ what a microphone at a real FM-1's speaker heard and the curve did not (kits.txt
 bank.json records each part's lufs_fm1 (on the speaker, before the trim) and speaker_db, and each kit's lufs_fm1 after
 the trims.
 
+A section kept under 22,050 Hz has lost its top, the air of its cymbals over the cut. The engine rebuilds it as it
+plays (pv_engine.c heads()): noise over the cut (0.46 of the section's rate, moved by the speed it is read at), under a
+ceiling as high as the file went (10 kHz for a 22,050 Hz file, falling to 16 kHz for a 44,100 Hz one), on the envelope
+of the octave under the cut, at a level for each slice. Each slice's level makes that noise as loud as the file's own
+top over the cut was in that slice, measured as the engine plays it (Hermite read at 1x, the same filters), in steps of
+2.5 dB: 3 bits a slice in pv_brk_t.top (0 none, 1..7 from the section's base, kept in flags), so a section's tops
+span 15 dB and a slice beyond that is moved to the nearest end. bank.json records each section's top (none, to 10
+kHz, full), its slices' codes (top_codes: n is -2 + 2.5 (n - 1) dB), how many were moved (top_moved) and how loud
+the file's own top over the cut was (top_db, of the whole: the engine's bench checks its rebuilt top against it).
+
 Two grooves of one kit that are near copies (the same drums, the same harmony, the same level) waste the room and make
 a SECTION change that nobody hears. Each kit's pairs of grooves are measured (mel bands, time-aligned; the chord
 content two beats at a time; the slices' kinds) and the near copies are named on the console and in bank.json
@@ -74,6 +84,9 @@ SPK_HZ = 350.0                 # loudness match: a small speaker's high-pass (12
 MATCH_DB = (-6.0, 3.0)         # ... and the most a kit is moved down, up
 SPK_TRIM = (-6.0, 6.0)         # the FM-1's built-in speaker: the most a part is trimmed down, up (spk_voice.h)
 BEAM = 8                       # ADPCM: paths the encoder keeps
+R_ENG = 44117.647              # the engine's rate on the FM-1 (the top's levels are measured as it plays them)
+TOP_G0, TOP_STEP = -2.0, 2.5   # the top: code 1's level (dB) and each code's step (pv_bank.h)
+TOP_N = 7                      # ... a slice's codes above none (3 bits), from the section's base up
 LPC_N, LPC_BLK, W_G1, W_G2 = 10, 256, 0.94, 0.6    # ... its noise weighting
 NEAR_MEL_DB = 5.0              # near copies: mel bands closer than this (dB, time-aligned, loud bins) ...
 NEAR_CHROMA = 0.04             # ... the chords two beats at a time closer than this (1 - cosine) ...
@@ -368,6 +381,95 @@ def adpcm_encode(pcm):
     return data, marks, np.array(dec, dtype=np.int16)
 
 
+def _resp_onepole_lp(z, a):
+    return a / (1.0 - (1.0 - a) * z)
+
+
+def _resp_butter_lp(f, rate, fc, qs):
+    """the engine's ceiling: RBJ low-pass biquads at fc, one a Q"""
+    z = np.exp(-1j * 2 * np.pi * f / rate)
+    h = np.ones_like(z)
+    w = 2 * math.pi * fc / rate
+    for q in qs:
+        al = math.sin(w) / (2 * q)
+        cs = math.cos(w)
+        b = np.array([(1 - cs) / 2, 1 - cs, (1 - cs) / 2]) / (1 + al)
+        a = np.array([1.0, -2 * cs / (1 + al), (1 - al) / (1 + al)])
+        h = h * (b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z)
+    return h
+
+
+def top_codes(dec, rate, hits, nsl, src, sr, gain_db):
+    """the top the engine rebuilds over a section's cut (pv_engine.c heads(): noise over the cut through two poles and
+    a ceiling, on the envelope of the octave under the cut, at the slice's level): (mode, 16 codes, the file's top over
+    the cut in dB of the whole file). Each slice's code makes that noise as loud as the file's own top over the cut was
+    in that slice, as the engine plays it at 1x."""
+    if rate >= 20000:
+        return 0, [0] * NSL, None
+    mode = 1 if sr < 44100 else 2                         # PV_TOP_10K, PV_TOP_FULL
+    rs = rate / R_ENG
+    n = int(round(len(dec) / rs))
+    x = dec.astype(np.float64) / 32768.0                  # the engine's read: Hermite, at rs a sample
+    p = np.arange(n) * rs
+    i = np.floor(p).astype(np.int64)
+    f = p - i
+    L = len(x)
+    ym, y0, y1, y2 = x[(i - 1) % L], x[i % L], x[(i + 1) % L], x[(i + 2) % L]
+    a = ((((0.5 * (y2 - ym) + 1.5 * (y0 - y1)) * f + (ym - 2.5 * y0 + 2.0 * y1 - 0.5 * y2)) * f
+          + 0.5 * (y1 - ym)) * f + y0)
+    ae = 1 - math.exp(-2 * math.pi * 0.23 * rs)
+    z = np.exp(-1j * 2 * np.pi * np.fft.rfftfreq(n))
+    v = np.abs(np.fft.irfft(np.fft.rfft(a) * (1 - _resp_onepole_lp(z, ae)), n))   # the octave under the cut, up
+    att, rel = 1 - math.exp(-1 / (0.0003 * R_ENG)), 1 - math.exp(-1 / (0.012 * R_ENG))
+    env = np.empty(n)
+    e = 0.0
+    for _ in range(2):                                     # twice round the loop: the seam's release is right
+        for k, vk in enumerate(v.tolist()):
+            e += (att if vk > e else rel) * (vk - e)
+            env[k] = e
+    fg = np.linspace(0, R_ENG / 2, 8193)                   # the noise's power through its filters (white, one of power)
+    zg = np.exp(-1j * 2 * np.pi * fg / R_ENG)
+    ac = 1 - math.exp(-2 * math.pi * 0.46 * rs)
+    hp = (1 - _resp_onepole_lp(zg, ac)) ** 2
+    ceil = (_resp_butter_lp(fg, R_ENG, 9000.0, (1.9319, 0.7071, 0.5176)) if mode == 1
+            else _resp_butter_lp(fg, R_ENG, 6500.0, (1.3066, 0.5412)))
+    pw = float(np.mean(np.abs(hp * ceil) ** 2))
+    whole = float(np.sum((src * 10 ** (gain_db / 20.0)) ** 2)) + 1e-30
+    S = np.fft.rfft(src * 10 ** (gain_db / 20.0))         # the file's own top over the cut
+    S[np.fft.rfftfreq(len(src), 1.0 / sr) < 0.46 * rate] = 0
+    top = np.fft.irfft(S, len(src))
+    codes = []
+    for s in range(nsl):
+        h0, h1 = hits[s], hits[s + 1] if s + 1 < nsl else len(dec)
+        o0, o1 = int(h0 / rs), int(h1 / rs)
+        t0, t1 = int(h0 * sr / rate), int(h1 * sr / rate)
+        if o1 <= o0 or t1 <= t0:
+            codes.append(0)
+            continue
+        want = float(np.mean(top[t0:t1] ** 2))
+        have = pw * float(np.mean(env[o0:o1] ** 2)) + 1e-30
+        c = int(round((10 * math.log10(want / have + 1e-30) - TOP_G0) / TOP_STEP)) + 1
+        codes.append(max(0, c))
+    top_db = 10 * math.log10(float(np.sum(top ** 2)) / whole + 1e-30)
+    return mode, (codes + codes)[:NSL] if nsl < NSL else codes, top_db
+
+
+def top_pack(codes):
+    """16 codes (0 none, n: TOP_G0 + TOP_STEP (n - 1) dB) -> (base, the 16 codes the bank keeps): a slice keeps 3 bits,
+    0 none or base..base + 6, so a section whose slices' tops are more than 15 dB apart has its farthest ones moved to
+    the nearest the window holds; the window is the one that moves them least (dB squared), the louder on a tie."""
+    on = [c for c in codes if c > 0]
+    if not on:
+        return 0, [0] * len(codes)
+    best = None
+    for lo in range(max(1, min(on)), max(1, max(on)) + 1):
+        err = sum((min(max(c, lo), lo + TOP_N - 1) - c) ** 2 for c in on)
+        if best is None or err <= best[0]:
+            best = (err, lo)
+    lo = min(31, best[1])
+    return lo, [0 if c <= 0 else min(max(c, lo), lo + TOP_N - 1) for c in codes]
+
+
 def find(name, dirs):
     for d in dirs:
         if os.path.isfile(os.path.join(d, name)):
@@ -589,13 +691,16 @@ def prepare(e, dirs, groove=None, match_db=0.0):
     if nsl < NSL:                                          # one bar: the second bar's slices are the first's again
         hits = hits + [h + len(pcm) for h in hits]
         cls, acc = cls + cls, acc + acc
+    top_mode, top_want, top_db = top_codes(dec, rate, hits, nsl, src, src_rate, gain_db)
+    top_base, top = top_pack(top_want)
     cols = np.array_split(np.abs(df), ENV_N)
     env = [int(min(255, round(255 * math.sqrt(float(c.max()))))) for c in cols]
     err = df - pcm.astype(np.float64) / 32768.0
     snr = 10 * math.log10(float(np.mean(df ** 2)) / max(1e-12, float(np.mean(err ** 2))))
     return {"e": e, "rate": rate, "len": len(pcm), "data": data, "marks": marks, "hits": hits, "cls": cls,
             "acc": acc, "env": env, "gain_db": gain_db, "held_db": held_db, "snr_db": snr, "pcm": dec, "raw": raw,
-            "out": y}
+            "out": y, "top_mode": top_mode if top_base else 0, "top_base": top_base, "top": top, "top_want": top_want,
+            "top_db": top_db}
 
 
 def groove_marks(y, rate, beats):
@@ -752,9 +857,11 @@ def main():
             blob.append(0)
         e = b["e"]
         rec = struct.pack("<12sIIIHHHBB", e["name"].encode()[:11], ad_off, b["len"], ck_off, b["rate"],
-                          int(round(e["bpm"] * 10)), len(b["marks"]), e["beats"], 1 if e["role"] == "FILL" else 0)
+                          int(round(e["bpm"] * 10)), len(b["marks"]), e["beats"],
+                          (1 if e["role"] == "FILL" else 0) | b["top_mode"] << 1 | b["top_base"] << 3)
         rec += struct.pack("<16I", *b["hits"]) + bytes(b["cls"]) + bytes(b["acc"]) + bytes(b["env"])
-        rec += struct.pack("<h", int(round(b["speaker_db"] * 10))) + bytes(6)
+        bits = sum((c - b["top_base"] + 1 if c else 0) << 3 * k for k, c in enumerate(b["top"]))
+        rec += struct.pack("<h", int(round(b["speaker_db"] * 10))) + bits.to_bytes(6, "little")
         assert len(rec) == brk_n, len(rec)
         table += rec
         nbytes = len(b["data"]) + 4 * len(b["marks"])
@@ -765,11 +872,14 @@ def main():
                         "gain_db": round(b["gain_db"], 1), "peaks_held_db": round(b["held_db"], 1),
                         "adpcm_snr_db": round(b["snr_db"], 1), "lufs_fm1": round(b["lufs_fm1"], 1),
                         "speaker_db": b["speaker_db"], "hits": b["hits"], "kinds": b["cls"],
-                        "weights": b["acc"]})
+                        "weights": b["acc"], "top": ["none", "to 10 kHz", "full"][b["top_mode"]],
+                        "top_codes": b["top"], "top_moved": sum(1 for c, w in zip(b["top"], b["top_want"]) if c != w),
+                        "top_db": None if b["top_db"] is None else round(b["top_db"], 1)})
         kinds = "".join(".KSH"[c] for c in b["cls"][: 2 * e["beats"]])
         print(f"{e['name']:11s} {e['bpm']:5.1f} bpm {b['rate']:5d} Hz (lost {e['loss_db']:5.1f} dB) {b['len']:6d} samples "
               f"{nbytes / 1024:6.1f} KB  gain {b['gain_db']:+5.1f} dB "
-              f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  speaker {b['speaker_db']:+4.1f} dB  {kinds}")
+              f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  speaker {b['speaker_db']:+4.1f} dB  {kinds}  top "
+              f"{''.join('%x' % min(15, c) for c in b['top'][: 2 * e['beats']])}")
     size = off + len(blob)
     hdr = struct.pack("<4sHHIHH", b"PVB2", nb, 10, size, nk, 0)
     os.makedirs(out, exist_ok=True)

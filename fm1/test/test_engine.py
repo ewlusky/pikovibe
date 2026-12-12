@@ -7,9 +7,12 @@ import sys
 
 import numpy as np
 
-from bench import BANK as BANKFILE, FM1, RATE, Run, corr, dicetest, load_bank, resample, spktest
+import json
+
+from bench import BANK as BANKFILE, FM1, RATE, Run, corr, dicetest, load_bank, notop, resample, spktest
 
 BANK, KITS = load_bank()
+NOTOP = notop()                                              # the bank without its rebuilt tops, for the playhead
 GROOVES = [i for i, b in enumerate(BANK) if b.sect >= 0]
 DRY = "set GHOST 0\nset DRIVE 0\nset AGE 0\nset WIDTH 0\n"
 # what the eleven black keys hold in a fresh scene (pv_map.h PV_KEYS); a script names a key by its number or its effect
@@ -111,7 +114,7 @@ def test_playhead_plain():
     tot = 0
     for i in GROOVES:
         b = BANK[i]
-        ok, bad, jump, _, worst = follow(Run(start(i) + "wait 16b\n", block=32))
+        ok, bad, jump, _, worst = follow(Run(start(i) + "wait 16b\n", block=32, bank=NOTOP))
         tot += ok
         if bad or jump > (4 if b.beats == 4 else 0) or ok < 1000:
             return say("playhead, plain", False, f"{b.name}: {bad} windows off, {jump} jumps, worst match {worst:.2f}")
@@ -152,7 +155,7 @@ wait 4b
 
 def test_playhead_played():
     """Keys, REVERSE, ROLL, a change of section, BEND and STOP: the playhead goes where the sound goes."""
-    r = Run(start(0) + PLAYED, block=32)
+    r = Run(start(0) + PLAYED, block=32, bank=NOTOP)
     ok, bad, jump, quiet, worst = follow(r)
     share = ok / max(1, ok + bad)
     say("playhead, played", share >= 0.985 and ok > 5000,
@@ -161,7 +164,7 @@ def test_playhead_played():
 
 def test_playhead_ghost():
     """The ghost all in, every tape trick allowed, colours off: the playhead still shows where the sound is."""
-    r = Run(start(0, "set GHOST 100\nset COLORS 0\nseed 7\n") + "wait 64b\n", block=32)
+    r = Run(start(0, "set GHOST 100\nset COLORS 0\nseed 7\n") + "wait 64b\n", block=32, bank=NOTOP)
     grain = (1 << PADS.index("STRETCH")) | (1 << PADS.index("SCRATCH"))
     ok, bad, jump, quiet, worst = follow(r, skip_pads=grain)
     share = ok / max(1, ok + bad)
@@ -516,6 +519,42 @@ def test_speaker():
         ", ".join(f"{k.name} " + " ".join(f"{BANK[i].spk_db10 / 10:+.1f}" for i in k.sec) for k in KITS)))
 
 
+def test_top():
+    """The top the engine rebuilds over a section's cut (pv_brk_t.top, 4.2): on every groove it is as loud as the
+    file's own top over the cut was (bank.json top_db, of the whole: what prep_bank measured as the engine plays it),
+    and the sound under the cut is the sound without it. (That the same slice has the same top every time round is
+    what reset, pattern, keys, odds and library hold: they play the bank with its tops.)"""
+    info = json.load(open(FM1 + "/bank/bank.json"))["breaks"]
+    bad, rows, worst, under = [], [], 0.0, 0.0
+    for i in GROOVES:
+        b = BANK[i]
+        want = info[i]["top_db"]
+        if not b.top_mode or want is None or not any(b.top):
+            bad.append(f"{b.name} has no top")
+            continue
+        x = Run(start(i) + "wait 18b\n").mono
+        y = Run(start(i) + "wait 18b\n", bank=NOTOP).mono
+        n = min(len(x), len(y))
+        a0 = int(2 * RATE * 60 / round(b.bpm10 / 10))       # (after the first two beats: PLAY's fade in)
+        X = np.abs(np.fft.rfft(x[a0:n])) ** 2
+        Y = np.abs(np.fft.rfft(y[a0:n])) ** 2
+        f = np.fft.rfftfreq(n - a0, 1 / RATE)
+        cut = 0.46 * b.rate
+        top = (X[f >= cut].sum() - Y[f >= cut].sum()) / Y.sum()
+        got = 10 * np.log10(max(top, 1e-12))
+        low = abs(10 * np.log10(X[f < cut / 2].sum() / Y[f < cut / 2].sum()))
+        worst, under = max(worst, abs(got - want)), max(under, low)
+        rows.append(f"{b.name} {got:.1f}/{want:.1f}")
+        if abs(got - want) > 1.5:
+            bad.append(f"{b.name}: its top {got:.1f} dB of the whole, the file's {want:.1f}")
+        if low > 0.2:
+            bad.append(f"{b.name}: under half the cut {low:.2f} dB from the sound without the top")
+    say("top", not bad,
+        f"{len(rows)} grooves: the rebuilt top within {worst:.1f} dB of the file's own top over the cut, the sound under "
+        f"half the cut within {under:.2f} dB of the sound without it; top dB of the whole, engine/file: " + ", ".join(rows)
+        + ("; " + "; ".join(bad) if bad else ""))
+
+
 def beat_table(r, key, lo, hi):
     """for the beats lo..hi-1 since PLAY (two steps each): was black key `key`'s effect on (1, 0; -1: it changed in the
     middle of the beat, or the beat is not there). Read from the third block of the beat on: a lock answers a beat one
@@ -748,7 +787,7 @@ def test_sections():
     big = max(KITS, key=lambda k: k.nsec)                  # the kit with the most grooves (three, or four)
     small = next(k for k in KITS if k.nsec == 2)
     r = Run(start(big.sec[0]) + "wait 2.3b\nset SECT 1\nwait 3.9b\nset SECT 2\nwait 5.1b\n" + ("set SECT 3\n" if big.nsec > 3 else "")
-            + f"wait 9b\nset KIT {small.index}\nwait 4.1b\n", block=32)
+            + f"wait 9b\nset KIT {small.index}\nwait 4.1b\n", block=32, bank=NOTOP)
     t = r.t
     ch = np.flatnonzero((np.diff(t["sect"]) != 0) | (np.diff(t["kit"]) != 0)) + 1
     landed = [(int(t["steps"][k]), int(t["kit"][k]), int(t["sect"][k])) for k in ch]
@@ -796,7 +835,7 @@ def test_fill():
     kit = KITS[0]
     a, b, fl = kit.sec[0], kit.sec[1], kit.fill[0]
     # tapped in step 18 (the bar's third), for less than a step
-    r = Run(start(a) + "wait 9.3b\nfill on\nwait 0.1b\nfill off\nwait 6.6b\n", block=32)
+    r = Run(start(a) + "wait 9.3b\nfill on\nwait 0.1b\nfill off\nwait 6.6b\n", block=32, bank=NOTOP)
     p = step_brk(r.t, 0, 32)
     tapped = all(p[s] == (fl if 19 <= s < 24 else a) for s in p) and set(range(1, 31)) <= set(p)
     ks = new_steps(r.t)
@@ -894,7 +933,8 @@ def kept_rows(row):
 def rule_run(fx, sets="", brk=0, bars=8, seed=7, extra="", head=""):
     """the rule locked on the first key from the first step on: (the run, a row a step: step, slice, section, dice, rat)"""
     ks = "".join(f"kset 1 {k} {v}\n" for k, v in (sets.items() if isinstance(sets, dict) else []))
-    r = Run(DRY + "set DRIFT 0\n" + sel(brk) + f"seed {seed}\nfx 1 {fx}\n{ks}lock 1\n{extra}store\nreset\n{head}play\nwait {bars * 4}b\n", block=32)
+    r = Run(DRY + "set DRIFT 0\n" + sel(brk) + f"seed {seed}\nfx 1 {fx}\n{ks}lock 1\n{extra}store\nreset\n{head}play\nwait {bars * 4}b\n",
+            block=32, bank=NOTOP)
     row = step_rows(r)
     rows = [(g,) + row[g] for g in range(bars * 8)]
     return r, rows
@@ -1010,7 +1050,7 @@ def test_rules():
         if not acts:
             bad.append(f"{fx}: it changes nothing")
     # the sound: at the playhead, as loud as the groove, never a gap
-    plain = Run(start(amen.sec[0]) + "wait 64b\n", block=32)
+    plain = Run(start(amen.sec[0]) + "wait 64b\n", block=32, bank=NOTOP)
     ref = rms_db(plain.mono)
     lv, share = {}, {}
     for fx, (r, rows) in table.items():
@@ -1187,7 +1227,7 @@ def test_autofill():
     # EVERY 4 BARS, each SIZE: the last quarter, half and whole of every fourth bar, and nowhere else
     sizes = []
     for size, n in ((0, 2), (1, 4), (2, 8)):
-        r = Run(start(a, f"set FEVERY 2\nset FSIZE {size}\n") + "wait 49b\n", block=32)
+        r = Run(start(a, f"set FEVERY 2\nset FSIZE {size}\n") + "wait 49b\n", block=32, bank=NOTOP)
         p = step_brk(r.t, 0, 96)
         sizes.append(all(p[s] == (fl if s % 32 >= 32 - n else a) for s in p) and set(range(1, 95)) <= set(p))
         if size == 1:
@@ -1333,7 +1373,7 @@ def test_qa_nofill_tap():
         f"{hit} of the six taps, and on none of the {int((~near).sum())} steps away from them: {outside == 0}")
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_keys, test_dice, test_speaker, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_controls, test_library, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_autofill, test_blocks, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 

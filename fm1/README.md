@@ -16,8 +16,8 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.2 (the change list is at the end): a voice of its own for the FM-1's built-in speaker, stereo by the
-kind of each slice on headphones, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
+This is version 4.2 (the change list is at the end): the cymbals' air rebuilt over every part kept at a low rate, a
+voice of its own for the FM-1's built-in speaker, stereo by the kind of each slice on headphones, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
 sound so that it is heard (a test turns every one of the 114 and listens); the long holds have jobs of their own:
 PLAIN (FX), KEEP four and eight bars (SEQ) and SYNC (SEL), so the FM-1 follows a MIDI clock; and while an effect
 sounds, a little picture of it moves in the header in time with the music. The bank has nine kits. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
@@ -438,7 +438,7 @@ STOP stops it. When the clock stops for a second, TEMPO stays where the clock le
 | The board has | PIKOVIBE uses it for |
 |---|---|
 | Key velocity and pressure, read from the key matrix with no change to the hardware (20 of the 27 keys) | Slices that answer how hard they are hit; eight effect keys that answer how hard they are leant on |
-| A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, thirty-eight effects |
+| A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, thirty-eight effects, the top of each part rebuilt over its cut as it plays |
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
 | Stereo output | WIDTH (each slice placed by its kind, in two bands), a ping-pong echo, a stereo comb and room, PAN, UNISON |
 | The headphone jack's switch | Stereo on headphones. With the jack empty, the built-in speaker (which plays the left channel only, nothing under about 280 Hz, and peaks at 560-700 Hz) gets the sound in mono with a voice of its own: the bass it cannot play taken out, the peak halved, 7 dB more and a limiter near the top of MASTER, each groove and fill trimmed for it |
@@ -507,6 +507,16 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
 
 ## Changes in 4.2
+
+**The highs rebuilt.** Most parts are kept at 11,025 to 15,750 Hz to fit nine kits in the flash, so everything over
+about half that rate was gone: the air of the hats and cymbals, 10 to 22 dB under the whole of each part but what makes
+a break sound open. The engine now puts it back as it plays: noise over the part's cut (which moves with the speed the
+tape is read at, so BEND and the tape tricks carry it along), under a ceiling as high as the recording went, shaped by
+the level of the octave just under the cut, so it comes and goes with each hat and crash. Each slice has its own level
+(three bits in a spare corner of its section's entry, so the bank is not a byte bigger), set by tools/prep_bank.py to
+make the rebuilt top as loud as the recording's own top was in that slice, measured as the engine plays it; the bench
+checks every groove's against the recording's. A slice's top is the same noise every time it plays, as a recorded top
+would be, so RESET, KEEP and the patterns repeat to the sample. Picked by ear, on an A/B of every kit.
 
 **A voice for the built-in speaker.** Measured on a real FM-1 (a microphone 15 cm in front of it, the jack empty, against
 its own USB sound): the speaker plays nothing useful under about 280 Hz (-22 dB at 300 Hz, -8 dB at 400), is level from
