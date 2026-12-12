@@ -16,8 +16,8 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.1.1 (the change list is at the end): stereo by the kind of each slice on headphones, mono on the
-built-in speaker, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
+This is version 4.2 (the change list is at the end): a voice of its own for the FM-1's built-in speaker, stereo by the
+kind of each slice on headphones, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
 sound so that it is heard (a test turns every one of the 114 and listens); the long holds have jobs of their own:
 PLAIN (FX), KEEP four and eight bars (SEQ) and SYNC (SEL), so the FM-1 follows a MIDI clock; and while an effect
 sounds, a little picture of it moves in the header in time with the music. The bank has nine kits. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
@@ -441,7 +441,7 @@ STOP stops it. When the clock stops for a second, TEMPO stays where the clock le
 | A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, thirty-eight effects |
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
 | Stereo output | WIDTH (each slice placed by its kind, in two bands), a ping-pong echo, a stereo comb and room, PAN, UNISON |
-| The headphone jack's switch | Stereo on headphones; with the jack empty the sound is folded to mono, because the built-in speaker plays the left channel only |
+| The headphone jack's switch | Stereo on headphones. With the jack empty, the built-in speaker (which plays the left channel only, nothing under about 280 Hz, and peaks at 560-700 Hz) gets the sound in mono with a voice of its own: the bass it cannot play taken out, the peak halved, 7 dB more and a limiter near the top of MASTER, each groove and fill trimmed for it |
 | Audio in blocks of 128 frames, half the usual | A key reaches the sound one block sooner |
 | Flash that is read in place | The kits stay packed in the flash (695 KB of the megabyte) and are unpacked a piece at a time, so any slice of any section is ready at once and changing the kit or the section leaves no gap |
 
@@ -505,6 +505,35 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.2
+
+**A voice for the built-in speaker.** Measured on a real FM-1 (a microphone 15 cm in front of it, the jack empty, against
+its own USB sound): the speaker plays nothing useful under about 280 Hz (-22 dB at 300 Hz, -8 dB at 400), is level from
+about 450 Hz with a bump of +9 dB at 560-700 Hz, and nothing limits it. A break's loudest part is its kick and bass,
+under 300 Hz, so on the speaker most of the level went into sound nobody heard. With the jack empty (and no computer
+recording the USB sound, which gets the sound as it is), the mono sound now goes through
+[app/spk_voice.h](app/spk_voice.h):
+
+- a high-pass at 270 Hz (4th order): what the speaker cannot play no longer uses up the room;
+- -5 dB at 590 Hz: half the bump (all of it would cost level where the speaker is strongest);
+- +7 dB, and a limiter that looks 1.45 ms ahead, so no sample is clipped and the drums keep their attack. The voice
+  comes before MASTER, so the limiter is set by MASTER: it only takes what would clip at the output, which happens
+  near the top of the pot. Short of it, the +7 dB and the trims come through whole and nothing pumps;
+- each groove and fill's own trim for the speaker (-3.2 to +6 dB; bank.json `speaker_db` for each section): what the
+  part loses through the speaker's curve against what the bank's parts usually lose is given back, so the speaker
+  keeps the balance the headphones have. A jazz groove that is mostly upright bass (BUMP B) loses 14 LU there and a
+  break with its cymbals 2. The kits, 2 LU apart on headphones, come out 1.8 LU apart through the speaker's curve
+  (without the trims: 4 LU, and the grooves 13).
+
+Checked on a real FM-1 with a microphone 15 cm from the speaker, every kit at its own tempo, at a third of MASTER:
+4.2 is 2.9 LU (AMEN) to 8.7 LU (BUMP) louder than 4.1.1, the most where the speaker lost the most, and nothing is
+limited at that volume. Through the speaker the kits are 2.9 LU apart (leaving out RJPASIN, whose takes varied by
+2.7 LU), as in the USB recording (2.8); without the voice they were 8.9 apart. The speaker's curve predicted each
+groove's loss within about 1 LU for most kits; where the microphone heard more, it decides (kits.txt `spk=`): BUMP's
+A, 2.3 LU under in two rounds, gets 2 dB more, and RJPASIN's A, about 2 LU over, 2 dB less. The voice switches off for a USB recording, and the high-pass costs nothing that was heard.
+Headphones and the USB sound do not change. The voice is one header with no platform calls, for the other firmwares
+to copy.
 
 ## Changes in 4.1.1
 

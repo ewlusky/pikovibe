@@ -6,7 +6,8 @@
 
 kits.txt names the kits and, under each, its sections:
     KIT NAME [loss=DB]
-    A     FILE  [bpm=N] [from=BEAT] [rate=HZ|auto] [loss=DB]  a groove: two bars (8 beats, 16 eighth-note slices)
+    A     FILE  [bpm=N] [from=BEAT] [rate=HZ|auto] [loss=DB] [spk=DB]
+                                                              a groove: two bars (8 beats, 16 eighth-note slices)
     B     FILE  ... [beats=4]                                 up to four grooves, A to D; beats=4 (or _beats4 in the
                                                               file's name): one bar, kept once and played twice
     FILL  FILE  [bpm=N] [from=BEAT] [lead=BEATS]              a fill: one bar (4 beats); lead: that many beats of the
@@ -25,6 +26,16 @@ The kits are matched by loudness: each kit's sections (A to D) are measured (BS.
 small speaker's 350 Hz high-pass, and the whole kit is moved (one gain for all its sections and fills, so its build-up
 from A to D stays) to the kits' median of the mean of the two. bank.json records each kit's lufs, lufs_speaker and
 match_db.
+
+On the FM-1's own speaker (the jack empty: app/spk_voice.h) a part made of bass still comes out far quieter, because
+the speaker plays nothing under about 280 Hz: a jazz groove that is an upright bass loses 14 LU there, a break with
+its cymbals 2. So every groove and fill is measured once more as that speaker plays it (its response as measured on a
+real FM-1, after the voice), and what it loses there against what the bank's parts usually lose is given back: a trim,
+-6 to +6 dB, that the firmware applies on the speaker only (pv_brk_t.spk_db10, in tenths of a dB). The speaker then
+keeps the balance the headphones have, kit against kit and groove against groove. A line's spk=DB adds to its trim
+what a microphone at a real FM-1's speaker heard and the curve did not (kits.txt says when and how it was measured).
+bank.json records each part's lufs_fm1 (on the speaker, before the trim) and speaker_db, and each kit's lufs_fm1 after
+the trims.
 
 Two grooves of one kit that are near copies (the same drums, the same harmony, the same level) waste the room and make
 a SECTION change that nobody hears. Each kit's pairs of grooves are measured (mel bands, time-aligned; the chord
@@ -61,6 +72,7 @@ RATES = (11025, 12600, 13230, 14700, 15750, 17640, 18375, 18900, 22050)
 LOSS_DB = -8.75               # rate=auto: the A-weighted energy a section may lose above its new Nyquist frequency
 SPK_HZ = 350.0                 # loudness match: a small speaker's high-pass (12 dB an octave)
 MATCH_DB = (-6.0, 3.0)         # ... and the most a kit is moved down, up
+SPK_TRIM = (-6.0, 6.0)         # the FM-1's built-in speaker: the most a part is trimmed down, up (spk_voice.h)
 BEAM = 8                       # ADPCM: paths the encoder keeps
 LPC_N, LPC_BLK, W_G1, W_G2 = 10, 256, 0.94, 0.6    # ... its noise weighting
 NEAR_MEL_DB = 5.0              # near copies: mel bands closer than this (dB, time-aligned, loud bins) ...
@@ -394,7 +406,7 @@ def parse_list(path):
         kit = kits[-1]
         fill = role == "FILL"
         e = {"role": role, "kit": kit["name"], "file": ln[1], "rate": 22050, "from": 0.0, "beats": 4 if fill else 8,
-             "bpm": None, "lead": 0.0, "loss": kit["loss"]}
+             "bpm": None, "lead": 0.0, "loss": kit["loss"], "spk": 0.0}
         e["name"] = (kit["name"] + " " + (role if not fill else "FILL%d" % (len(kit["fills"]) + 1)))[:11]
         m = re.search(r"_bpm(\d+)", ln[1])
         if m:
@@ -404,8 +416,8 @@ def parse_list(path):
             e["beats"] = 4                                 # a groove of one bar is kept once and played twice
         for kv in ln[2:]:
             k, v = kv.split("=")
-            if k not in ("bpm", "from", "lead", "rate", "beats", "loss"):
-                raise SystemExit(f"{path}: {kv}: bpm=, from=, lead=, rate=, beats= or loss=")
+            if k not in ("bpm", "from", "lead", "rate", "beats", "loss", "spk"):
+                raise SystemExit(f"{path}: {kv}: bpm=, from=, lead=, rate=, beats=, loss= or spk=")
             if k == "rate" and v == "auto":
                 e[k] = "auto"
             else:
@@ -479,12 +491,29 @@ def loud_blocks(y, rate, speaker=False):
     speaker's high-pass): the loop is filtered round its seam, in the frequency domain"""
     f = np.fft.rfftfreq(len(y), 1.0 / rate)
     h = _biquad_resp(f, rate, "shelf", 1681.974, 0.7072, 3.9998) * _biquad_resp(f, rate, "hp", 38.135, 0.5003)
-    if speaker:
+    if speaker == "fm1":
+        h = h * fm1_speaker(f)
+    elif speaker:
         h = h * (f ** 2 / np.sqrt(f ** 4 + SPK_HZ ** 4))
     k = np.fft.irfft(np.fft.rfft(y) * h, len(y))
     n, hop = int(0.4 * rate), int(0.1 * rate)
     kk = np.concatenate([k, k[:n]])
     return [2.0 * float(np.mean(kk[i:i + n] ** 2)) for i in range(0, len(y), hop)]
+
+
+def fm1_speaker(f):
+    """|H| of the FM-1's built-in speaker as measured on a real one (12-10: a 5th-order Butterworth high-pass at 536 Hz,
+    +9.1 dB at 576 Hz Q 2.2, a 4th-power low-pass at 7.4 kHz), after spk_voice.h's voice (a 4th-order Butterworth
+    high-pass at 270 Hz, -5 dB at 590 Hz Q 2)"""
+    f = np.maximum(f, 1e-3)
+
+    def hp(fc, n):
+        return 1.0 / np.sqrt(1.0 + (fc / f) ** (2 * n))
+
+    def peak(f0, g, q):
+        a, w = 10 ** (g / 40.0), f / f0
+        return np.sqrt(((1 - w * w) ** 2 + (w * a / q) ** 2) / ((1 - w * w) ** 2 + (w / (a * q)) ** 2))
+    return hp(536.0, 5) * peak(576.0, 9.1, 2.2) / np.sqrt(1.0 + (f / 7400.0) ** 4) * hp(270.0, 4) * peak(590.0, -5.0, 2.0)
 
 
 def lufs(blocks):
@@ -692,7 +721,17 @@ def main():
         ksum.append({"name": kit["name"], "sections": [brs[i]["e"]["role"] for i in secs], "fills": len(fills),
                      "bpm": kit["sections"][0]["bpm"], "lufs": round(lufs(bl), 1), "lufs_speaker": round(lufs(bs), 1),
                      "match_db": kit["match_db"], "pairs": kit["pairs"],
-                     "near_copies": [p["pair"] for p in kit["near"]]})
+                     "near_copies": [p["pair"] for p in kit["near"]], "secs": secs})
+    for b in brs:                                          # each part on the FM-1's speaker: what it loses there
+        b["lufs"] = lufs(loud_blocks(b["out"], b["rate"]))
+        b["lufs_fm1"] = lufs(loud_blocks(b["out"], b["rate"], speaker="fm1"))
+    usual = float(np.median([b["lufs_fm1"] - b["lufs"] for b in brs]))
+    for b in brs:                                          # and its trim there (pv_brk_t.spk_db10)
+        b["speaker_db"] = round(min(SPK_TRIM[1], max(SPK_TRIM[0], usual - (b["lufs_fm1"] - b["lufs"]) + b["e"]["spk"])), 1)
+    for k in ksum:
+        secs = k.pop("secs")
+        k["lufs_fm1"] = round(lufs(sum(([p * 10 ** (brs[i]["speaker_db"] / 10.0) for p in
+                                         loud_blocks(brs[i]["out"], brs[i]["rate"], speaker="fm1")] for i in secs), [])), 1)
     nb, nk = len(brs), len(kits)
     if nb > 255:
         raise SystemExit("255 sections at most")
@@ -714,7 +753,8 @@ def main():
         e = b["e"]
         rec = struct.pack("<12sIIIHHHBB", e["name"].encode()[:11], ad_off, b["len"], ck_off, b["rate"],
                           int(round(e["bpm"] * 10)), len(b["marks"]), e["beats"], 1 if e["role"] == "FILL" else 0)
-        rec += struct.pack("<16I", *b["hits"]) + bytes(b["cls"]) + bytes(b["acc"]) + bytes(b["env"]) + bytes(8)
+        rec += struct.pack("<16I", *b["hits"]) + bytes(b["cls"]) + bytes(b["acc"]) + bytes(b["env"])
+        rec += struct.pack("<h", int(round(b["speaker_db"] * 10))) + bytes(6)
         assert len(rec) == brk_n, len(rec)
         table += rec
         nbytes = len(b["data"]) + 4 * len(b["marks"])
@@ -723,12 +763,13 @@ def main():
                         "from": e["from"], "beats": e["beats"], "rate": b["rate"], "samples": b["len"],
                         "seconds": round(b["len"] / b["rate"], 3), "bytes": nbytes, "loss_db": e["loss_db"],
                         "gain_db": round(b["gain_db"], 1), "peaks_held_db": round(b["held_db"], 1),
-                        "adpcm_snr_db": round(b["snr_db"], 1), "hits": b["hits"], "kinds": b["cls"],
+                        "adpcm_snr_db": round(b["snr_db"], 1), "lufs_fm1": round(b["lufs_fm1"], 1),
+                        "speaker_db": b["speaker_db"], "hits": b["hits"], "kinds": b["cls"],
                         "weights": b["acc"]})
         kinds = "".join(".KSH"[c] for c in b["cls"][: 2 * e["beats"]])
         print(f"{e['name']:11s} {e['bpm']:5.1f} bpm {b['rate']:5d} Hz (lost {e['loss_db']:5.1f} dB) {b['len']:6d} samples "
               f"{nbytes / 1024:6.1f} KB  gain {b['gain_db']:+5.1f} dB "
-              f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  {kinds}")
+              f"peaks -{b['held_db']:4.1f} dB  ADPCM SNR {b['snr_db']:4.1f} dB  speaker {b['speaker_db']:+4.1f} dB  {kinds}")
     size = off + len(blob)
     hdr = struct.pack("<4sHHIHH", b"PVB2", nb, 10, size, nk, 0)
     os.makedirs(out, exist_ok=True)
@@ -741,7 +782,8 @@ def main():
         f.write("\n")
     for k in ksum:
         print(f"{k['name']:9s} {' '.join(k['sections'])}{' + FILL' * k['fills']:14s} {k['bytes'] / 1024:6.1f} KB  "
-              f"{k['lufs']:5.1f} LUFS ({k['lufs_speaker']:5.1f} on a small speaker), moved {k['match_db']:+5.2f} dB")
+              f"{k['lufs']:5.1f} LUFS ({k['lufs_speaker']:5.1f} on a small speaker), moved {k['match_db']:+5.2f} dB, "
+              f"on the FM-1's speaker {k['lufs_fm1']:5.1f} with its parts' trims")
     print(f"bank: {nk} kits, {nb} sections, {size} bytes ({size / 1024:.1f} KB), "
           f"{sum(s['seconds'] for s in summary):.1f} s")
     for name, p in nears:

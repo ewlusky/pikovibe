@@ -32,6 +32,7 @@ class Break:
         self.kind = list(blob[off + 96:off + 112])
         self.weight = list(blob[off + 112:off + 128])
         self.env = list(blob[off + 128:off + 248])
+        self.spk_db10 = struct.unpack_from("<h", blob, off + 248)[0]    # its trim on the FM-1's built-in speaker
         self._blob = blob
         self._pcm = None
 
@@ -103,6 +104,18 @@ def dicetest():
     cc = os.environ.get("CC", "cc")
     subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wdouble-promotion", "-Wfloat-conversion", "-o", exe,
                     os.path.join(HERE, "dicetest.c")], check=True)
+    p = subprocess.run([exe], capture_output=True)
+    return p.returncode == 0, p.stdout.decode().strip().split("\n")
+
+
+def spktest():
+    """The built-in speaker's voice (spk_test.c on app/spk_voice.h, with the engine's flags): -> (every promise held,
+    its lines)."""
+    os.makedirs(BUILD, exist_ok=True)
+    exe = os.path.join(BUILD, "spk_test")
+    cc = os.environ.get("CC", "cc")
+    subprocess.run([cc, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-Wdouble-promotion", "-Wfloat-conversion", "-o", exe,
+                    os.path.join(HERE, "spk_test.c"), "-lm"], check=True)
     p = subprocess.run([exe], capture_output=True)
     return p.returncode == 0, p.stdout.decode().strip().split("\n")
 

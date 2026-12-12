@@ -37,7 +37,10 @@ typedef struct {
     uint8_t  kind[PV_NSL];               /* 0 rest, 1 kick, 2 snare, 3 hat */
     uint8_t  weight[PV_NSL];             /* how loud the slice is, 0..255 */
     uint8_t  env[PV_ENV_N];              /* the outline for the screen */
-    uint8_t  pad[8];
+    int16_t  spk_db10;                   /* its trim on the FM-1's built-in speaker (spk_voice.h), tenths of a dB: the
+                                          * speaker plays nothing under ~280 Hz, so a part it loses more of than the
+                                          * bank's usual gets more (0 in a bank made before 4.2) */
+    uint8_t  pad[6];
 } pv_brk_t;
 
 #define PV_BRK_FILL 1u

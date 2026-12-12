@@ -12,6 +12,7 @@
  * is pv_map.h's: the buttons' table (PV_BUTTONS) sends every press through pk_act, the one place an action is done,
  * and the knobs' table (PV_KNOBS) through pk_turn. */
 #include "pv_engine.h"
+#include "spk_voice.h"                 /* the built-in speaker's voice */
 
 /* ----------------------------------------------------------------- scenes --- */
 /* what marks the saved scenes as this version's. Another count of settings, or another meaning for one (3.1: the
@@ -325,14 +326,18 @@ static volatile uint32_t pk_wait;        /* ... and how long it waited for its b
 static volatile uint8_t pk_spk;          /* the built-in speaker plays: it has one channel (the left), so the sound is folded to
                                           * mono for it; headphones get the stereo */
 static float pk_fold;                    /* the fold, glided: 0 stereo .. 0.5 mono */
+static spk_voice_t pk_sv;                /* the speaker's voice (spk_voice.h): the jack empty, and no computer recording */
+static float pk_sv_buf[APP_BLOCK];
+static uint8_t pk_sv_on;                 /* pk_sv runs (else it starts afresh: its state would be stale) */
+static float pk_vmix;                    /* the voice's share, glided 0..1 */
 
 static void pk_job(uint32_t n) { pv_verb((int)n); }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i;
-    int on2;
-    float gain = pk_quiet ? 0.0f : (float)master_q12 * (8300000.0f / 4096.0f);
+    int on2, sv = 0;
+    float gain = pk_quiet ? 0.0f : (float)master_q12 * (8300000.0f / 4096.0f), gm;
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     if (pk_mark) {                                   /* a key's event is taken by this block */
@@ -345,13 +350,40 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (!on2 || plat_cpu2_wait() != 0)
         pk_job(n);                                   /* one core, or an empty room: here */
     pv_end(pk_l, pk_r, (int)n);
+#ifndef PK_HOST_CLOCK
+    sv = pk_spk && !plat_usb_audio_rec();            /* a computer records the USB audio before MASTER and the speaker:
+                                                      * it gets the sound as it is */
+#endif
+    if (sv || pk_vmix > 0.0005f) {
+        if (!pk_sv_on) {
+            spk_voice_init(&pk_sv);
+            pk_sv_on = 1;
+        }
+        pk_sv.trim_t = pv_speaker_trim();            /* the groove or fill that plays: its trim on the speaker */
+        gm = gain > pk_gain ? gain : pk_gain;        /* MASTER as it is or where it glides to, the louder: the voice runs
+                                                      * before it, so it limits only what would clip at the output */
+        pk_sv.ceiling = gm * 16.0f > 8300000.0f ? SV_CEIL * (8300000.0f / gm) : SV_CEIL * 16.0f;
+        for (i = 0; i < n; i++)
+            pk_sv_buf[i] = 0.5f * (pk_l[i] + pk_r[i]);
+        spk_voice_block(&pk_sv, pk_sv_buf, (int)n);
+    } else {
+        pk_sv_on = 0;
+        pk_vmix = 0.0f;
+    }
     for (i = 0; i < n; i++) {
         float l, r, d;
         pk_gain += (gain - pk_gain) * 0.004f;
         pk_fold += ((pk_spk ? 0.5f : 0.0f) - pk_fold) * 0.004f;
         d = (pk_r[i] - pk_l[i]) * pk_fold;            /* mono: each side (l + r) / 2, so a sound panned right is not lost */
-        l = (pk_l[i] + d) * pk_gain;
-        r = (pk_r[i] - d) * pk_gain;
+        l = pk_l[i] + d;
+        r = pk_r[i] - d;
+        if (pk_sv_on) {                              /* the voice in or out over a few ms */
+            pk_vmix += ((float)sv - pk_vmix) * 0.004f;
+            l += (pk_sv_buf[i] - l) * pk_vmix;
+            r += (pk_sv_buf[i] - r) * pk_vmix;
+        }
+        l *= pk_gain;
+        r *= pk_gain;
         lr[2 * i] = (int32_t)(l > 8388000.0f ? 8388000.0f : l < -8388000.0f ? -8388000.0f : l);
         lr[2 * i + 1] = (int32_t)(r > 8388000.0f ? 8388000.0f : r < -8388000.0f ? -8388000.0f : r);
     }
