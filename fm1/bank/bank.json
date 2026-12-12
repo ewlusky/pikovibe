@@ -503,7 +503,8 @@
     8
    ],
    "top_moved": 0,
-   "top_db": -11.5
+   "top_db": -11.5,
+   "top_model_db": -10.9
   },
   {
    "name": "AMEN B",
@@ -597,7 +598,8 @@
     10
    ],
    "top_moved": 0,
-   "top_db": -10.1
+   "top_db": -10.1,
+   "top_model_db": -9.81
   },
   {
    "name": "AMEN C",
@@ -691,7 +693,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -11.7
+   "top_db": -11.7,
+   "top_model_db": -11.43
   },
   {
    "name": "AMEN FILL1",
@@ -785,7 +788,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -12.8
+   "top_db": -12.8,
+   "top_model_db": -12.67
   },
   {
    "name": "THINK A",
@@ -879,7 +883,8 @@
     12
    ],
    "top_moved": 1,
-   "top_db": -10.7
+   "top_db": -10.7,
+   "top_model_db": -10.23
   },
   {
    "name": "THINK B",
@@ -973,7 +978,8 @@
     11
    ],
    "top_moved": 1,
-   "top_db": -12.0
+   "top_db": -12.0,
+   "top_model_db": -11.38
   },
   {
    "name": "HERO A",
@@ -1067,7 +1073,8 @@
     6
    ],
    "top_moved": 0,
-   "top_db": -18.4
+   "top_db": -18.4,
+   "top_model_db": -17.91
   },
   {
    "name": "HERO B",
@@ -1161,7 +1168,8 @@
     7
    ],
    "top_moved": 0,
-   "top_db": -17.3
+   "top_db": -17.3,
+   "top_model_db": -16.43
   },
   {
    "name": "HERO C",
@@ -1255,7 +1263,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -15.8
+   "top_db": -15.8,
+   "top_model_db": -15.33
   },
   {
    "name": "HERO D",
@@ -1349,7 +1358,8 @@
     6
    ],
    "top_moved": 0,
-   "top_db": -17.2
+   "top_db": -17.2,
+   "top_model_db": -17.14
   },
   {
    "name": "HERO FILL1",
@@ -1443,7 +1453,8 @@
     6
    ],
    "top_moved": 0,
-   "top_db": -22.0
+   "top_db": -22.0,
+   "top_model_db": -21.8
   },
   {
    "name": "SCORPIO A",
@@ -1537,7 +1548,8 @@
     5
    ],
    "top_moved": 0,
-   "top_db": -13.4
+   "top_db": -13.4,
+   "top_model_db": -11.87
   },
   {
    "name": "SCORPIO B",
@@ -1631,7 +1643,8 @@
     2
    ],
    "top_moved": 1,
-   "top_db": -19.5
+   "top_db": -19.5,
+   "top_model_db": -19.24
   },
   {
    "name": "SCORPIO C",
@@ -1725,7 +1738,8 @@
     6
    ],
    "top_moved": 0,
-   "top_db": -18.2
+   "top_db": -18.2,
+   "top_model_db": -18.06
   },
   {
    "name": "SCORPIO FIL",
@@ -1819,7 +1833,8 @@
     5
    ],
    "top_moved": 0,
-   "top_db": -19.3
+   "top_db": -19.3,
+   "top_model_db": -19.13
   },
   {
    "name": "RJPASIN A",
@@ -1913,7 +1928,8 @@
     13
    ],
    "top_moved": 0,
-   "top_db": -15.4
+   "top_db": -15.4,
+   "top_model_db": -15.42
   },
   {
    "name": "RJPASIN B",
@@ -2007,7 +2023,8 @@
     12
    ],
    "top_moved": 0,
-   "top_db": -14.4
+   "top_db": -14.4,
+   "top_model_db": -14.13
   },
   {
    "name": "RJPASIN C",
@@ -2101,7 +2118,8 @@
     12
    ],
    "top_moved": 0,
-   "top_db": -14.9
+   "top_db": -14.9,
+   "top_model_db": -14.45
   },
   {
    "name": "RJPASIN D",
@@ -2195,7 +2213,8 @@
     12
    ],
    "top_moved": 0,
-   "top_db": -14.6
+   "top_db": -14.6,
+   "top_model_db": -14.16
   },
   {
    "name": "RJPASIN FIL",
@@ -2289,7 +2308,8 @@
     8
    ],
    "top_moved": 0,
-   "top_db": -11.2
+   "top_db": -11.2,
+   "top_model_db": -10.83
   },
   {
    "name": "BUMP A",
@@ -2383,7 +2403,8 @@
     9
    ],
    "top_moved": 1,
-   "top_db": -22.6
+   "top_db": -22.6,
+   "top_model_db": -22.62
   },
   {
    "name": "BUMP B",
@@ -2477,7 +2498,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -21.0
+   "top_db": -21.0,
+   "top_model_db": -21.24
   },
   {
    "name": "BUMP C",
@@ -2571,7 +2593,8 @@
     3
    ],
    "top_moved": 3,
-   "top_db": -20.0
+   "top_db": -20.0,
+   "top_model_db": -19.59
   },
   {
    "name": "BUMP D",
@@ -2665,7 +2688,8 @@
     4
    ],
    "top_moved": 1,
-   "top_db": -22.0
+   "top_db": -22.0,
+   "top_model_db": -22.26
   },
   {
    "name": "BUMP FILL1",
@@ -2759,7 +2783,8 @@
     6
    ],
    "top_moved": 0,
-   "top_db": -20.8
+   "top_db": -20.8,
+   "top_model_db": -20.87
   },
   {
    "name": "FATED A",
@@ -2853,7 +2878,8 @@
     8
    ],
    "top_moved": 0,
-   "top_db": -13.3
+   "top_db": -13.3,
+   "top_model_db": -12.39
   },
   {
    "name": "FATED B",
@@ -2947,7 +2973,8 @@
     8
    ],
    "top_moved": 0,
-   "top_db": -14.9
+   "top_db": -14.9,
+   "top_model_db": -14.78
   },
   {
    "name": "FATED C",
@@ -3041,7 +3068,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -14.9
+   "top_db": -14.9,
+   "top_model_db": -14.49
   },
   {
    "name": "FATED D",
@@ -3135,7 +3163,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -14.7
+   "top_db": -14.7,
+   "top_model_db": -14.01
   },
   {
    "name": "FATED FILL1",
@@ -3229,7 +3258,8 @@
     6
    ],
    "top_moved": 0,
-   "top_db": -12.8
+   "top_db": -12.8,
+   "top_model_db": -11.88
   },
   {
    "name": "KENSHIN A",
@@ -3323,7 +3353,8 @@
     8
    ],
    "top_moved": 0,
-   "top_db": -13.1
+   "top_db": -13.1,
+   "top_model_db": -12.27
   },
   {
    "name": "KENSHIN B",
@@ -3417,7 +3448,8 @@
     8
    ],
    "top_moved": 0,
-   "top_db": -12.8
+   "top_db": -12.8,
+   "top_model_db": -11.92
   },
   {
    "name": "KENSHIN C",
@@ -3511,7 +3543,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -15.3
+   "top_db": -15.3,
+   "top_model_db": -15.14
   },
   {
    "name": "KENSHIN FIL",
@@ -3605,7 +3638,8 @@
     9
    ],
    "top_moved": 0,
-   "top_db": -10.3
+   "top_db": -10.3,
+   "top_model_db": -9.1
   },
   {
    "name": "APACHE A",
@@ -3699,7 +3733,8 @@
     7
    ],
    "top_moved": 0,
-   "top_db": -20.5
+   "top_db": -20.5,
+   "top_model_db": -19.92
   },
   {
    "name": "APACHE B",
@@ -3793,7 +3828,8 @@
     8
    ],
    "top_moved": 0,
-   "top_db": -19.9
+   "top_db": -19.9,
+   "top_model_db": -18.81
   }
  ],
  "bytes": 711404

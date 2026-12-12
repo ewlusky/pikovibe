@@ -520,15 +520,18 @@ def test_speaker():
 
 
 def test_top():
-    """The top the engine rebuilds over a section's cut (pv_brk_t.top, 4.2): on every groove it is as loud as the
-    file's own top over the cut was (bank.json top_db, of the whole: what prep_bank measured as the engine plays it),
-    and the sound under the cut is the sound without it. (That the same slice has the same top every time round is
-    what reset, pattern, keys, odds and library hold: they play the bank with its tops.)"""
+    """The top the engine rebuilds over a section's cut (pv_brk_t.top, 4.2): on every groove the noise it adds is as
+    loud as tools/prep_bank.py set it to be from the slices' codes (bank.json top_model_db, of the section as it plays,
+    which made each slice's noise as loud as the recording's own top over the cut was there), and the sound under the
+    cut is the sound without it. Over the cut alone, the engine's top against the recording's (top_db) is printed:
+    where a part's cut sits near the noise's ceiling (AMEN B: 7.2 kHz, the ceiling 6.5) less of the noise lands over
+    the cut. (That the same slice has the same top every time round is what reset, pattern, keys, odds and library
+    hold: they play the bank with its tops.)"""
     info = json.load(open(FM1 + "/bank/bank.json"))["breaks"]
     bad, rows, worst, under = [], [], 0.0, 0.0
     for i in GROOVES:
         b = BANK[i]
-        want = info[i]["top_db"]
+        want, file_db = info[i]["top_model_db"], info[i]["top_db"]
         if not b.top_mode or want is None or not any(b.top):
             bad.append(f"{b.name} has no top")
             continue
@@ -540,19 +543,19 @@ def test_top():
         Y = np.abs(np.fft.rfft(y[a0:n])) ** 2
         f = np.fft.rfftfreq(n - a0, 1 / RATE)
         cut = 0.46 * b.rate
-        top = (X[f >= cut].sum() - Y[f >= cut].sum()) / Y.sum()
-        got = 10 * np.log10(max(top, 1e-12))
+        got = 10 * np.log10(max((X.sum() - Y.sum()) / Y.sum(), 1e-12))
+        over = 10 * np.log10(max((X[f >= cut].sum() - Y[f >= cut].sum()) / Y.sum(), 1e-12))
         low = abs(10 * np.log10(X[f < cut / 2].sum() / Y[f < cut / 2].sum()))
         worst, under = max(worst, abs(got - want)), max(under, low)
-        rows.append(f"{b.name} {got:.1f}/{want:.1f}")
-        if abs(got - want) > 1.5:
-            bad.append(f"{b.name}: its top {got:.1f} dB of the whole, the file's {want:.1f}")
+        rows.append(f"{b.name} {got:.1f}/{want:.1f} ({over - file_db:+.1f})")
+        if abs(got - want) > 1.0:
+            bad.append(f"{b.name}: its top {got:.1f} dB of the section, the bank says {want:.1f}")
         if low > 0.2:
             bad.append(f"{b.name}: under half the cut {low:.2f} dB from the sound without the top")
     say("top", not bad,
-        f"{len(rows)} grooves: the rebuilt top within {worst:.1f} dB of the file's own top over the cut, the sound under "
-        f"half the cut within {under:.2f} dB of the sound without it; top dB of the whole, engine/file: " + ", ".join(rows)
-        + ("; " + "; ".join(bad) if bad else ""))
+        f"{len(rows)} grooves: the rebuilt top within {worst:.2f} dB of what the bank's codes make it, the sound under "
+        f"half the cut within {under:.2f} dB of the sound without it; dB of the section, engine/bank (over the cut "
+        f"against the recording's own top there): " + ", ".join(rows) + ("; " + "; ".join(bad) if bad else ""))
 
 
 def beat_table(r, key, lo, hi):

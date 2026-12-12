@@ -514,8 +514,8 @@ a break sound open. The engine now puts it back as it plays: noise over the part
 tape is read at, so BEND and the tape tricks carry it along), under a ceiling as high as the recording went, shaped by
 the level of the octave just under the cut, so it comes and goes with each hat and crash. Each slice has its own level
 (three bits in a spare corner of its section's entry, so the bank is not a byte bigger), set by tools/prep_bank.py to
-make the rebuilt top as loud as the recording's own top was in that slice, measured as the engine plays it; the bench
-checks every groove's against the recording's. A slice's top is the same noise every time it plays, as a recorded top
+make the rebuilt top as loud as the recording's own top was in that slice, measured as the engine plays it, and the
+bench holds the engine to those levels on every groove. A slice's top is the same noise every time it plays, as a recorded top
 would be, so RESET, KEEP and the patterns repeat to the sample. Picked by ear, on an A/B of every kit.
 
 **A voice for the built-in speaker.** Measured on a real FM-1 (a microphone 15 cm in front of it, the jack empty, against

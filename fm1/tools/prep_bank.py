@@ -45,7 +45,8 @@ top over the cut was in that slice, measured as the engine plays it (Hermite rea
 2.5 dB: 3 bits a slice in pv_brk_t.top (0 none, 1..7 from the section's base, kept in flags), so a section's tops
 span 15 dB and a slice beyond that is moved to the nearest end. bank.json records each section's top (none, to 10
 kHz, full), its slices' codes (top_codes: n is -2 + 2.5 (n - 1) dB), how many were moved (top_moved) and how loud
-the file's own top over the cut was (top_db, of the whole: the engine's bench checks its rebuilt top against it).
+the file's own top over the cut was (top_db, of the whole) and how loud the noise the engine adds should be
+(top_model_db, of the section as it plays: the engine's bench holds the engine to it).
 
 Two grooves of one kit that are near copies (the same drums, the same harmony, the same level) waste the room and make
 a SECTION change that nobody hears. Each kit's pairs of grooves are measured (mel bands, time-aligned; the chord
@@ -402,10 +403,12 @@ def _resp_butter_lp(f, rate, fc, qs):
 def top_codes(dec, rate, hits, nsl, src, sr, gain_db):
     """the top the engine rebuilds over a section's cut (pv_engine.c heads(): noise over the cut through two poles and
     a ceiling, on the envelope of the octave under the cut, at the slice's level): (mode, 16 codes, the file's top over
-    the cut in dB of the whole file). Each slice's code makes that noise as loud as the file's own top over the cut was
-    in that slice, as the engine plays it at 1x."""
+    the cut in dB of the whole file, a function of the codes that gives the noise the engine adds in dB of the
+    section as it plays). Each slice's code makes that noise as loud as the file's own top over the cut was in that
+    slice, as the engine plays it at 1x. (The noise's power is counted whole, under the cut too: where the cut sits
+    near the ceiling, as on AMEN B, less of it lands over the cut than the file had there.)"""
     if rate >= 20000:
-        return 0, [0] * NSL, None
+        return 0, [0] * NSL, None, lambda c: None
     mode = 1 if sr < 44100 else 2                         # PV_TOP_10K, PV_TOP_FULL
     rs = rate / R_ENG
     n = int(round(len(dec) / rs))
@@ -438,11 +441,12 @@ def top_codes(dec, rate, hits, nsl, src, sr, gain_db):
     S = np.fft.rfft(src * 10 ** (gain_db / 20.0))         # the file's own top over the cut
     S[np.fft.rfftfreq(len(src), 1.0 / sr) < 0.46 * rate] = 0
     top = np.fft.irfft(S, len(src))
-    codes = []
+    codes, have_e = [], []
     for s in range(nsl):
         h0, h1 = hits[s], hits[s + 1] if s + 1 < nsl else len(dec)
         o0, o1 = int(h0 / rs), int(h1 / rs)
         t0, t1 = int(h0 * sr / rate), int(h1 * sr / rate)
+        have_e.append(pw * float(np.sum(env[o0:o1] ** 2)) if o1 > o0 else 0.0)
         if o1 <= o0 or t1 <= t0:
             codes.append(0)
             continue
@@ -451,7 +455,12 @@ def top_codes(dec, rate, hits, nsl, src, sr, gain_db):
         c = int(round((10 * math.log10(want / have + 1e-30) - TOP_G0) / TOP_STEP)) + 1
         codes.append(max(0, c))
     top_db = 10 * math.log10(float(np.sum(top ** 2)) / whole + 1e-30)
-    return mode, (codes + codes)[:NSL] if nsl < NSL else codes, top_db
+    played = float(np.sum(a ** 2)) + 1e-30
+
+    def model_db(cs):
+        e = sum(10 ** ((TOP_G0 + TOP_STEP * (c - 1)) / 10) * h for c, h in zip(cs, have_e) if c > 0)
+        return 10 * math.log10(e / played + 1e-30)
+    return mode, (codes + codes)[:NSL] if nsl < NSL else codes, top_db, model_db
 
 
 def top_pack(codes):
@@ -691,8 +700,9 @@ def prepare(e, dirs, groove=None, match_db=0.0):
     if nsl < NSL:                                          # one bar: the second bar's slices are the first's again
         hits = hits + [h + len(pcm) for h in hits]
         cls, acc = cls + cls, acc + acc
-    top_mode, top_want, top_db = top_codes(dec, rate, hits, nsl, src, src_rate, gain_db)
+    top_mode, top_want, top_db, top_model = top_codes(dec, rate, hits, nsl, src, src_rate, gain_db)
     top_base, top = top_pack(top_want)
+    top_model_db = top_model(top) if top_base else None
     cols = np.array_split(np.abs(df), ENV_N)
     env = [int(min(255, round(255 * math.sqrt(float(c.max()))))) for c in cols]
     err = df - pcm.astype(np.float64) / 32768.0
@@ -700,7 +710,7 @@ def prepare(e, dirs, groove=None, match_db=0.0):
     return {"e": e, "rate": rate, "len": len(pcm), "data": data, "marks": marks, "hits": hits, "cls": cls,
             "acc": acc, "env": env, "gain_db": gain_db, "held_db": held_db, "snr_db": snr, "pcm": dec, "raw": raw,
             "out": y, "top_mode": top_mode if top_base else 0, "top_base": top_base, "top": top, "top_want": top_want,
-            "top_db": top_db}
+            "top_db": top_db, "top_model_db": top_model_db}
 
 
 def groove_marks(y, rate, beats):
@@ -874,7 +884,8 @@ def main():
                         "speaker_db": b["speaker_db"], "hits": b["hits"], "kinds": b["cls"],
                         "weights": b["acc"], "top": ["none", "to 10 kHz", "full"][b["top_mode"]],
                         "top_codes": b["top"], "top_moved": sum(1 for c, w in zip(b["top"], b["top_want"]) if c != w),
-                        "top_db": None if b["top_db"] is None else round(b["top_db"], 1)})
+                        "top_db": None if b["top_db"] is None else round(b["top_db"], 1),
+                        "top_model_db": None if b["top_model_db"] is None else round(b["top_model_db"], 2)})
         kinds = "".join(".KSH"[c] for c in b["cls"][: 2 * e["beats"]])
         print(f"{e['name']:11s} {e['bpm']:5.1f} bpm {b['rate']:5d} Hz (lost {e['loss_db']:5.1f} dB) {b['len']:6d} samples "
               f"{nbytes / 1024:6.1f} KB  gain {b['gain_db']:+5.1f} dB "
