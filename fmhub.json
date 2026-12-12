@@ -5,6 +5,7 @@
     "drums",
     "groove"
   ],
+  "play": "https://play.thefirmwarehub.com/?fw=pikovibe-vibe",
   "video": "https://raw.githubusercontent.com/ewlusky/pikovibe/main/docs/pikovibe-in-60-seconds.mp4",
   "cheat": "https://github.com/ewlusky/pikovibe/blob/main/docs/cheatsheet.md",
   "image": "docs/card.png",
