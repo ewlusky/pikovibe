@@ -295,7 +295,8 @@ hands it to the host, drawn into pictures).
 
 ## Licence and credits
 
-MIT (`LICENSE`). The engine and the app are the FM-1 edition's; see [its credits](fm1/README.md#licence-and-credits):
+MIT (`LICENSE`; the pikocore port's notice and the SDK's are in `NOTICE`).
+The engine and the app are the FM-1 edition's; see [its credits](fm1/README.md#licence-and-credits):
 the ghost's manner after Zack Scholl's open pikocore and zeptocore firmwares, the effects after the Pocket
 Operators' punch-in effects and pestrela's DJ knowledge base, the dice and the rules after Mr-Roboto's fm1-tangram,
 Vald Labs, the OXI One and the Hapax, all written anew. FATED is PPEAK's "fated encounter" (CC BY 4.0). Built with
