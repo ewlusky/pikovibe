@@ -1308,7 +1308,7 @@ def test_pieces():
             worst, at = m, f"{b.name}, {(b.len - 1) // 1024 + 1} pieces"
     odd = [BANK[i].name for i in GROOVES if (BANK[i].len - 1) // 1024 % 8 == 0]
     say("pieces", worst <= 8, f"{len(GROOVES)} grooves played across their loop's end in blocks of 128: at most {worst} "
-        f"pieces decoded in one block ({at}); grooves whose last piece and first shared a place before 4.2.1: "
+        f"piece{'' if worst == 1 else 's'} decoded in one block ({at}); grooves whose last piece and first shared a place before 4.2.1: "
         f"{', '.join(odd) if odd else 'none'}")
 
 
