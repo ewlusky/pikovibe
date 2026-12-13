@@ -518,6 +518,11 @@ The same PIKOVIBE as 4.2, sound for sound, built on fm1-base's newest code (a620
   words as its own count of failed starts).
 - A USB recording no longer drops sound while the flash is written (SAVE of a scene).
 
+And the development readout (`F0 7D 4C 47 F7` over USB MIDI, every fm1-base firmware answers it) now gives the
+render's own time, so the load can be measured on a real FM-1 with nobody at its screen: `blk max 812 avg 640 of 2901
+n 1723` (microseconds since the last readout: the longest block, the average, a block's budget, the blocks),
+`over 0 cpu 22 two 1` (late blocks, the platform's load figure, the second core on) and `kit 1 sect 0 run 1 spk 1`.
+
 ## Changes in 4.2
 
 **The highs rebuilt.** Most parts are kept at 11,025 to 15,750 Hz to fit nine kits in the flash, so everything over

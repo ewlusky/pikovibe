@@ -320,6 +320,10 @@ static float pk_gain;                    /* glides to MASTER: no step at a block
 static uint8_t pk_two;                   /* the second core runs: the room is its job */
 static volatile uint8_t pk_quiet;        /* app_panic: silence */
 static volatile uint32_t pk_over_n;      /* blocks that took too long */
+#ifdef APP_LOG
+static volatile uint32_t pk_blk_max, pk_blk_us, pk_blk_n;   /* the render's time since the last readout: the longest
+                                                             * block (ticks), the sum (us) and the blocks */
+#endif
 static volatile uint32_t pk_mark_t;      /* when a key was sent to the engine (plat_ticks24) ... */
 static volatile uint8_t pk_mark;
 static volatile uint32_t pk_wait;        /* ... and how long it waited for its block, in ticks */
@@ -338,6 +342,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     uint32_t i;
     int on2, sv = 0;
     float gain = pk_quiet ? 0.0f : (float)master_q12 * (8300000.0f / 4096.0f), gm;
+#ifdef APP_LOG
+    uint32_t t0 = plat_ticks24();
+#endif
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     if (pk_mark) {                                   /* a key's event is taken by this block */
@@ -387,7 +394,60 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i] = (int32_t)(l > 8388000.0f ? 8388000.0f : l < -8388000.0f ? -8388000.0f : l);
         lr[2 * i + 1] = (int32_t)(r > 8388000.0f ? 8388000.0f : r < -8388000.0f ? -8388000.0f : r);
     }
+#ifdef APP_LOG
+    t0 = plat_ticks24() - t0;
+    if (t0 > pk_blk_max)
+        pk_blk_max = t0;
+    if (pk_blk_n >= 100000u) {                       /* (never read for five minutes: the average stays an average) */
+        pk_blk_us >>= 1;
+        pk_blk_n >>= 1;
+    }
+    pk_blk_us += t0 / PLAT_TICKS_PER_US;
+    pk_blk_n++;
+#endif
 }
+
+#ifdef APP_LOG
+/* the readout's lines (main loop): "blk max 812 avg 640 of 2901 n 1723" (microseconds, since the last readout; a
+ * block's budget at 44,117.647 Hz), "over 0 cpu 22 two 1", "kit 1 sect 0 run 1 spk 1" */
+void app_log(void (*line)(const char *t))
+{
+    pk_txt t;
+    uint32_t f = plat_lock(), mx = pk_blk_max, us = pk_blk_us, n = pk_blk_n;
+    pk_blk_max = 0;
+    pk_blk_us = 0;
+    pk_blk_n = 0;
+    plat_unlock(f);
+    pk_t0(&t);
+    pk_ts(&t, "blk max ");
+    pk_ti(&t, (int32_t)(mx / PLAT_TICKS_PER_US));
+    pk_ts(&t, " avg ");
+    pk_ti(&t, n ? (int32_t)(us / n) : -1);
+    pk_ts(&t, " of ");
+    pk_ti(&t, (int32_t)(APP_BLOCK * 1000000u / 44118u));
+    pk_ts(&t, " n ");
+    pk_ti(&t, (int32_t)n);
+    line(t.t);
+    pk_t0(&t);
+    pk_ts(&t, "over ");
+    pk_ti(&t, (int32_t)pk_over_n);
+    pk_ts(&t, " cpu ");
+    pk_ti(&t, (int32_t)plat_cpu_pct());
+    pk_ts(&t, " two ");
+    pk_ti(&t, pk_two);
+    line(t.t);
+    pk_t0(&t);
+    pk_ts(&t, "kit ");
+    pk_ti(&t, pv_val[P_KIT] + 1);
+    pk_ts(&t, " sect ");
+    pk_ti(&t, pv_val[P_SECT]);
+    pk_ts(&t, " run ");
+    pk_ti(&t, pv_ui.run);
+    pk_ts(&t, " spk ");
+    pk_ti(&t, pk_spk);
+    line(t.t);
+}
+#endif
 
 void app_overload(void) { pk_over_n = pk_over_n + 1u; }   /* audio interrupt: a block took over 90 % of its time */
 
