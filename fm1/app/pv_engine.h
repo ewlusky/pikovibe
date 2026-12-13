@@ -96,6 +96,12 @@ void pv_main(int n);
 void pv_verb(int n);
 int pv_verb_busy(void);                  /* 0: the room is empty and pv_verb costs next to nothing */
 void pv_end(float *l, float *r, int n);  /* the block, about -1..1 */
+#ifndef __wasm__
+/* (the FM-1's and the host's builds, not the VIBE's) where a block's work goes, for the FM-1's readout (app.c app_log):
+ * called, when set, as the heads end (1) and the colours (2), and at each slice started (10), step (11) and piece of
+ * ADPCM decoded (12). The audio side calls it */
+extern void (*pv_prof)(int at);
+#endif
 
 /* what the screen and the lights show; written by the audio side */
 enum { PV_TAPE_EMPTY, PV_TAPE_WAIT, PV_TAPE_PLAY, PV_TAPE_ADD };

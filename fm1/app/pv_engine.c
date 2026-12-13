@@ -23,6 +23,12 @@
 
 void *memset(void *, int, size_t);
 void *memcpy(void *, const void *, size_t);
+#ifndef __wasm__
+void (*pv_prof)(int at);
+#define PROF(k) do { if (pv_prof) pv_prof(k); } while (0)
+#else
+#define PROF(k) ((void)0)
+#endif
 
 /* ================================================================ maths ========================================= */
 typedef union { float f; uint32_t u; } fbits;
@@ -313,6 +319,7 @@ static void dec_chunk(const pv_brk_t *b, uint32_t c, int16_t *out)
     for (; i < PV_CK; i++)
         out[i] = 0;
     n_decodes++;
+    PROF(12);
 }
 
 #define NHEAD 3
@@ -626,6 +633,7 @@ static void head_speeds(head_t *h)
 static void trig(int bi, int slice, float start, float amp, pan_t pan, float bend, float lpc, int xf)
 {
     head_t *h;
+    PROF(10);
     for (int i = 0; i < NHEAD; i++)
         if (HD[i].on) {
             HD[i].gt = 0.0f;
@@ -1509,6 +1517,7 @@ static int rev_odds(void)
 }
 static void step_tick(void)
 {
+    PROF(11);
     rat_n = rat_k = 0;                                     /* a ratchet is its step's */
     ui_dice = 0;
     /* the step that ends goes into the record */
@@ -3740,7 +3749,9 @@ void pv_main(int n)
         }
         in_bus = 0;
     }
+    PROF(1);
     colours(BL, BRt, n);
+    PROF(2);
     /* what the screen shows */
     {
         head_t *h = &HD[cur];

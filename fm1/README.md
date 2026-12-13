@@ -521,7 +521,11 @@ The same PIKOVIBE as 4.2, sound for sound, built on fm1-base's newest code (a620
 And the development readout (`F0 7D 4C 47 F7` over USB MIDI, every fm1-base firmware answers it) now gives the
 render's own time, so the load can be measured on a real FM-1 with nobody at its screen: `blk max 812 avg 640 of 2901
 n 1723` (microseconds since the last readout: the longest block, the average, a block's budget, the blocks),
-`over 0 cpu 22 two 1` (late blocks, the platform's load figure, the second core on) and `kit 1 sect 0 run 1 spk 1`.
+`over 0 cpu 22 two 1` (late blocks, the platform's load figure, the second core on), `kit 1 sect 0 run 1 spk 1`,
+`big 0 late 0` (blocks over 2 ms and over 90 % of their time) and where the longest block's time went (`w beg .. hd
+.. co .. mn ..`: the engine's start, the heads, the colours, the rest; `w job .. end .. out .. on2 ..`: the room or
+the wait for the second core, the engine's end, the speaker and the output; `w trig .. step .. dec ..`: slices
+started, steps and pieces of ADPCM decoded in it).
 
 ## Changes in 4.2
 

@@ -323,6 +323,20 @@ static volatile uint32_t pk_over_n;      /* blocks that took too long */
 #ifdef APP_LOG
 static volatile uint32_t pk_blk_max, pk_blk_us, pk_blk_n;   /* the render's time since the last readout: the longest
                                                              * block (ticks), the sum (us) and the blocks */
+static volatile uint32_t pk_blk_big, pk_blk_late;           /* ... the blocks over 2 ms, and over 90 % of their time */
+static uint32_t pk_pf_t[3], pk_pf_c[3];  /* this block (pv_prof): when the heads and the colours ended; its slices
+                                          * started, steps and pieces of ADPCM decoded */
+static volatile uint16_t pk_w[11];       /* the longest block's parts, us: pv_begin, the heads, the colours, the rest of
+                                          * pv_main, the room (or the wait for it), pv_end, the speaker and the output;
+                                          * then the second core on, and its slices, steps and pieces */
+static void pk_prof(int at)              /* (the engine, in the audio interrupt) */
+{
+    if (at >= 1 && at <= 2)
+        pk_pf_t[at] = plat_ticks24();
+    else if (at >= 10 && at <= 12)
+        pk_pf_c[at - 10]++;
+}
+static inline uint16_t pk_us(uint32_t ticks) { return (uint16_t)(ticks / PLAT_TICKS_PER_US > 65535u ? 65535u : ticks / PLAT_TICKS_PER_US); }
 #endif
 static volatile uint32_t pk_mark_t;      /* when a key was sent to the engine (plat_ticks24) ... */
 static volatile uint8_t pk_mark;
@@ -343,7 +357,9 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     int on2, sv = 0;
     float gain = pk_quiet ? 0.0f : (float)master_q12 * (8300000.0f / 4096.0f), gm;
 #ifdef APP_LOG
-    uint32_t t0 = plat_ticks24();
+    uint32_t t0 = plat_ticks24(), tb, tm, tj, te;
+    pk_pf_t[1] = pk_pf_t[2] = 0;
+    pk_pf_c[0] = pk_pf_c[1] = pk_pf_c[2] = 0;
 #endif
     if (n > APP_BLOCK)
         n = APP_BLOCK;
@@ -352,11 +368,23 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         pk_mark = 0;
     }
     pv_begin((int)n);
+#ifdef APP_LOG
+    tb = plat_ticks24();
+#endif
     on2 = pk_two && pv_verb_busy() && plat_cpu2_on() && plat_cpu2_run(pk_job, n);
     pv_main((int)n);
+#ifdef APP_LOG
+    tm = plat_ticks24();
+#endif
     if (!on2 || plat_cpu2_wait() != 0)
         pk_job(n);                                   /* one core, or an empty room: here */
+#ifdef APP_LOG
+    tj = plat_ticks24();
+#endif
     pv_end(pk_l, pk_r, (int)n);
+#ifdef APP_LOG
+    te = plat_ticks24();
+#endif
 #ifndef PK_HOST_CLOCK
     sv = pk_spk && !plat_usb_audio_rec();            /* a computer records the USB audio before MASTER and the speaker:
                                                       * it gets the sound as it is */
@@ -395,28 +423,57 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         lr[2 * i + 1] = (int32_t)(r > 8388000.0f ? 8388000.0f : r < -8388000.0f ? -8388000.0f : r);
     }
 #ifdef APP_LOG
-    t0 = plat_ticks24() - t0;
-    if (t0 > pk_blk_max)
-        pk_blk_max = t0;
-    if (pk_blk_n >= 100000u) {                       /* (never read for five minutes: the average stays an average) */
-        pk_blk_us >>= 1;
-        pk_blk_n >>= 1;
+    {
+        uint32_t tz = plat_ticks24(), t = tz - t0;
+        if (t > pk_blk_max) {                        /* the longest yet: where its time went */
+            uint32_t h1 = pk_pf_t[1] ? pk_pf_t[1] : tm, h2 = pk_pf_t[2] ? pk_pf_t[2] : tm;
+            pk_blk_max = t;
+            pk_w[0] = pk_us(tb - t0);
+            pk_w[1] = pk_us(h1 - tb);
+            pk_w[2] = pk_us(h2 - h1);
+            pk_w[3] = pk_us(tm - h2);
+            pk_w[4] = pk_us(tj - tm);
+            pk_w[5] = pk_us(te - tj);
+            pk_w[6] = pk_us(tz - te);
+            pk_w[7] = (uint16_t)on2;
+            pk_w[8] = (uint16_t)pk_pf_c[0];
+            pk_w[9] = (uint16_t)pk_pf_c[1];
+            pk_w[10] = (uint16_t)pk_pf_c[2];
+        }
+        if (t >= 2000u * PLAT_TICKS_PER_US)
+            pk_blk_big++;
+        if (t >= APP_BLOCK * 900000u / 44118u * PLAT_TICKS_PER_US)   /* (2,611 us) */
+            pk_blk_late++;
+        if (pk_blk_n >= 100000u) {                   /* (never read for five minutes: the average stays an average) */
+            pk_blk_us >>= 1;
+            pk_blk_n >>= 1;
+        }
+        pk_blk_us += t / PLAT_TICKS_PER_US;
+        pk_blk_n++;
     }
-    pk_blk_us += t0 / PLAT_TICKS_PER_US;
-    pk_blk_n++;
 #endif
 }
 
 #ifdef APP_LOG
-/* the readout's lines (main loop): "blk max 812 avg 640 of 2901 n 1723" (microseconds, since the last readout; a
- * block's budget at 44,117.647 Hz), "over 0 cpu 22 two 1", "kit 1 sect 0 run 1 spk 1" */
+/* the readout's lines (main loop), each since the last readout: "blk max 812 avg 640 of 2901 n 1723" (microseconds; a
+ * block's budget at 44,117.647 Hz), "over 0 cpu 22 two 1", "kit 1 sect 0 run 1 spk 1", "big 0 late 0" (blocks over
+ * 2 ms, over 90 %), then the longest block's parts: "w beg 9 hd 512 co 280 mn 4" (pv_begin, the heads, the colours,
+ * the rest of pv_main), "w job 30 end 60 out 70 on2 1" (the room or the wait for it, pv_end, the speaker and the
+ * output; the second core), "w trig 1 step 1 dec 2" (slices started, steps, pieces of ADPCM decoded in it) */
 void app_log(void (*line)(const char *t))
 {
+    static const char *const W[11] = {"w beg ", " hd ", " co ", " mn ", "w job ", " end ", " out ", " on2 ", "w trig ",
+                                      " step ", " dec "};
     pk_txt t;
-    uint32_t f = plat_lock(), mx = pk_blk_max, us = pk_blk_us, n = pk_blk_n;
+    uint16_t w[11];
+    uint32_t f = plat_lock(), mx = pk_blk_max, us = pk_blk_us, n = pk_blk_n, big = pk_blk_big, late = pk_blk_late, i;
+    for (i = 0; i < 11u; i++)
+        w[i] = pk_w[i];
     pk_blk_max = 0;
     pk_blk_us = 0;
     pk_blk_n = 0;
+    pk_blk_big = 0;
+    pk_blk_late = 0;
     plat_unlock(f);
     pk_t0(&t);
     pk_ts(&t, "blk max ");
@@ -446,6 +503,20 @@ void app_log(void (*line)(const char *t))
     pk_ts(&t, " spk ");
     pk_ti(&t, pk_spk);
     line(t.t);
+    pk_t0(&t);
+    pk_ts(&t, "big ");
+    pk_ti(&t, (int32_t)big);
+    pk_ts(&t, " late ");
+    pk_ti(&t, (int32_t)late);
+    line(t.t);
+    for (i = 0; i < 11u; i++) {
+        if (i == 0u || i == 4u || i == 8u)
+            pk_t0(&t);
+        pk_ts(&t, W[i]);
+        pk_ti(&t, w[i]);
+        if (i == 3u || i == 7u || i == 10u)
+            line(t.t);
+    }
 }
 #endif
 
@@ -456,6 +527,9 @@ void app_panic(void) { pk_quiet = 1; }
 void app_init(void)
 {
     int i;
+#ifdef APP_LOG
+    pv_prof = pk_prof;                               /* where each block's time goes, for the readout */
+#endif
     pv_init(pv_bank_data, 44117.647f);               /* (the FM-1's true rate) */
     pk_load();
     for (i = 0; i < P_COUNT; i++)
