@@ -23,6 +23,12 @@
 
 void *memset(void *, int, size_t);
 void *memcpy(void *, const void *, size_t);
+#ifndef __wasm__
+void (*pv_prof)(int at);
+#define PROF(k) do { if (pv_prof) pv_prof(k); } while (0)
+#else
+#define PROF(k) ((void)0)
+#endif
 
 /* ================================================================ maths ========================================= */
 typedef union { float f; uint32_t u; } fbits;
@@ -313,6 +319,7 @@ static void dec_chunk(const pv_brk_t *b, uint32_t c, int16_t *out)
     for (; i < PV_CK; i++)
         out[i] = 0;
     n_decodes++;
+    PROF(12);
 }
 
 #define NHEAD 3
@@ -371,34 +378,77 @@ typedef struct {
     int32_t life;                        /* samples left, < 0: until the next slice */
     float gph;                           /* grains: the window's phase */
     place_t gp[2];                       /* and each grain's place */
-    int32_t tag[NCH];
+    int32_t tag[NCH];                    /* the pieces it keeps (break << 16 | piece, -1: none), */
+    uint32_t use[NCH];                   /* when each was last turned to, */
+    uint32_t mru;                        /* and the one read last */
     int16_t buf[NCH][PV_CK];
 } head_t;
 static head_t HD[NHEAD];
 static int cur;                          /* the head that sounds */
+static uint32_t hd_clock;                /* counts the turns from one kept piece to another (hd_piece) */
 
+/* A head keeps the last eight pieces it read, any eight: a piece is looked for in all of them, and a new one is
+ * decoded over the one turned to longest ago. A head needs four at most at once (two grains, each reading four points
+ * that can lie across a piece's end), so the ones it reads are never thrown out. Until 4.2.1 a piece had one place,
+ * its number's last three bits, and a break of 8n + 1 pieces put its last and its first in the same place: a head
+ * reading across the loop's end needs both for every sample, and decoded each again each time. HERO's sections are
+ * 33 pieces long and read at about a quarter of the output's rate, so a head spends some twelve samples there: up to 33
+ * decodes in one block at the loop's end, which took 4.8 ms of the block's 2.9 on the FM-1. The samples read are the
+ * same as before, so the sound is too */
+static const int16_t *hd_miss(head_t *h, uint32_t c, int32_t tag)
+{
+    uint32_t k, old = 0, age = 0;
+    for (k = 0; k < NCH; k++) {
+        if (h->tag[k] == tag)
+            goto found;
+        if (hd_clock - h->use[k] >= age) {
+            age = hd_clock - h->use[k];
+            old = k;
+        }
+    }
+    k = old;
+    dec_chunk(h->b, c, h->buf[k]);
+    h->tag[k] = tag;
+found:
+    h->mru = k;
+    h->use[k] = ++hd_clock;
+    return h->buf[k];
+}
+static inline const int16_t *hd_piece(head_t *h, uint32_t c)
+{
+    int32_t tag = (h->bi << 16) | (int32_t)c;
+    if (h->tag[h->mru] == tag)
+        return h->buf[h->mru];
+    return hd_miss(h, c, tag);
+}
 static inline float hd_s(head_t *h, int32_t i)             /* sample i, 0 <= i < len */
 {
-    uint32_t c = (uint32_t)i >> PV_CK_SHIFT, s = c & (NCH - 1u);
-    int32_t tag = (h->bi << 16) | (int32_t)c;
-    if (h->tag[s] != tag) {
-        dec_chunk(h->b, c, h->buf[s]);
-        h->tag[s] = tag;
-    }
-    return (float)h->buf[s][(uint32_t)i & (PV_CK - 1u)];
+    return (float)hd_piece(h, (uint32_t)i >> PV_CK_SHIFT)[(uint32_t)i & (PV_CK - 1u)];
 }
 static inline float hd_read(head_t *h, place_t p)          /* between the samples: four points (Hermite) */
 {
     int32_t len = h->len, i = p.i;
-    float f = p.f;
-    int32_t im = i - 1, i1 = i + 1, i2 = i + 2;
-    if (im < 0)
-        im += len;
-    if (i1 >= len)
-        i1 -= len;
-    if (i2 >= len)
-        i2 -= len;
-    float ym = hd_s(h, im), y0 = hd_s(h, i), y1 = hd_s(h, i1), y2 = hd_s(h, i2);
+    uint32_t o = (uint32_t)i & (PV_CK - 1u);
+    float f = p.f, ym, y0, y1, y2;
+    if (o >= 1u && o <= PV_CK - 3u && i + 2 < len) {       /* the four in one piece (nearly always): found once */
+        const int16_t *q = hd_piece(h, (uint32_t)i >> PV_CK_SHIFT) + o;
+        ym = (float)q[-1];
+        y0 = (float)q[0];
+        y1 = (float)q[1];
+        y2 = (float)q[2];
+    } else {
+        int32_t im = i - 1, i1 = i + 1, i2 = i + 2;
+        if (im < 0)
+            im += len;
+        if (i1 >= len)
+            i1 -= len;
+        if (i2 >= len)
+            i2 -= len;
+        ym = hd_s(h, im);
+        y0 = hd_s(h, i);
+        y1 = hd_s(h, i1);
+        y2 = hd_s(h, i2);
+    }
     float c1 = 0.5f * (y1 - ym), c2 = ym - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
     return ((c3 * f + c2) * f + c1) * f + y0;
 }
@@ -626,6 +676,7 @@ static void head_speeds(head_t *h)
 static void trig(int bi, int slice, float start, float amp, pan_t pan, float bend, float lpc, int xf)
 {
     head_t *h;
+    PROF(10);
     for (int i = 0; i < NHEAD; i++)
         if (HD[i].on) {
             HD[i].gt = 0.0f;
@@ -1509,6 +1560,7 @@ static int rev_odds(void)
 }
 static void step_tick(void)
 {
+    PROF(11);
     rat_n = rat_k = 0;                                     /* a ratchet is its step's */
     ui_dice = 0;
     /* the step that ends goes into the record */
@@ -3740,7 +3792,9 @@ void pv_main(int n)
         }
         in_bus = 0;
     }
+    PROF(1);
     colours(BL, BRt, n);
+    PROF(2);
     /* what the screen shows */
     {
         head_t *h = &HD[cur];

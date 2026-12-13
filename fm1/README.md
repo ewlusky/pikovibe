@@ -16,7 +16,7 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.2 (the change list is at the end): the cymbals' air rebuilt over every part kept at a low rate, a
+This is version 4.2.1 (the change list is at the end): the cymbals' air rebuilt over every part kept at a low rate, a
 voice of its own for the FM-1's built-in speaker, stereo by the kind of each slice on headphones, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
 sound so that it is heard (a test turns every one of the 114 and listens); the long holds have jobs of their own:
 PLAIN (FX), KEEP four and eight bars (SEQ) and SYNC (SEL), so the FM-1 follows a MIDI clock; and while an effect
@@ -505,6 +505,37 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.2.1
+
+The same PIKOVIBE as 4.2, sound for sound, built on fm1-base's newest code (a62027d, 13 Dec; it was 0a31f39 of
+29 Nov), and with a fault mended that only a real FM-1 showed:
+
+- **No late blocks at the end of HERO's bar.** Each of the three heads keeps eight pieces of 1,024 samples decoded.
+  Until now a piece had one place among the eight, by its number, and a section 33 pieces long (HERO's) put its last
+  piece and its first in the same place, so a head reading across the loop's end decoded both again for every sample:
+  up to 33 pieces in one block, 4.8 ms of its 2.9, about once a bar (6 times in two minutes of the sixteen scenes, all
+  on HERO). Now a piece goes in any of the eight, over the one read longest ago. The same samples are read, so the
+  sound is the same; the rest of the time the heads are a little quicker too (the four points a sample reads are found
+  once, not four times).
+
+What the new fm1-base brings:
+
+- **No hung notes from the TRS jack.** A byte coming in on the MIDI jack could be missed, so a last note-off or a Stop
+  from a keyboard or a DAW was lost.
+- **Installing over another firmware is safe.** Two different firmwares installed one after the other without a
+  power-off could leave the FM-1 in the chip's update mode at its first start (the boot guard read the other build's
+  words as its own count of failed starts).
+- A USB recording no longer drops sound while the flash is written (SAVE of a scene).
+
+And the development readout (`F0 7D 4C 47 F7` over USB MIDI, every fm1-base firmware answers it) now gives the
+render's own time, so the load can be measured on a real FM-1 with nobody at its screen: `blk max 812 avg 640 of 2901
+n 1723` (microseconds since the last readout: the longest block, the average, a block's budget, the blocks),
+`over 0 cpu 22 two 1` (late blocks, the platform's load figure, the second core on), `kit 1 sect 0 run 1 spk 1`,
+`big 0 late 0` (blocks over 2 ms and over 90 % of their time) and where the longest block's time went (`w beg .. hd
+.. co .. mn ..`: the engine's start, the heads, the colours, the rest; `w job .. end .. out .. on2 ..`: the room or
+the wait for the second core, the engine's end, the speaker and the output; `w trig .. step .. dec ..`: slices
+started, steps and pieces of ADPCM decoded in it).
 
 ## Changes in 4.2
 
