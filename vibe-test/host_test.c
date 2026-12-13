@@ -19,6 +19,13 @@
  *   gate                GATE OUT up for a sixteenth at every kick (and only then), CV OUT its accent, down at STOP
  *   link                the FM-1's screen for VIBE FM Link: drawn, sent, every band there, and a message too long for
  *                       it stays inside the picture
+ *   stop                STOP twice before a block stays stopped; STOP when stopped lets every key go (a pad let go
+ *                       later brings nothing back); STOP before a clock's next pulse calls off the start waiting for it
+ *   daw                 no frame drawn at all (the plugin with its window closed): a knob's change still reaches the
+ *                       DAW, the DAW's own move is not sent back, the host's tempo is not recorded as a move, and a LIVE
+ *                       take becomes the LIVE kit at the next control
+ *   bankkits            banks with more and with fewer kits dropped: the DAW's KIT parameter has their range and names,
+ *                       and the DAW is told the kit LIVE is in the bigger one
  *
  * One case a process (a firmware starts once). Built with the address and undefined sanitizers and run by
  * vibe-test/host_test.sh, which the vibe-build workflow calls.
@@ -35,6 +42,8 @@ void vibe_wasm_init(float sr);
 void vibe_wasm_event(int type, int id, int down, float value, int midi);
 void vibe_wasm_audio(int frames, int has_input);
 uint16_t *vibe_wasm_draw(void);
+uint32_t vibe_wasm_param_changed(int word);
+void vibe_wasm_param_set(int i, float v);
 void *vibe_wasm_transport(void);
 void *vibe_wasm_rear(void);
 void *vibe_wasm_link_screen(void);
@@ -101,16 +110,30 @@ int vibe_host_store(int op, const char *name, int nl, void *data, int len)
 static float RATE = 48000.0f;
 static int BLOCK = 128, fails;
 static struct { int has, playing; double bpm, beat; } TR;
+static int IN_ON;                        /* IN 1 has a sound: a click on every eighth at 120, as a mic in a room gives it */
+static uint64_t in_n;
+static void in_fill(int frames)
+{
+    float *in = vibe_wasm_io();
+    uint64_t per = (uint64_t)(RATE / 4.0f);
+    int i;
+    for (i = 0; i < frames; i++, in_n++) {
+        double t = (double)(in_n % per) / (double)RATE;
+        in[i] = (float)(0.5 * exp(-t * 60.0) * sin(2.0 * 3.14159265358979 * 180.0 * t));
+    }
+}
 static void block(void)
 {
     vibe_transport_info *t = vibe_wasm_transport();
+    if (IN_ON)
+        in_fill(BLOCK);
     t->has = TR.has;
     t->playing = TR.playing;
     t->bpm = (float)TR.bpm;
     t->sig_num = t->sig_den = 4;
     t->beat = TR.beat;
     t->bar_start = floor(TR.beat / 4.0) * 4.0;
-    vibe_wasm_audio(BLOCK, 0);
+    vibe_wasm_audio(BLOCK, IN_ON ? 1 : 0);
     if (TR.has && TR.playing)
         TR.beat += (double)BLOCK * TR.bpm / 60.0 / (double)RATE;
 }
@@ -560,6 +583,164 @@ static void case_link(void)
     CHECK(ls[0] > s0, "a message far too long for the screen: drawn inside it (sent again: %u)", ls[0]);
 }
 
+/* ---- stop: the VIBE's STOP, decided by the audio flow (q_apply's Q_STOP) ---- */
+static void case_stop(void)
+{
+    double per = 0.125;
+    int i, held, armed;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(1.0);
+    CHECK(pv_ui.run, "PLAY: it plays");
+    for (i = 0; i < 2; i++) {            /* (twice with no block between: a double click faster than a block) */
+        vibe_wasm_event(VIBE_EV_BUTTON, VB_STOP, 1, 0, 0);
+        vibe_wasm_event(VIBE_EV_BUTTON, VB_STOP, 0, 0, 0);
+    }
+    run(0.5);
+    CHECK(!pv_ui.run && !pk_ui.run, "STOP twice before a block: stopped, and not started again");
+    vibe_wasm_event(VIBE_EV_PAD, 0, 1, 0.9f, 0);     /* a pad and a key held */
+    vibe_wasm_event(VIBE_EV_KEY, 1, 1, 0.9f, 0);
+    run(0.1);
+    held = pl_keys != 0u;
+    press(VB_STOP, 0);
+    CHECK(held && pl_keys == 0u, "STOP when stopped: every key let go (held before it: %d)", held);
+    vibe_wasm_event(VIBE_EV_PAD, 0, 0, 0.0f, 0);     /* (let go after: nothing comes back) */
+    vibe_wasm_event(VIBE_EV_KEY, 1, 0, 0.0f, 0);
+    run(0.1);
+    CHECK(pl_keys == 0u && !pv_ui.run, "the pad and the key let go after it: nothing held, still stopped");
+    for (i = 0; i < 12; i++) {           /* a clock at CLK IN: sixteenths at 120 */
+        vibe_wasm_event(VIBE_EV_CLOCK, 0, 1, i ? (float)per : 0.0f, 0);
+        run(per);
+    }
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 1, 0, 0);   /* PLAY between two pulses: it waits for the next */
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_PLAY, 0, 0, 0);
+    block();
+    armed = ci_arm && !pk_ui.run;
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_STOP, 1, 0, 0);   /* STOP before it comes */
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_STOP, 0, 0, 0);
+    block();
+    for (i = 0; i < 16; i++) {
+        vibe_wasm_event(VIBE_EV_CLOCK, 0, 1, (float)per, 0);
+        run(per);
+    }
+    CHECK(armed && ci_on && !pv_ui.run, "a clock at CLK IN: PLAY waits for its pulse (%d), STOP before it calls the start off", armed);
+}
+
+/* ---- daw: never a frame drawn ---- */
+static int daw_index(const char *id)
+{
+    int i;
+    for (i = 0; i < NDAW; i++)
+        if (!strcmp(DAW[i].id, id))
+            return i;
+    return -1;
+}
+static void case_daw(void)
+{
+    int g = daw_index("gate"), t = daw_index("tempo"), id = pv_param_at(PG_PLAY, 0), j, v0, k, made;
+    uint32_t ch;
+    float was;
+    alarm(60);
+    vibe_wasm_init(RATE);
+    run(0.3);
+    ch = vibe_wasm_param_changed(0);
+    CHECK(ch != 0u, "the first blocks tell the DAW every value (0x%08x)", ch);
+    for (j = 0; j < NDAW && DAW[j].p != id; j++)
+        ;
+    v0 = pv_val[id];
+    vibe_wasm_event(VIBE_EV_ENCODER, VE_1, 0, 3.0f, 0);  /* encoder 1 on the PLAY page */
+    run(0.1);
+    ch = vibe_wasm_param_changed(0);
+    CHECK(j < NDAW && pv_val[id] != v0 && (int)vibe_param_get(j) == pv_val[id] && (ch >> j & 1u),
+          "no frame drawn: encoder 1 turns %s %d -> %d and the DAW is told (%g)", j < NDAW ? DAW[j].id : "?", v0, pv_val[id],
+          j < NDAW ? vibe_param_get(j) : -1.0f);
+    vibe_wasm_param_set(g, 70.0f);       /* the DAW moves GATE */
+    run(0.1);
+    ch = vibe_wasm_param_changed(0);
+    CHECK(pv_val[P_GATE] == 70 && !(ch >> g & 1u) && vibe_param_get(g) == 70.0f,
+          "the DAW moves gate to 70: taken (%d), and not sent back (0x%08x)", pv_val[P_GATE], ch);
+    was = vibe_param_get(t);
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_TEMPO, 0, 133.0f, 0);
+    run(0.1);
+    ch = vibe_wasm_param_changed(0);
+    CHECK(pv_val[P_TEMPO] == 133 && !(ch >> t & 1u) && vibe_param_get(t) == was,
+          "the host's tempo is followed (%d) and not recorded as a move (the DAW's tempo parameter stays %g)", pv_val[P_TEMPO], was);
+    IN_ON = 1;                           /* LIVE: the next two bars of IN 1 */
+    press(VB_F3, 0);
+    for (k = 0; k < 150 && cap_done == cap_seen; k++)
+        run(0.1);
+    run(0.2);
+    made = live_req != live_ack || live_req != 0u;     /* (made into the kit already: only a frame drawn could have) */
+    vibe_wasm_event(VIBE_EV_PAD, 0, 1, 0.9f, 0);       /* the next control */
+    run(0.1);
+    vibe_wasm_event(VIBE_EV_PAD, 0, 0, 0.0f, 0);
+    run(0.1);
+    IN_ON = 0;
+    CHECK(cap_done != 0u && !made && cap_seen == cap_done && live_req != 0u && live_ack == live_req
+          && pv_val[P_KIT] == live_kit[bank_cur],
+          "no frame drawn: a LIVE take (recorded: %u) becomes the LIVE kit at the next control (kit %d)", cap_done, pv_val[P_KIT]);
+}
+
+/* ---- bankkits: the KIT parameter follows the bank ---- */
+static uint8_t *bank_more(uint32_t *n)   /* the bank with its first three kits twice: twelve kits, and LIVE */
+{
+    const pv_bank_hdr_t *h = (const pv_bank_hdr_t *)(const void *)pv_bank_data;
+    uint32_t nb = h->nbreaks, nk = h->nkits, head = 16u + nb * 256u + nk * 24u, more = 3u * 24u, i;
+    uint8_t *b = malloc(pv_bank_size + more);
+    pv_brk_t *br;
+    memcpy(b, pv_bank_data, head);
+    memcpy(b + head, pv_bank_data + 16u + nb * 256u, more);
+    memcpy(b + head + more, pv_bank_data + head, pv_bank_size - head);
+    ((pv_bank_hdr_t *)(void *)b)->nkits = (uint16_t)(nk + 3u);
+    br = (pv_brk_t *)(void *)(b + 16);
+    for (i = 0; i < nb; i++) {
+        br[i].adpcm_off += more;
+        br[i].ck_off += more;
+    }
+    *n = pv_bank_size + more;
+    return b;
+}
+static void case_bankkits(void)
+{
+    uint32_t n;
+    uint8_t *more = bank_more(&n), *five = malloc(pv_bank_size);
+    const char *m;
+    int i;
+    alarm(60);
+    memcpy(five, pv_bank_data, pv_bank_size);
+    ((pv_bank_hdr_t *)(void *)five)->nkits = 5;          /* the first five of the nine */
+    add("more.pvb", more, n);
+    add("five.pvb", five, pv_bank_size);
+    vibe_wasm_init(RATE);
+    run(0.3);
+    CHECK(daw_p[daw_ki].max == 9.0f && daw_p[daw_ki].steps == 10 && !strcmp(daw_p[daw_ki].choices[9], "LIVE IN"),
+          "nine kits and LIVE: KIT 0..%g, the last \"%s\"", daw_p[daw_ki].max, daw_p[daw_ki].choices[9]);
+    m = drop("more.pvb");
+    run(0.3);
+    vibe_wasm_event(VIBE_EV_PAD, 0, 1, 0.9f, 0);         /* (any control: the jobs run) */
+    vibe_wasm_event(VIBE_EV_PAD, 0, 0, 0.0f, 0);
+    run(0.1);
+    CHECK(!strcmp(m, "KITS LOADING") && pv_nkits() == 13 && daw_p[daw_ki].max == 12.0f && daw_p[daw_ki].steps == 13
+          && !strcmp(daw_p[daw_ki].choices[12], "LIVE IN"),
+          "a bank of twelve kits dropped: KIT 0..%g, the last \"%s\"", daw_p[daw_ki].max, daw_p[daw_ki].choices[12]);
+    for (i = 0; i < 4; i++) {            /* encoder A to the end: LIVE */
+        vibe_wasm_event(VIBE_EV_ENCODER, VE_A, 0, 4.0f, 0);
+        run(0.1);
+    }
+    CHECK(pv_val[P_KIT] == 12 && vibe_param_get(daw_ki) == 12.0f, "encoder A to LIVE, kit 13 of 13: the DAW is told %g",
+          vibe_param_get(daw_ki));
+    vibe_wasm_param_set(daw_ki, 10.0f);  /* the DAW picks the eleventh */
+    run(0.1);
+    CHECK(pv_val[P_KIT] == 10, "the DAW picks kit 11: it plays it (%d)", pv_val[P_KIT]);
+    m = drop("five.pvb");
+    run(0.3);
+    vibe_wasm_draw();                    /* (or a frame drawn) */
+    CHECK(!strcmp(m, "KITS LOADING") && pv_nkits() == 6 && daw_p[daw_ki].max == 5.0f && daw_p[daw_ki].steps == 6
+          && !strcmp(daw_p[daw_ki].choices[5], "LIVE IN") && pv_val[P_KIT] <= 5 && vibe_param_get(daw_ki) == (float)pv_val[P_KIT],
+          "a bank of five: KIT 0..%g, the kit %d and the DAW's %g", daw_p[daw_ki].max, pv_val[P_KIT], vibe_param_get(daw_ki));
+}
+
 int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -587,8 +768,14 @@ int main(int argc, char **argv)
         case_gate();
     } else if (!strcmp(c, "link")) {
         case_link();
+    } else if (!strcmp(c, "stop")) {
+        case_stop();
+    } else if (!strcmp(c, "daw")) {
+        case_daw();
+    } else if (!strcmp(c, "bankkits")) {
+        case_bankkits();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits\n");
         return 2;
     }
     return fails != 0;
