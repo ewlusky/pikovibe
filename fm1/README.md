@@ -16,7 +16,7 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.2 (the change list is at the end): the cymbals' air rebuilt over every part kept at a low rate, a
+This is version 4.2.1 (the change list is at the end): the cymbals' air rebuilt over every part kept at a low rate, a
 voice of its own for the FM-1's built-in speaker, stereo by the kind of each slice on headphones, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
 sound so that it is heard (a test turns every one of the 114 and listens); the long holds have jobs of their own:
 PLAIN (FX), KEEP four and eight bars (SEQ) and SYNC (SEL), so the FM-1 follows a MIDI clock; and while an effect
@@ -505,6 +505,18 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.2.1
+
+The same PIKOVIBE as 4.2, sound for sound, built on fm1-base's newest code (a62027d, 13 Dec; it was 0a31f39 of
+29 Nov). What that brings:
+
+- **No hung notes from the TRS jack.** A byte coming in on the MIDI jack could be missed, so a last note-off or a Stop
+  from a keyboard or a DAW was lost.
+- **Installing over another firmware is safe.** Two different firmwares installed one after the other without a
+  power-off could leave the FM-1 in the chip's update mode at its first start (the boot guard read the other build's
+  words as its own count of failed starts).
+- A USB recording no longer drops sound while the flash is written (SAVE of a scene).
 
 ## Changes in 4.2
 
