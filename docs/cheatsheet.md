@@ -1,6 +1,6 @@
 # PIKOVIBE on one page
 
-A break machine you play with a ghost (after the Pikocore XL). Version 2.5.1 for the VIBE FM. The full manual:
+A break machine you play with a ghost (after the Pikocore XL). Version 2.6.0 for the VIBE FM. The full manual:
 [README](../README.md); every page, effect and scene: [the FM-1 edition's tables](../fm1/README.md#pages-k1-to-k4).
 
 ## Play
@@ -68,7 +68,7 @@ LIVE kit.
 ## The stage (Playground, plugin)
 
 The whole instrument to click and touch: the kit's arrows (A), the grooves (SHIFT + pads 13-16), FILL (K4), the tempo (DATA), the
-slices (pads), the effect keys (hold; scroll while held to lock), the pages and the four values (drag or scroll), and
+slices (pads), the effect keys (hold; drag while held: an XY pad, sideways ENC 1, up and down ENC 2; scroll while held to lock), the pages and the four values (drag or scroll), and
 PLAY, TAPE, KEEP, RESET, UNLOCK (held: PLAIN), DICE (SHIFT-click: UNDO), LIVE, THRU.
 
 ## MIDI

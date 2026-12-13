@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.5.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.6.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.2.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -70,6 +70,13 @@ with the tape (BEND and the tape tricks carry it along), and the sound under the
 **2.5.1** sounds the same and works less. A real FM-1 showed that the engine decoded HERO's last and first pieces of
 sound over and over at the end of each bar (they shared one place in a head's store); now any piece can go in any
 place. The FM-1 edition is 4.2.1.
+
+**2.6** makes every effect key on the stage an XY pad. Hold a key and drag: sideways turns its first setting
+(encoder 1), up and down its second (encoder 2), and a square over the groove shows where the two stand while the
+effect plays. Let go and the effect ends with its settings kept, as when the device's encoders turn them. 2.6 also
+mends three things a review found: two presses of STOP in one moment no longer start the break again; with the
+plugin's window closed, the DAW still hears every value that is turned and a LIVE take still becomes the LIVE kit; and
+the DAW's KIT parameter follows a bank that brings more or fewer kits. The sound is bit for bit 2.5.1's.
 
 ## The first minute
 
@@ -143,7 +150,12 @@ Each part of it is one of the VIBE's own controls, and says which under it:
 - **The tempo** (DATA): drag or scroll.
 - **The groove**, the sixteen slices (pads 1 to 16, the white keys): click one, hold it, or drag across them.
 - **The effect keys** (the black keys, SHIFT + pads 1 to 11): hold one to play it, and scroll while it is held to lock
-  it (encoder 4, as on the device). Its picture moves while it sounds.
+  it (encoder 4, as on the device). Its picture moves while it sounds. Drag a held key and it is an **XY pad**:
+  sideways turns the effect's first setting (encoder 1), up and down its second (encoder 2), a square over the groove
+  shows them, and they stay where you leave them when you let go. A hand that only holds the key turns nothing (it
+  must move a little first), and with two keys held the pad turns the last one pressed, as the encoders do.
+
+![The XY pad: STRETCH held and dragged right and up, AMOUNT 95 and GRAIN 67](docs/stage-xy.png)
 - **The pages** (MENU ◀ ▶) and **the four values** (encoders 1 to 4): drag up or down, or scroll. While an effect key
   is held (a key on the keyboard, or a finger on a touch screen) the values are its three settings and its LOCK.
 - **The buttons**: PLAY, TAPE (REC; held: wipe), KEEP (K6; held: four, eight, two bars), RESET (RETURN held),
@@ -158,7 +170,8 @@ the controls, and the sound is the same whether the stage is shown or not.
 
 - **Thirty parameters**: the tempo, the kit (by name), the groove and every page's four values (PLAY, GHOST, DICE,
   FILL, FEEL, SLICE, TAPE), with their own names and ranges. The DAW automates them; a knob turned on PIKOVIBE goes back
-  to the DAW. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with five buttons: PLAY /
+  to the DAW, also while the plugin's window is closed. The kit's range follows the bank: a bank of twelve kits gives
+  KIT thirteen steps, LIVE the last. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with five buttons: PLAY /
   STOP, NEW DICE, UNDO DICE, KEEP and RESET.
 - **MIDI out**: every slice that starts goes out on channel 10 as the drum it is (kick 36, snare 38, hat 42), as loud
   as the slice, so a drum machine or a DAW track plays along with the cuts; START and STOP with PLAY; a MIDI clock at
@@ -297,6 +310,13 @@ bank is not built in).
   (a little off each time) set 120 BPM, PLAY starts on a tap and the groove runs two steps a tap (2.4.1); every kick opens the
   gate for a sixteenth (within 10 ms) with its accent on CV, and STOP closes it; the FM-1 screen is drawn in every band
   and sent again when it changes. The scripts' sound is bit for bit that of the build before these were added.
+- `vibe-test/host_test.sh` (2.6.0): STOP pressed twice before a block stops the break and it stays stopped, and STOP
+  when stopped lets every held key go; with no frame drawn (a plugin's closed window) a turned encoder reaches the DAW,
+  the DAW's own moves and the host's tempo are not sent back as moves, and a LIVE take becomes the LIVE kit; KIT has
+  as many steps as the bank has kits (five, nine and twelve, LIVE the last) and the DAW's pick plays; the XY pad: a
+  hand shaking a little on a held key turns nothing, dragged right and up it turns encoders 1 and 2, with a second
+  key held it turns that one, let go the settings stay, and hiding the stage mid-drag lets everything go. 2.5.1
+  fails the new STOP, DAW and KIT checks. The scripts' sound is bit for bit 2.5.1's, at 48 and 96 kHz.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 

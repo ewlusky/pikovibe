@@ -232,7 +232,7 @@ static int live_kit[2], live_brk[2];     /* LIVE's kit and section in each bank 
 static char bank_name[2][24];
 
 /* ---- control -> audio: one ring ---- */
-enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_LETGO, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET, Q_UNDO, Q_CLK };
+enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_STOP, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET, Q_UNDO, Q_CLK };
 typedef struct {
     uint8_t t, id, down, pad;
     int32_t v;
@@ -293,6 +293,11 @@ static const struct { uint8_t p; const char *id, *grp; } DAW[] = {
 };
 #define NDAW ((int)(sizeof DAW / sizeof DAW[0]))
 enum { ED_PLAY = 1, ED_DICE, ED_KEEP, ED_RESET, ED_UNDO };
+/* (the audio flow's, which reports what a knob changed once a block, as the SDK asks, so the DAW records it with the
+ * plugin's window closed too: each one's value as the DAW was last told it or last told us; the host's tempo as it last
+ * said it, which following is not a change to record) */
+static int16_t daw_seen[NDAW];
+static int hc_tempo;
 
 /* ---- what the audio flow leaves for the screen ---- */
 static volatile uint32_t aud_ms, aud_blocks;
@@ -479,23 +484,35 @@ static void q_apply(const qev_t *e)
             pk_say_num("NEW DICE", "", pk_ui.pat);
         }
         break;
-    case Q_LETGO:                        /* every key and button let go (STOP twice, a panic) */
-        pl_btn = 0;
-        pk_buttons(0, pl_now);
-        pl_keys = 0;
-        app_tick();
+    case Q_STOP:                         /* the VIBE's STOP: stopped, and a start waiting for CLK IN called off; pressed
+                                          * when stopped: every key and button let go (a panic). Decided here, where the
+                                          * run is known: two STOPs before a block no longer start it again */
+        if (pk_ui.run) {
+            pk_act(A_PLAY, 1, pl_now);
+        } else if (ci_arm) {
+            ci_arm = 0;
+            app_say("STOP", "");
+        } else {
+            pl_btn = 0;
+            pk_buttons(0, pl_now);
+            pl_keys = 0;
+            app_tick();
+        }
         break;
     case Q_SYNC:                         /* SHIFT+ENTER: follow the host's tempo and transport, or not (the FM-1's SEL
                                           * held; on the VIBE a held ENTER is FOCUS) */
         pk_act(A_SYNC, 1, pl_now);
         break;
     case Q_TEMPO:                        /* (unless SYNC is off: the host's tempo and transport are followed) */
+        hc_tempo = e->v;
         if (!pk_ui.ck_off)
             pk_set(P_TEMPO, e->v);
         break;
-    case Q_PARAM:                        /* the DAW moved one: as a knob would */
-        if (e->id < NDAW)
+    case Q_PARAM:                        /* the DAW moved one: as a knob would (and it is not told its own move back) */
+        if (e->id < NDAW) {
+            daw_seen[e->id] = (int16_t)e->v;
             pk_set(DAW[e->id].p, e->v);
+        }
         break;
     case Q_RESET:                        /* the Editor's RESET: RETURN held */
         pk_act(A_RESET, 1, pl_now);
@@ -641,6 +658,22 @@ static void host_clock(void)
     }
 }
 
+/* what a knob (or the engine: a clock's tempo, a kit's grooves) changed goes to the DAW, which records it. Once a block,
+ * here in the audio flow as the SDK asks: the host may never draw (the plugin with its window closed). A DAW's own move
+ * comes through the ring (Q_PARAM) and is not echoed: daw_seen already has it */
+static void daw_report(void)
+{
+    int i;
+    for (i = 0; i < NDAW; i++) {
+        int v = pv_val[DAW[i].p];
+        if (v != daw_seen[i]) {
+            daw_seen[i] = (int16_t)v;
+            if (!(DAW[i].p == P_TEMPO && v == hc_tempo))
+                vibe_param_set(i, (float)v);
+        }
+    }
+}
+
 void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
 {
     uint64_t f0 = vibe_frames();
@@ -674,6 +707,7 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
     host_clock();
     clk_watch();
     dice_watch();
+    daw_report();
     while (done < frames) {
         int n = frames - done, i, m, j = 0;
         if (n > PV_MAXBLOCK / 2)
@@ -754,7 +788,7 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
 /* the controls: what each does is app.c's (pv_map.h); here only which of the VIBE's is which of the FM-1's, the same
  * as VIBE FM Link puts an FM-1 on a Vibe: encoders 1-4 = K1-K4, DATA = SELECT, A = ALGORITHM, B = PRESETS,
  * K1-K6 = EDIT ENV LFO ARP FX SEQ, ENTER = SEL; RETURN is the FM-1's HOME (HOME shows the controls, house rule) */
-static int shift, help, pads_fx, stopped_twice;
+static int shift, help, pads_fx;
 static uint32_t held_vb;                 /* VIBE buttons down */
 static int8_t pad_holds[16];             /* what each pad holds: FM-1 key + 1, -(section) - 2 for a section, 0 none */
 static int8_t key_holds[25];
@@ -1477,9 +1511,8 @@ static vibe_param daw_p[NDAW];
 static const char *daw_grp[NDAW];
 static char daw_txt[NDAW][64], kit_txt[32][13];
 static const char *daw_ch[NDAW][32];
-static int16_t daw_seen[NDAW];
-static uint32_t daw_wait[NDAW];          /* the DAW's own change waits in the queue until the audio flow has taken this many */
-static int host_tempo;                   /* the host's tempo as it last said it: following it is not a change to record */
+static int daw_ki;                       /* which of them is KIT */
+static uint32_t daw_bank;                /* the bank (bank_ack) the KIT parameter's range and names are of */
 static const vibe_card DAW_CARDS[] = {
     {"KIT", 3, 0}, {"PLAY", 3, 0}, {"GHOST", 3, "how often the ghost reaches for what"}, {"DICE", 3, "the pattern the dice make"},
     {"FILL", 3, "a fill by itself"}, {"FEEL", 3, 0}, {"SLICE", 3, 0}, {"TAPE", 3, "REC grabs the last bars"},
@@ -1499,9 +1532,10 @@ static void daw_init(void)
         q->steps = pi->hi - pi->lo + 1;
         q->choices = 0;
         daw_grp[i] = DAW[i].grp;
-        daw_seen[i] = -32768;
+        daw_seen[i] = -32768;            /* (the first block tells the DAW every value) */
         if (DAW[i].p == P_KIT) {         /* the kits by name: as many as the bank has */
             const pv_bank_hdr_t *h = (const pv_bank_hdr_t *)(const void *)bank_mem[0];
+            daw_ki = i;
             n = h->nkits > 32u ? 32 : (int)h->nkits;
             for (j = 0; j < n; j++) {
                 memcpy(kit_txt[j], pv_kit(j)->name, 12);
@@ -1548,19 +1582,43 @@ static void daw_init(void)
     vibe_editor_button("GHOST", "KEEP", ED_KEEP);
     vibe_editor_button("PLAY", "RESET", ED_RESET);
 }
-static void daw_report(void)             /* what a knob changed goes to the DAW (it records it) */
+/* a bank came (a file dropped on it): the KIT parameter's range and names become its kits'. vibe_params is not
+ * called again (it would put every value back to its default): the list is ours and the host reads it where it is, so
+ * the value the DAW is told is clamped to the new range, and a host that reads the names again shows the new ones */
+static void daw_kits(void)
 {
-    int i;
-    for (i = 0; i < NDAW; i++) {
-        int v = pv_val[DAW[i].p];
-        if ((int32_t)(q_r - daw_wait[i]) < 0)   /* (the DAW's value is not in yet: no echo of the old one) */
-            continue;
-        if (v != daw_seen[i]) {
-            daw_seen[i] = (int16_t)v;
-            if (!(DAW[i].p == P_TEMPO && v == host_tempo))
-                vibe_param_set(i, (float)v);
-        }
+    uint32_t a = bank_ack;
+    const uint8_t *m;
+    const pv_bank_hdr_t *h;
+    const pv_kit_t *kt;
+    int n, j;
+    if (a == daw_bank || a != bank_req)  /* (none since; or another still on its way) */
+        return;
+    VIBE_ACQUIRE();
+    daw_bank = a;
+    m = bank_mem[bank_cur];
+    h = (const pv_bank_hdr_t *)(const void *)m;
+    kt = (const pv_kit_t *)(const void *)((const pv_brk_t *)(const void *)(m + sizeof(pv_bank_hdr_t)) + h->nbreaks);
+    n = h->nkits > 32u ? 32 : (int)h->nkits;
+    if (n < 1)
+        return;
+    for (j = 0; j < n; j++) {
+        memcpy(kit_txt[j], kt[j].name, 12);
+        kit_txt[j][12] = 0;
+        daw_ch[daw_ki][j] = kit_txt[j];
     }
+    daw_p[daw_ki].max = (float)(n - 1);
+    daw_p[daw_ki].steps = n;
+}
+
+/* what the control flow does for the audio flow: the scenes into the store, a take into LIVE, the KIT parameter after a
+ * bank. From every event as well as every frame drawn: the plugin with its window closed draws none, and still sends
+ * the events (its controls, Link's FM-1, MIDI, the DAW) */
+static void ctl_jobs(void)
+{
+    store_job();
+    live_job();
+    daw_kits();
 }
 
 /* the stage's picture (SDK 23; drawn at the end of this file) */
@@ -1638,19 +1696,11 @@ static void vb_button(int b, int down)
             help = !help;
         return;
     }
-    if (b == VB_STOP) {              /* STOP: stopped; again: every key let go */
-        if (!down)
-            return;
-        if (pv_ui.run) {
-            put(Q_BTN, B_PLAY, 1, 0);
-            put(Q_BTN, B_PLAY, 0, 0);
-            stopped_twice = 0;
-        } else if (++stopped_twice >= 1) {
-            put(Q_LETGO, 0, 0, 0);
-            memset(pad_holds, 0, sizeof pad_holds);
-            memset(key_holds, 0, sizeof key_holds);
-            stopped_twice = 0;
-        }
+    if (b == VB_STOP) {              /* STOP: stopped; again: every key let go (q_apply's Q_STOP: the audio flow
+                                      * knows whether it runs; a pad still held later sends its key up again, which
+                                      * does nothing) */
+        if (down)
+            put(Q_STOP, 0, 1, 0);
         return;
     }
     if (b == VB_F3) {                /* LIVE: the next two bars of the input become the LIVE kit; with SHIFT (OVERDUB)
@@ -1706,6 +1756,7 @@ static void stage_ev(const vibe_event *e);
 void vibe_on_event(const vibe_event *e)
 {
     int fid = -1;
+    ctl_jobs();
     if (e->type == VIBE_EV_MEDIA) {      /* a source came: look again; something is ready: read on (no draw needed) */
         if (e->id == VIBE_MEDIA_EV_SOURCES && e->down)
             med_state = 0;
@@ -1764,10 +1815,8 @@ void vibe_on_event(const vibe_event *e)
                                     | (uint32_t)e->midi[2] << 24));
         return;
     case VIBE_EV_TRANSPORT:              /* the DAW or a MIDI clock: its tempo, its start and stop */
-        if (e->id == VIBE_TRANSPORT_TEMPO && e->value >= 60.0f && e->value <= 300.0f) {
-            host_tempo = (int)(e->value + 0.5f);
-            put(Q_TEMPO, 0, 1, host_tempo);
-        }
+        if (e->id == VIBE_TRANSPORT_TEMPO && e->value >= 60.0f && e->value <= 300.0f)
+            put(Q_TEMPO, 0, 1, (int32_t)(e->value + 0.5f));
         else if (e->id == VIBE_TRANSPORT_PLAY)
             put(Q_RUN, 0, 1, e->down ? 1 : 0);
         return;
@@ -1786,12 +1835,8 @@ void vibe_on_event(const vibe_event *e)
         stage_ev(e);
         return;
     case VIBE_EV_PARAM:                  /* the DAW moved one (the value is the host's already) */
-        if (e->id < NDAW) {
-            int v = (int)(e->value + (e->value < 0.0f ? -0.5f : 0.5f));
-            daw_seen[e->id] = (int16_t)v;
-            put(Q_PARAM, e->id, 1, v);
-            daw_wait[e->id] = q_w;
-        }
+        if (e->id < NDAW)
+            put(Q_PARAM, e->id, 1, (int32_t)(e->value + (e->value < 0.0f ? -0.5f : 0.5f)));
         return;
     case VIBE_EV_EDITOR:                 /* a button on an Editor card: what that control does */
         if (e->id == ED_PLAY)
@@ -2268,8 +2313,7 @@ void vibe_on_draw(uint16_t *fb)
 {
     uint32_t now = aud_ms;
     int key = pk_k.pad, pg = pk_page_for(key);
-    store_job();
-    live_job();
+    ctl_jobs();
     files_poll();
     media_scan();
     file_job();
@@ -2292,7 +2336,6 @@ void vibe_on_draw(uint16_t *fb)
     draw_caps();
     vf_end(0xFFFFFF);
     vibe_link_page(pv_page_name[pg]);
-    daw_report();
 }
 
 /* ======================================================================================== the stage === */
@@ -2326,6 +2369,15 @@ void vibe_on_draw(uint16_t *fb)
 static int8_t sp_kind[10], sp_hold[10], sp_role[10], sp_btn[10];   /* each pointer: 1 a slice, 2 a key held, 3 a drag, 4 a button */
 static float sp_y0[10];
 static int s_hx, s_hy;                   /* where the mouse is (the wheel turns what is under it) */
+/* The effect keys are an XY pad too: a key held and dragged turns its effect's first two settings, sideways encoder 1
+ * (to the right: up), up and down encoder 2 (up: up), a step each 6 pixels once the hand is 10 from where it went down
+ * (a key only held turns nothing). These are the very turns encoders 1 and 2 give with that key held, so the display,
+ * the FM-1's screen under Link and the scene show them, and they stay when it is let go, as on the device. One hand
+ * plays the pad at a time; the others hold their keys */
+static int8_t sp_k[10], sp_xy[10];       /* each pointer: the effect key it holds; 1 not moved yet, 2 the pad */
+static float sp_x0[10];
+static int16_t sp_px[10];                /* where it is now (the pad is drawn over the groove, above it) */
+static int xy_p = -1;                    /* the pointer that plays the pad, -1 none */
 static const uint8_t SBT_VB[8] = {VB_PLAY, VB_REC, VB_K6, VB_RETURN, VB_K5, VB_F5, VB_F3, VB_F6};
 static const char *const SBT_NAME[8] = {"PLAY", "TAPE", "KEEP", "RESET", "UNLOCK", "DICE", "LIVE", "THRU"};
 
@@ -2349,6 +2401,35 @@ static void stage_up(int p)
     else if (sp_kind[p] == 4)
         vb_button(SBT_VB[(int)sp_btn[p]], 0);
     sp_kind[p] = 0;
+    sp_xy[p] = 0;
+    if (xy_p == p)
+        xy_p = -1;
+}
+
+static void stage_pad_move(int p, int x, int y)   /* an effect key held, dragged: encoders 1 and 2 */
+{
+    float dx = (float)x - sp_x0[p], dy = sp_y0[p] - (float)y;
+    int st;
+    sp_px[p] = (int16_t)x;
+    if (sp_xy[p] == 1) {                 /* (not yet: only held, or another hand has the pad) */
+        if ((dx < 10.0f && dx > -10.0f && dy < 10.0f && dy > -10.0f) || xy_p >= 0)
+            return;
+        sp_xy[p] = 2;
+        xy_p = p;
+        sp_x0[p] = (float)x;
+        sp_y0[p] = (float)y;
+        return;
+    }
+    st = (int)(dx / 6.0f);
+    if (st) {
+        put(Q_ENC, EN_K1, 0, st);
+        sp_x0[p] += (float)st * 6.0f;
+    }
+    st = (int)(dy / 6.0f);
+    if (st) {
+        put(Q_ENC, EN_K2, 0, st);
+        sp_y0[p] -= (float)st * 6.0f;
+    }
 }
 
 static void stage_drag(int p, int y)     /* up turns it up: a step each 6 pixels */
@@ -2389,6 +2470,8 @@ static void stage_ev(const vibe_event *e)
                 hold(&sp_hold[p], PAD_WK[s] + 1, 1, 0.8f);
         } else if (sp_kind[p] == 3) {
             stage_drag(p, y);
+        } else if (sp_kind[p] == 2 && sp_xy[p]) {
+            stage_pad_move(p, x, y);
         }
         return;
     }
@@ -2424,9 +2507,15 @@ static void stage_ev(const vibe_event *e)
         hold(&sp_hold[p], PAD_WK[s] + 1, 1, 0.8f);
         return;
     }
-    if (in_box(x, y, S_X0, SX_Y, S_W, SX_H)) {         /* an effect key: the black keys, SHIFT + pads 1-11 */
+    if (in_box(x, y, S_X0, SX_Y, S_W, SX_H)) {         /* an effect key: the black keys, SHIFT + pads 1-11; dragged,
+                                                         * encoders 1 and 2 (the XY pad) */
         int k = clamp((x - S_X0) * PV_NKEYS / S_W, 0, PV_NKEYS - 1);
         sp_kind[p] = 2;
+        sp_k[p] = (int8_t)k;
+        sp_xy[p] = 1;
+        sp_x0[p] = (float)x;
+        sp_y0[p] = (float)y;
+        sp_px[p] = (int16_t)x;
         hold(&sp_hold[p], PAD_BK[k] + 1, 1, 0.8f);
         return;
     }
@@ -2592,8 +2681,8 @@ static void stage_fx(void)
         if ((l || part) && (m || g))
             vg_rect(x, SX_Y + SX_H - 5, w, 5, AMBER);
     }
-    s_cap("EFFECT KEYS - BLACK KEYS, SHIFT + PADS 1-11: HOLD TO PLAY; HOLD + SCROLL: LOCK (ENC 4)", S_X0 + 2, SX_Y + SX_H + 4,
-          VG_LEFT);
+    s_cap("EFFECT KEYS - BLACK KEYS, SHIFT + PADS 1-11: HOLD TO PLAY; DRAG: ENC 1 AND 2; SCROLL: LOCK (ENC 4)", S_X0 + 2,
+          SX_Y + SX_H + 4, VG_LEFT);
     s_cap("HOLD: TAPE WIPES, KEEP 4-8-2 BARS, UNLOCK PLAIN", STG_W - 16, SX_Y + SX_H + 4, VG_RIGHT);   /* (the buttons' holds) */
 }
 
@@ -2672,6 +2761,55 @@ static void stage_buttons(void)
     }
 }
 
+/* the XY pad while a hand plays it: over the groove above the hand, the first two settings of the effect encoders 1
+ * and 2 turn as a point in a square (sideways the first, up the second), their names and values, and which encoders */
+static void stage_pad(void)
+{
+    static const char *const AX[2] = {"SIDEWAYS - ENC 1", "UP AND DOWN - ENC 2"};
+    int p = xy_p, k, fx, i, x, y, px, py, s = 150, n[2] = {-1, -1}, cx, cy;
+    if (p < 0 || p >= 10 || sp_xy[p] != 2)
+        return;
+    k = pk_k.pad;                        /* the key encoders 1 and 2 turn: the one dragged, or with two held the last
+                                          * pressed, as on the device */
+    if (k < 0 || k >= PV_NKEYS)
+        k = sp_k[p];
+    if (k < 0 || k >= PV_NKEYS)
+        return;
+    fx = pk_key_fx(k);
+    x = clamp(sp_px[p] - 170, S_X0 + 8, S_X0 + S_W - 8 - 340);
+    y = SW_Y + 14;
+    vg_rect_a(x, y, 340, 192, 0x000000, 0.86f);
+    vg_frame(x, y, 340, 192, 2, AMBER);
+    vg_text(pv_fx[fx].name, x + 14, y + 6, VG_MED, AMBER, VG_LEFT);
+    vg_text("LET GO: IT ENDS", x + 326, y + 8, VG_SMALL, DIM, VG_RIGHT);
+    px = x + 14;
+    py = y + 30;
+    vg_rect(px, py, s, s, 0x1A1408);
+    vg_rect(px + s / 2, py, 1, s, LINE);
+    vg_rect(px, py + s / 2, s, 1, LINE);
+    for (i = 0; i < 2; i++) {
+        int id = pv_fxp[fx][i].name ? P_KEYP(k, i) : -1, tx = px + s + 16, ty = py + i * 76, f;
+        char t[24];
+        const pv_pinfo_t *pi;
+        vg_text(AX[i], tx, ty, VG_SMALL, DIM, VG_LEFT);
+        if (id < 0) {
+            vg_text("-", tx, ty + 18, VG_MED | VG_X2, LINE, VG_LEFT);
+            continue;
+        }
+        pi = pv_info(id);
+        n[i] = pi->hi > pi->lo ? (pv_val[id] - pi->lo) * s / (pi->hi - pi->lo) : s / 2;
+        txt_val(t, id, pv_val[id]);
+        f = vg_text_width(t, VG_MED | VG_X2) > 146 ? VG_BIG : VG_MED | VG_X2;
+        vg_text(pi->name, tx, ty + 14, VG_SMALL, TEXT, VG_LEFT);
+        vg_text(t, tx, ty + 30, f, CYAN, VG_LEFT);
+    }
+    cx = px + (n[0] < 0 ? s / 2 : clamp(n[0], 0, s));
+    cy = py + s - (n[1] < 0 ? s / 2 : clamp(n[1], 0, s));
+    vg_rect(cx, py, 1, s, 0x7A5A20);
+    vg_rect(px, cy, s, 1, 0x7A5A20);
+    vg_circle((float)cx, (float)cy, 8.0f, AMBER);
+}
+
 void vibe_on_stage(uint16_t *fb, int w, int h)
 {
     uint32_t now = aud_ms;
@@ -2686,4 +2824,5 @@ void vibe_on_stage(uint16_t *fb, int w, int h)
     stage_fx();
     stage_vals(now, pg, key);
     stage_buttons();
+    stage_pad();
 }
