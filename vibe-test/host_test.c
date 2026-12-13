@@ -26,6 +26,11 @@
  *                       take becomes the LIVE kit at the next control
  *   bankkits            banks with more and with fewer kits dropped: the DAW's KIT parameter has their range and names,
  *                       and the DAW is told the kit LIVE is in the bigger one
+ *   xypad               the stage's effect keys as an XY pad: a key only held (a hand that shakes a little) turns
+ *                       nothing; dragged, sideways turns its first setting and up its second, as encoders 1 and 2 with
+ *                       the key held; with a second key held the drag turns that one's, the last pressed, as the
+ *                       encoders do (its own hand turns nothing); let go, the key is let go and the settings stay; the
+ *                       stage hidden mid-drag lets everything go
  *
  * One case a process (a firmware starts once). Built with the address and undefined sanitizers and run by
  * vibe-test/host_test.sh, which the vibe-build workflow calls.
@@ -42,6 +47,7 @@ void vibe_wasm_init(float sr);
 void vibe_wasm_event(int type, int id, int down, float value, int midi);
 void vibe_wasm_audio(int frames, int has_input);
 uint16_t *vibe_wasm_draw(void);
+uint16_t *vibe_wasm_stage_draw(void);
 uint32_t vibe_wasm_param_changed(int word);
 void vibe_wasm_param_set(int i, float v);
 void *vibe_wasm_transport(void);
@@ -741,6 +747,80 @@ static void case_bankkits(void)
           "a bank of five: KIT 0..%g, the kit %d and the DAW's %g", daw_p[daw_ki].max, pv_val[P_KIT], vibe_param_get(daw_ki));
 }
 
+/* ---- xypad: the effect keys dragged ---- */
+static void stage(int id, int x, int y, int ptr)
+{
+    vibe_wasm_event(VIBE_EV_STAGE, id, id == VIBE_STAGE_UP ? 0 : 1, (float)(y * 4096 + x), ptr);
+}
+static void case_xypad(void)
+{
+    int k = 4, k2 = 8, x0 = S_X0 + k * (S_W / PV_NKEYS) + 40, y0 = SX_Y + 45, x2 = S_X0 + k2 * (S_W / PV_NKEYS) + 40, i;
+    int a0, b0, a1, b1, c0, c1, held, fx;
+    vibe_wasm_init(RATE);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(0.5);
+    fx = pk_key_fx(k);
+    a0 = pv_val[P_KEYP(k, 0)];
+    b0 = pv_val[P_KEYP(k, 1)];
+    stage(VIBE_STAGE_DOWN, x0, y0, 0);   /* held, and a hand that shakes by up to 6 pixels */
+    for (i = 0; i < 30; i++) {
+        stage(VIBE_STAGE_MOVE, x0 + (i % 3 - 1) * 6, y0 + (i % 2) * 5, 0);
+        run(0.02);
+    }
+    held = pk_k.pad == k && (pl_keys >> PAD_BK[k] & 1u);
+    CHECK(held && pv_val[P_KEYP(k, 0)] == a0 && pv_val[P_KEYP(k, 1)] == b0 && xy_p < 0,
+          "%s held on the stage, the hand shaking a little: the key held, nothing turned (%d, %d)", pv_fx[fx].name,
+          pv_val[P_KEYP(k, 0)], pv_val[P_KEYP(k, 1)]);
+    for (i = 1; i <= 40; i++) {          /* dragged 120 pixels right and 120 up */
+        stage(VIBE_STAGE_MOVE, x0 + i * 3, y0 - i * 3, 0);
+        run(0.02);
+    }
+    a1 = pv_val[P_KEYP(k, 0)];
+    b1 = pv_val[P_KEYP(k, 1)];
+    CHECK(xy_p == 0 && a1 > a0 && (pv_fxp[fx][1].name ? b1 > b0 : b1 == b0) && pk_k.pad == k,
+          "dragged right and up: %s %d -> %d, %s %d -> %d (encoders 1 and 2 with the key held)", pv_fxp[fx][0].name, a0, a1,
+          pv_fxp[fx][1].name ? pv_fxp[fx][1].name : "-", b0, b1);
+    stage(VIBE_STAGE_DOWN, x2, y0, 1);   /* a second hand holds ECHO's key, shaking more than the first did */
+    c0 = pv_val[P_KEYP(k2, 0)];
+    for (i = 1; i <= 20; i++) {          /* and the first drags on to the right */
+        stage(VIBE_STAGE_MOVE, x0 + 120 + i * 3, y0 - 120, 0);
+        stage(VIBE_STAGE_MOVE, x2 + (i % 2) * 14, y0 - (i % 2) * 14, 1);
+        run(0.02);
+    }
+    c1 = pv_val[P_KEYP(k2, 0)];
+    CHECK(xy_p == 0 && pk_k.pad == k2 && c1 > c0 && pv_val[P_KEYP(k, 0)] == a1,
+          "a second key held: the drag turns %s's %s (%d -> %d) as encoder 1 would, the last key pressed; its own hand turns nothing",
+          pv_fx[pk_key_fx(k2)].name, pv_fxp[pk_key_fx(k2)][0].name, c0, c1);
+    stage(VIBE_STAGE_UP, x2, y0, 1);
+    run(0.05);
+    for (i = 1; i <= 20; i++) {          /* that hand gone: back left and down */
+        stage(VIBE_STAGE_MOVE, x0 + 180 - i * 3, y0 - 120 + i * 3, 0);
+        run(0.02);
+    }
+    CHECK(pk_k.pad == k && pv_val[P_KEYP(k, 0)] < a1 && (pv_fxp[fx][1].name ? pv_val[P_KEYP(k, 1)] < b1 : 1)
+          && pv_val[P_KEYP(k2, 0)] == c1,
+          "that key let go: %s's again, back left and down (%d, %d)", pv_fx[fx].name, pv_val[P_KEYP(k, 0)],
+          pv_val[P_KEYP(k, 1)]);
+    a1 = pv_val[P_KEYP(k, 0)];
+    b1 = pv_val[P_KEYP(k, 1)];
+    stage(VIBE_STAGE_UP, x0 + 120, y0 - 60, 0);
+    run(0.1);
+    CHECK(xy_p < 0 && !(pl_keys >> PAD_BK[k] & 1u) && pv_val[P_KEYP(k, 0)] == a1 && pv_val[P_KEYP(k, 1)] == b1,
+          "let go: the key let go, the settings stay (%d, %d)", a1, b1);
+    stage(VIBE_STAGE_DOWN, x0, y0, 0);   /* held and dragged again, and the stage hidden halfway */
+    for (i = 1; i <= 10; i++) {
+        stage(VIBE_STAGE_MOVE, x0 + i * 4, y0, 0);
+        run(0.02);
+        vibe_wasm_draw();                /* (the picture with the pad on it drawn: a frame at each step) */
+        vibe_wasm_stage_draw();
+    }
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_HIDDEN, 0, 0, 0);
+    run(0.1);
+    CHECK(xy_p < 0 && pl_keys == 0u, "the stage hidden mid-drag: everything let go");
+}
+
 int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -774,8 +854,10 @@ int main(int argc, char **argv)
         case_daw();
     } else if (!strcmp(c, "bankkits")) {
         case_bankkits();
+    } else if (!strcmp(c, "xypad")) {
+        case_xypad();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad\n");
         return 2;
     }
     return fails != 0;

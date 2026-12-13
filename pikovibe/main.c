@@ -2369,6 +2369,15 @@ void vibe_on_draw(uint16_t *fb)
 static int8_t sp_kind[10], sp_hold[10], sp_role[10], sp_btn[10];   /* each pointer: 1 a slice, 2 a key held, 3 a drag, 4 a button */
 static float sp_y0[10];
 static int s_hx, s_hy;                   /* where the mouse is (the wheel turns what is under it) */
+/* The effect keys are an XY pad too: a key held and dragged turns its effect's first two settings, sideways encoder 1
+ * (to the right: up), up and down encoder 2 (up: up), a step each 6 pixels once the hand is 10 from where it went down
+ * (a key only held turns nothing). These are the very turns encoders 1 and 2 give with that key held, so the display,
+ * the FM-1's screen under Link and the scene show them, and they stay when it is let go, as on the device. One hand
+ * plays the pad at a time; the others hold their keys */
+static int8_t sp_k[10], sp_xy[10];       /* each pointer: the effect key it holds; 1 not moved yet, 2 the pad */
+static float sp_x0[10];
+static int16_t sp_px[10];                /* where it is now (the pad is drawn over the groove, above it) */
+static int xy_p = -1;                    /* the pointer that plays the pad, -1 none */
 static const uint8_t SBT_VB[8] = {VB_PLAY, VB_REC, VB_K6, VB_RETURN, VB_K5, VB_F5, VB_F3, VB_F6};
 static const char *const SBT_NAME[8] = {"PLAY", "TAPE", "KEEP", "RESET", "UNLOCK", "DICE", "LIVE", "THRU"};
 
@@ -2392,6 +2401,35 @@ static void stage_up(int p)
     else if (sp_kind[p] == 4)
         vb_button(SBT_VB[(int)sp_btn[p]], 0);
     sp_kind[p] = 0;
+    sp_xy[p] = 0;
+    if (xy_p == p)
+        xy_p = -1;
+}
+
+static void stage_pad_move(int p, int x, int y)   /* an effect key held, dragged: encoders 1 and 2 */
+{
+    float dx = (float)x - sp_x0[p], dy = sp_y0[p] - (float)y;
+    int st;
+    sp_px[p] = (int16_t)x;
+    if (sp_xy[p] == 1) {                 /* (not yet: only held, or another hand has the pad) */
+        if ((dx < 10.0f && dx > -10.0f && dy < 10.0f && dy > -10.0f) || xy_p >= 0)
+            return;
+        sp_xy[p] = 2;
+        xy_p = p;
+        sp_x0[p] = (float)x;
+        sp_y0[p] = (float)y;
+        return;
+    }
+    st = (int)(dx / 6.0f);
+    if (st) {
+        put(Q_ENC, EN_K1, 0, st);
+        sp_x0[p] += (float)st * 6.0f;
+    }
+    st = (int)(dy / 6.0f);
+    if (st) {
+        put(Q_ENC, EN_K2, 0, st);
+        sp_y0[p] -= (float)st * 6.0f;
+    }
 }
 
 static void stage_drag(int p, int y)     /* up turns it up: a step each 6 pixels */
@@ -2432,6 +2470,8 @@ static void stage_ev(const vibe_event *e)
                 hold(&sp_hold[p], PAD_WK[s] + 1, 1, 0.8f);
         } else if (sp_kind[p] == 3) {
             stage_drag(p, y);
+        } else if (sp_kind[p] == 2 && sp_xy[p]) {
+            stage_pad_move(p, x, y);
         }
         return;
     }
@@ -2467,9 +2507,15 @@ static void stage_ev(const vibe_event *e)
         hold(&sp_hold[p], PAD_WK[s] + 1, 1, 0.8f);
         return;
     }
-    if (in_box(x, y, S_X0, SX_Y, S_W, SX_H)) {         /* an effect key: the black keys, SHIFT + pads 1-11 */
+    if (in_box(x, y, S_X0, SX_Y, S_W, SX_H)) {         /* an effect key: the black keys, SHIFT + pads 1-11; dragged,
+                                                         * encoders 1 and 2 (the XY pad) */
         int k = clamp((x - S_X0) * PV_NKEYS / S_W, 0, PV_NKEYS - 1);
         sp_kind[p] = 2;
+        sp_k[p] = (int8_t)k;
+        sp_xy[p] = 1;
+        sp_x0[p] = (float)x;
+        sp_y0[p] = (float)y;
+        sp_px[p] = (int16_t)x;
         hold(&sp_hold[p], PAD_BK[k] + 1, 1, 0.8f);
         return;
     }
@@ -2635,8 +2681,8 @@ static void stage_fx(void)
         if ((l || part) && (m || g))
             vg_rect(x, SX_Y + SX_H - 5, w, 5, AMBER);
     }
-    s_cap("EFFECT KEYS - BLACK KEYS, SHIFT + PADS 1-11: HOLD TO PLAY; HOLD + SCROLL: LOCK (ENC 4)", S_X0 + 2, SX_Y + SX_H + 4,
-          VG_LEFT);
+    s_cap("EFFECT KEYS - BLACK KEYS, SHIFT + PADS 1-11: HOLD TO PLAY; DRAG: ENC 1 AND 2; SCROLL: LOCK (ENC 4)", S_X0 + 2,
+          SX_Y + SX_H + 4, VG_LEFT);
     s_cap("HOLD: TAPE WIPES, KEEP 4-8-2 BARS, UNLOCK PLAIN", STG_W - 16, SX_Y + SX_H + 4, VG_RIGHT);   /* (the buttons' holds) */
 }
 
@@ -2715,6 +2761,55 @@ static void stage_buttons(void)
     }
 }
 
+/* the XY pad while a hand plays it: over the groove above the hand, the first two settings of the effect encoders 1
+ * and 2 turn as a point in a square (sideways the first, up the second), their names and values, and which encoders */
+static void stage_pad(void)
+{
+    static const char *const AX[2] = {"SIDEWAYS - ENC 1", "UP AND DOWN - ENC 2"};
+    int p = xy_p, k, fx, i, x, y, px, py, s = 150, n[2] = {-1, -1}, cx, cy;
+    if (p < 0 || p >= 10 || sp_xy[p] != 2)
+        return;
+    k = pk_k.pad;                        /* the key encoders 1 and 2 turn: the one dragged, or with two held the last
+                                          * pressed, as on the device */
+    if (k < 0 || k >= PV_NKEYS)
+        k = sp_k[p];
+    if (k < 0 || k >= PV_NKEYS)
+        return;
+    fx = pk_key_fx(k);
+    x = clamp(sp_px[p] - 170, S_X0 + 8, S_X0 + S_W - 8 - 340);
+    y = SW_Y + 14;
+    vg_rect_a(x, y, 340, 192, 0x000000, 0.86f);
+    vg_frame(x, y, 340, 192, 2, AMBER);
+    vg_text(pv_fx[fx].name, x + 14, y + 6, VG_MED, AMBER, VG_LEFT);
+    vg_text("LET GO: IT ENDS", x + 326, y + 8, VG_SMALL, DIM, VG_RIGHT);
+    px = x + 14;
+    py = y + 30;
+    vg_rect(px, py, s, s, 0x1A1408);
+    vg_rect(px + s / 2, py, 1, s, LINE);
+    vg_rect(px, py + s / 2, s, 1, LINE);
+    for (i = 0; i < 2; i++) {
+        int id = pv_fxp[fx][i].name ? P_KEYP(k, i) : -1, tx = px + s + 16, ty = py + i * 76, f;
+        char t[24];
+        const pv_pinfo_t *pi;
+        vg_text(AX[i], tx, ty, VG_SMALL, DIM, VG_LEFT);
+        if (id < 0) {
+            vg_text("-", tx, ty + 18, VG_MED | VG_X2, LINE, VG_LEFT);
+            continue;
+        }
+        pi = pv_info(id);
+        n[i] = pi->hi > pi->lo ? (pv_val[id] - pi->lo) * s / (pi->hi - pi->lo) : s / 2;
+        txt_val(t, id, pv_val[id]);
+        f = vg_text_width(t, VG_MED | VG_X2) > 146 ? VG_BIG : VG_MED | VG_X2;
+        vg_text(pi->name, tx, ty + 14, VG_SMALL, TEXT, VG_LEFT);
+        vg_text(t, tx, ty + 30, f, CYAN, VG_LEFT);
+    }
+    cx = px + (n[0] < 0 ? s / 2 : clamp(n[0], 0, s));
+    cy = py + s - (n[1] < 0 ? s / 2 : clamp(n[1], 0, s));
+    vg_rect(cx, py, 1, s, 0x7A5A20);
+    vg_rect(px, cy, s, 1, 0x7A5A20);
+    vg_circle((float)cx, (float)cy, 8.0f, AMBER);
+}
+
 void vibe_on_stage(uint16_t *fb, int w, int h)
 {
     uint32_t now = aud_ms;
@@ -2729,4 +2824,5 @@ void vibe_on_stage(uint16_t *fb, int w, int h)
     stage_fx();
     stage_vals(now, pg, key);
     stage_buttons();
+    stage_pad();
 }
