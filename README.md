@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.5.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.5.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.2.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -66,6 +66,10 @@ air of the hats and cymbals over about half that rate was gone. The engine now r
 edition 4.2 does: noise over each part's cut, shaped by the level just under it so it comes and goes with each hat and
 crash, as loud in each slice as the recording's own top was there, and the same every time the slice plays. It moves
 with the tape (BEND and the tape tricks carry it along), and the sound under the cut does not change.
+
+**2.5.1** sounds the same and works less. A real FM-1 showed that the engine decoded HERO's last and first pieces of
+sound over and over at the end of each bar (they shared one place in a head's store); now any piece can go in any
+place. The FM-1 edition is 4.2.1.
 
 ## The first minute
 

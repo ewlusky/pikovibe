@@ -509,7 +509,17 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
 ## Changes in 4.2.1
 
 The same PIKOVIBE as 4.2, sound for sound, built on fm1-base's newest code (a62027d, 13 Dec; it was 0a31f39 of
-29 Nov). What that brings:
+29 Nov), and with a fault mended that only a real FM-1 showed:
+
+- **No late blocks at the end of HERO's bar.** Each of the three heads keeps eight pieces of 1,024 samples decoded.
+  Until now a piece had one place among the eight, by its number, and a section 33 pieces long (HERO's) put its last
+  piece and its first in the same place, so a head reading across the loop's end decoded both again for every sample:
+  up to 33 pieces in one block, 4.8 ms of its 2.9, about once a bar (6 times in two minutes of the sixteen scenes, all
+  on HERO). Now a piece goes in any of the eight, over the one read longest ago. The same samples are read, so the
+  sound is the same; the rest of the time the heads are a little quicker too (the four points a sample reads are found
+  once, not four times).
+
+What the new fm1-base brings:
 
 - **No hung notes from the TRS jack.** A byte coming in on the MIDI jack could be missed, so a last note-off or a Stop
   from a keyboard or a DAW was lost.

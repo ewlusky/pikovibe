@@ -1292,6 +1292,26 @@ def test_blocks():
     say("blocks", d1 < 0.02 and d2 < 0.02, f"blocks of 256, 128 and 64 frames play the same music (largest difference {max(d1, d2):.4f})")
 
 
+# ---------------------------------------------------------------- the heads' pieces
+def test_pieces():
+    """Each head keeps eight pieces of 1,024 samples decoded. Every groove played plain across its loop's end, where a
+    head reads its last piece and its first together, decodes a few pieces in a block at most. (4.2 gave each piece one
+    place among the eight by its number, and a section of 8n + 1 pieces put its last and its first in the same one: up
+    to 33 decodes in one block at HERO's bar end, 4.8 ms of the FM-1's 2.9.)"""
+    worst, at = 0, ""
+    for brk in GROOVES:
+        b = BANK[brk]
+        r = Run(start(brk) + f"wait {b.beats + 2}b\n", block=128)
+        d = np.diff(r.t["decodes"])
+        m = int(d.max()) if len(d) else 0
+        if m >= worst:
+            worst, at = m, f"{b.name}, {(b.len - 1) // 1024 + 1} pieces"
+    odd = [BANK[i].name for i in GROOVES if (BANK[i].len - 1) // 1024 % 8 == 0]
+    say("pieces", worst <= 8, f"{len(GROOVES)} grooves played across their loop's end in blocks of 128: at most {worst} "
+        f"pieces decoded in one block ({at}); grooves whose last piece and first shared a place before 4.2.1: "
+        f"{', '.join(odd) if odd else 'none'}")
+
+
 # ---------------------------------------------------------------- silence when nothing plays
 def test_idle():
     r = Run("set AGE 60\nstore\nreset\nplay\nwait 8b\npad ECHO down\npad VERB down\nwait 2b\npad ECHO up\npad VERB up\nstop\nwait 30s\nmark end\nwait 1s\n")
@@ -1378,7 +1398,7 @@ def test_qa_nofill_tap():
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
-         test_pattern, test_autofill, test_blocks, test_idle,
+         test_pattern, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 
 if __name__ == "__main__":
