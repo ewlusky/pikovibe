@@ -1473,7 +1473,7 @@ def test_roulette():
 
 
 def test_accent():
-    """ACCENT locked on, LOUD: on the KICKS with HITS 8, the kick steps louder and the rest about as they were; on the
+    """ACCENT locked on, LOUD: on the KICKS with HITS 8, the kick steps louder and the rest a little softer; on the
     DICE with HITS 4, four steps of the two bars louder, the same four each time round; DARK and ECHO change the sound."""
     out, ok = [], True
     b = BANK[0]
@@ -1490,7 +1490,7 @@ def test_accent():
     up = [d for k, d in zip(range(2, 34), g) if b.kind[k % 16] == 1]
     rest_ = [d for k, d in zip(range(2, 34), g) if b.kind[k % 16] != 1]
     lift = float(np.mean(up) - np.mean(rest_))
-    good = lift > 2.5 and abs(float(np.mean(rest_))) < 2.0
+    good = lift > 5.0 and -5.0 < float(np.mean(rest_)) < -1.0
     ok &= good
     out.append(f"KICKS: the {len(up)} kick steps {lift:+.1f} dB over the other {len(rest_)} ({np.mean(rest_):+.1f} dB against the dry)")
     g = gains("")

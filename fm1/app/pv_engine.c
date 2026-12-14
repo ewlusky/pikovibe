@@ -3479,7 +3479,7 @@ static void c_octave(float *l, float *r, int n)
 }
 
 static inline int ac_at(int i) { return (int)((ac_mask >> ((uint32_t)(song0 + (float)i * dsong) & 15u)) & 1u); }
-static void c_accent(float *l, float *r, int n)            /* ACCENT's LOUD and DARK (its ECHO is the echo's send) */
+static void c_accent(float *l, float *r, int n)            /* ACCENT's levels and DARK (its ECHO is the echo's send) */
 {
     float a = fx_xs[FX_ACCENT], g = ac_g, w = ac_w, z0 = ac_lp[0], z1 = ac_lp[1], c = f_coef(0.001f), kl = 0.082f;
     int i, kind = fint(FX_ACCENT, 0) % 3;
@@ -3490,8 +3490,10 @@ static void c_accent(float *l, float *r, int n)            /* ACCENT's LOUD and 
     }
     for (i = 0; i < n; i++) {
         int on = ac_at(i);
-        g += ((kind == 0 && on ? 1.0f + a : 1.0f) - g) * c;           /* LOUD: up to twice as loud */
-        w += ((kind == 1 && on ? a : 0.0f) - w) * c;                   /* DARK: down to about 600 Hz */
+        /* LOUD: up to 2.5 times as loud, the steps between a little softer (a contrast of up to 11 dB); DARK: down to
+         * about 600 Hz and a little louder, a thump; ECHO: into the echo and a little louder */
+        g += ((on ? 1.0f + (kind == 0 ? 1.5f : 0.5f) * a : kind == 0 ? 1.0f - 0.3f * a : 1.0f) - g) * c;
+        w += ((kind == 1 && on ? a : 0.0f) - w) * c;
         z0 += kl * (l[i] - z0);
         z1 += kl * (r[i] - z1);
         l[i] = (l[i] + w * (z0 - l[i])) * g;
