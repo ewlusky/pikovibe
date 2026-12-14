@@ -673,10 +673,69 @@ static void head_speeds(head_t *h)
         h->as = tape * strm * hk;
     }
 }
+/* SUB: a sine under the kicks. Each kick that starts (a slice the bank marks as a kick, from its start: the break
+ * itself, a key, the ghost, a roll's repeat, a ratchet) starts it again at NOTE, from higher up by DROP, and it dies
+ * away over LENGTH. It goes in under the break, so the colours, the echo and the room have it too. A kick played
+ * backwards (REVERSE) has no hit at its start, so it starts none. sb_kick marks it; sub_run plays it from the piece of
+ * the block in which it was marked, so it lands with the kick to the sample. */
+static float sb_ph, sb_a, sb_at, sb_pe, sb_amp;  /* phase (turns), level, the level it goes after, the drop, the kick's */
+static uint8_t sb_go;
+static inline void sb_kick(const pv_brk_t *b, int s, float amp)
+{
+    if (b->kind[s & (PV_NSL - 1)] == PV_KIND_KICK && !rev_now && (fx_on[FX_SUB] || fx_xs[FX_SUB] > 0.002f)) {
+        sb_go = 1;
+        sb_amp = amp;
+    }
+}
+static void sub_run(float *l, float *r, int n)
+{
+    float ph = sb_ph, a = sb_a, at = sb_at, pe = sb_pe, f0, fd, kd, kp, ka, len, drop;
+    int i;
+    if (sb_go) {
+        float d = fx_on[FX_SUB] ? fx_x[FX_SUB] : fx_xs[FX_SUB];
+        sb_go = 0;
+        if (a < 1e-4f)
+            ph = 0.0f;                                     /* from silence: from the sine's zero, no click */
+        at = d * sb_amp * 0.3f;                           /* (some 4 dB under the break, on the Amen) */
+        pe = 1.0f;
+    }
+    if (at < 1e-5f && a < 1e-5f) {
+        sb_ph = sb_a = sb_at = sb_pe = 0.0f;
+        return;
+    }
+    len = fpct(FX_SUB, 1);
+    drop = fpct(FX_SUB, 2);
+    f0 = 41.2034f * f_exp2((float)fint(FX_SUB, 0) * (1.0f / 12.0f)) * ISR;   /* E1 and up: NOTE */
+    fd = f0 * 4.0f * drop;                                 /* up to five times as high at the hit ... */
+    kd = f_exp2(-1.442695f / ((0.025f * f_exp2(5.0f * len)) * SR));          /* LENGTH: 25 ms to 0.8 s */
+    kp = f_exp2(-1.442695f / ((0.006f + 0.05f * drop) * SR));                /* ... falling to NOTE in 6 to 56 ms */
+    ka = f_coef(0.0015f);
+    for (i = 0; i < n; i++) {
+        float y;
+        a += (at - a) * ka;
+        at *= kd;
+        y = f_tanh(1.4f * fsin(ph)) * 1.1f * a;            /* (a little round: a third, 25 dB down) */
+        l[i] += y;
+        r[i] += y;
+        ph += f0 + fd * pe;
+        pe *= kp;
+        if (ph >= 1.0f)
+            ph -= 1.0f;
+    }
+    sb_ph = ph;
+    sb_a = rest(a);
+    sb_at = rest(at);
+    sb_pe = rest(pe);
+}
 static void trig(int bi, int slice, float start, float amp, pan_t pan, float bend, float lpc, int xf)
 {
     head_t *h;
     PROF(10);
+    {                                                      /* a kick from its start: SUB */
+        float d = start - sl_start(&BR[bi], slice), q = sl_unit(&BR[bi]) * 0.25f;
+        if (d < q && d > -q)
+            sb_kick(&BR[bi], slice, amp);
+    }
     for (int i = 0; i < NHEAD; i++)
         if (HD[i].on) {
             HD[i].gt = 0.0f;
@@ -748,6 +807,8 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
         if (d < -half)
             d += (float)b->len;
         if (d < reach && d > -reach) {                     /* near enough to be back on the break's time within the step */
+            if (frac <= 0.0f)
+                sb_kick(b, s, amp);
             h->slice = (uint8_t)s;
             h->unit = u - d;
             h->pant = sl_pan(b, s, 0);
@@ -3834,6 +3895,7 @@ void pv_main(int n)
             m = 1;
         time_fill(i, m);
         heads(BL, BRt, i, m);
+        sub_run(BL + i, BRt + i, m);
         step_pos += m;
         i += m;
         if (roll_on && step_len > 0) {

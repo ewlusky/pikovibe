@@ -1649,6 +1649,10 @@ static void pk_icon(pk_rect_fn rect, int32_t x0, int32_t y0, int32_t s, int fx, 
             IC(18 - v, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
             IC(18 + v - 1, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
         }
+    } else if (fx == FX_SUB) {                       /* SUB: a slow wave, big on the beat and dying away */
+        v = 2 + ((255 - b) * 7 >> 8);
+        for (i = 0; i < 36; i++)
+            IC(i, 10 - ic_sin(i * 11) * v / 16, 1, 2, PK_PINK);
     } else {                                         /* RULE: sixteen cells, the step that plays lit */
         uint32_t at = (k * 2u + (uint32_t)(b >> 7)) & 15u;
         for (i = 0; i < 16; i++) {

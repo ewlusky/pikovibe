@@ -437,7 +437,7 @@ def test_library():
     heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6, (h[2] - AUD_ENV) * 4)))
     print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f} / {ed:.2f}" for d, bd, ed, n in heard[:10]),
           flush=True)
-    say("library", not bad and len(lib) == 38 and lo[0] > -24 and hi[0] < -8,
+    say("library", not bad and len(lib) == 39 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound so that it is heard (at least {AUD_DIFF:.0f} dB "
         f"of difference, {AUD_BANDS} dB in the bands or {AUD_ENV} dB in the level's contour), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
@@ -1432,8 +1432,62 @@ def test_qa_nofill_tap():
         f"a kit with no fill, FILL tapped six times for a fifth of a step between two steps: the ghost went all in after "
         f"{hit} of the six taps, and on none of the {int((~near).sum())} steps away from them: {outside == 0}")
 
+def test_sub():
+    """SUB: a sine under the kicks. Locked on over the Amen, the lows rise where the break's kicks start and fall away
+    between them; it sounds at NOTE; a kick played backwards starts none; let go, it rings out and the break is as it was."""
+    out, ok = [], True
+    b = BANK[0]
+    spb = RATE * 60 / round(b.bpm10 / 10)
+    step, w = spb / 2, int(0.03 * RATE)
+
+    def lows(m, fc=150.0):                                   # zero-phase, a fourth-order slope over fc
+        S = np.fft.rfft(m)
+        f = np.fft.rfftfreq(len(m), 1 / RATE)
+        return np.fft.irfft(S / (1.0 + (f / fc) ** 4), len(m))
+
+    def peak(m):
+        S = np.abs(np.fft.rfft(m * np.hanning(len(m))))
+        f = np.fft.rfftfreq(len(m), 1 / RATE)
+        band = (f > 30) & (f < 120)
+        return float(f[band][np.argmax(S[band])])
+
+    dry = Run(start(0) + "wait 20b\n").x
+    sub = Run(start(0, "fx 1 SUB\nlock 1\n") + "wait 20b\n").x
+    d = (sub - dry).mean(axis=1)
+    dl = lows(d)
+    kick, other = [], []
+    for k in range(2, 38):
+        at = int(round(k * step))
+        e1 = 10 * np.log10((dl[at:at + w] ** 2).mean() + 1e-12)
+        e0 = 10 * np.log10((dl[at - w:at] ** 2).mean() + 1e-12)
+        (kick if b.kind[k % 16] == 1 else other).append(e1 - e0)
+    rise, fall = float(np.mean(kick)), float(np.mean(other))
+    lvl = rms_db(d) - rms_db(dry.mean(axis=1))
+    good = rise > 6 and fall < 0 and -12 < lvl < 0 and np.isfinite(sub).all() and np.abs(sub).max() < 0.98
+    ok &= good
+    out.append(f"locked on: {rise:+.1f} dB at the {len(kick)} kicks' starts, {fall:+.1f} dB at the other {len(other)} "
+               f"slices', {lvl:.1f} dB against the break")
+    f0 = peak(d)
+    f1 = peak((Run(start(0, "fx 1 SUB\nkset 1 NOTE 11\nlock 1\n") + "wait 20b\n").x - dry).mean(axis=1))
+    good = 46 < f0 < 52 and 74 < f1 < 82
+    ok &= good
+    out.append(f"NOTE G at {f0:.1f} Hz (49.0), D sharp at {f1:.1f} Hz (77.8)")
+    rv = Run(start(0, "lock 11\n") + "wait 20b\n").x
+    rs = Run(start(0, "fx 1 SUB\nlock 1\nlock 11\n") + "wait 20b\n").x
+    rd = rms_db((rs - rv).mean(axis=1)) - rms_db(rv.mean(axis=1))
+    ok &= rd < -80
+    out.append(f"with REVERSE locked on too, {rd:.0f} dB of difference")
+    x = Run(start(0, "fx 1 SUB\n") + "wait 4b\npad 1 down\nwait 4b\npad 1 up\nwait 16b\n").x
+    dry = Run(start(0) + "wait 24b\n").x
+    tail = corr(x[int(14 * spb):].mean(axis=1), dry[int(14 * spb):].mean(axis=1))
+    held = rms_db((x - dry)[int(4 * spb):int(8 * spb)].mean(axis=1))
+    ok &= tail > 0.99 and held > -40
+    out.append(f"held for a bar it is there ({held:.0f} dB); six beats after letting go the break matches {tail:.3f}")
+    say("sub", bool(ok), "; ".join(out))
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_controls, test_library, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 

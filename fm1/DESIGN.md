@@ -18,7 +18,7 @@ knob would always just be used to lock the effect in place"; and SELECT cycles t
 one chosen to the key being pressed.
 
 So a black key is now a slot: an effect, three settings and a lock. The library has thirty-two effects in seven kinds
-(thirty-eight in eight since 3.3).
+(thirty-eight in eight since 3.3; thirty-nine since 4.3, SUB in LEVEL).
 One effect can sit on several keys with different settings ("repeat 8" beside "repeat 6"). The lock replaced the
 latch, and the two-bar pattern loop on SEQ, which 2.0 called LOCK, is now KEEP, so that "lock" means one thing.
 Two 2.0 settings went with the fourth knob: ROLL's SWEEP and ECHO's WOBBLE.
@@ -335,7 +335,7 @@ work on.
 | No kit is louder than another | every groove through the engine: its loud parts lie within 2.4 dB of each other |
 | RESET is complete | after anything, the next bars are the same samples as a fresh start |
 | Every setting does something, and no two the same thing | each setting is moved by itself and the change in the sound measured; no two changes are alike |
-| Every effect of the library works, at a level that fits the others | each of the thirty-eight is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the eighty-three settings changes its effect's sound and no two of an effect's in the same way |
+| Every effect of the library works, at a level that fits the others | each of the thirty-nine is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the hundred and seventeen settings changes its effect's sound and no two of an effect's in the same way |
 | A lock is a hold | a locked key gives the very samples of the same key held without pressure |
 | The dice keep their promises | `test/dicetest.c`, twenty of them: the same answer to the same question, fair bits, lanes that do not follow each other, chance exact at its ends and within six sigma between, ranks a true ordering, a density that keeps exactly its count and restores exactly, variations that hold, a wanderer with no jumps |
 | A part lock is exact, repeats, and clears | at 25, 50 and 75 % the effect sounds on exactly 2, 4 and 6 of every 8 beats and not between them; more lock only adds beats; each pattern plays twice at least, at DRIFT 0 it stays for good and at 100 none comes back; the same seed gives the same samples and another seed other beats; KEEP holds the pattern, also across an edge where the dice moved, and RESET restarts it; stopped it still comes and goes |

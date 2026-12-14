@@ -92,11 +92,9 @@ wait 1500
 expect v.DRIVE 50
 expect dv 3
 expect lkv 33
-# a second tap before the bar: the bar first
+# and A
 tap SAVE
 said A NEXT BAR
-tap SAVE
-said A/B AFTER THE BAR
 expect ab 1
 wait 1500
 expect v.DRIVE 20
@@ -165,6 +163,14 @@ tap PLAY
 wait 300
 expect run 1
 expect pattern 20
+# a second tap before the bar (early in the first bar, so the bar can't land between): the bar first
+tap SAVE
+said A NEXT BAR
+tap SAVE
+said A/B AFTER THE BAR
+expect ab 1
+wait 1600
+expect ab 1
 # another scene forgets A/B
 turn PRESET -1
 wait 1600
