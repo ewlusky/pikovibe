@@ -454,7 +454,8 @@ bars and the tempo from the length, and either can be set): each becomes a groov
 hits, marked kick, snare or hat, brought to the kits' loudness and coded as the bank is, at the highest rate at which
 they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz). Hear plays each as the FM-1 will. The page says
 what kit 10 holds, saves the kit as a .pvu file to send again later, and can take it off. A kit of a PIKOVIBE bank
-goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu.
+goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu. Without a browser, `tools/yours_send.mjs` sends
+a .pvu (or erases kit 10) from a command line with the page's own code, over any Web MIDI-style module for Node.
 
 A scene with KIT at 10 plays whatever YOURS holds; with none there it plays kit 9.
 
