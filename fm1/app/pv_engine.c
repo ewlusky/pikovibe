@@ -1360,6 +1360,65 @@ static void rat_tick(void)
 }
 
 /* ================================================================ the ghost ====================================== */
+/* The ghost learns from how you play, while PATTERN is at NEW (a numbered pattern stays the same as ever): your white
+ * keys, how far from the groove's own slice you jump and where in the two bars; your black keys, which you reach for.
+ * Counted as you play (halved when one is full, so that the newest habits count most), forgotten by RESET. After 16 of
+ * your cuts it begins to play like you, up to half of what it chooses after 48. */
+static uint8_t lr_d[PV_NSL], lr_at[PV_NSL], lr_key[PV_NKEYS];
+static uint16_t lr_n;
+static void lr_add(uint8_t *t, int n, int i)
+{
+    if (t[i] == 255u)
+        for (int k = 0; k < n; k++)
+            t[k] = (uint8_t)(t[k] >> 1);
+    t[i]++;
+}
+static float lr_share(void)
+{
+    if (ival(P_PATTERN) || lr_n < 16)
+        return 0.0f;
+    return lr_n >= 48 ? 0.5f : (float)(lr_n - 16) * (0.5f / 32.0f);
+}
+static void lr_cut(int slice, int late)                    /* a finger's white key, this step's (or the next's) */
+{
+    if (!run)
+        return;
+    lr_add(lr_d, PV_NSL, (slice - base_slice() - late) & 15);
+    lr_add(lr_at, PV_NSL, (int)((gstep + (uint32_t)late) & 15u));
+    if (lr_n < 0xFFFF)
+        lr_n++;
+}
+static int lr_pick(const uint8_t *t)                       /* a place drawn by how often you went there, -1: none */
+{
+    int tot = 0, i, r;
+    for (i = 0; i < PV_NSL; i++)
+        tot += t[i];
+    if (!tot)
+        return -1;
+    r = rn(tot);
+    for (i = 0; i < PV_NSL; i++)
+        if ((r -= t[i]) < 0)
+            return i;
+    return -1;
+}
+static float lr_when(float L, int pos)                     /* how much more (or less) the ghost cuts here, as you do */
+{
+    int tot = 0;
+    for (int i = 0; i < PV_NSL; i++)
+        tot += lr_at[i];
+    if (L <= 0.0f || !tot)
+        return 1.0f;
+    return f_clamp(1.0f + 2.0f * L * ((float)(lr_at[pos] * PV_NSL) / (float)tot - 1.0f), 0.1f, 3.0f);
+}
+static int lr_gw(float L, int k, int gw)                   /* a key's weight for the ghost: more for the keys you use */
+{
+    int mx = 0;
+    for (int i = 0; i < PV_NKEYS; i++)
+        mx = lr_key[i] > mx ? lr_key[i] : mx;
+    if (L <= 0.0f || !mx)
+        return gw;
+    return gw + (int)(4.0f * L * (float)gw * (float)lr_key[k] / (float)mx);
+}
 static void g_press(int key, int steps, float x0, float x1)
 {
     key_gh[key] = 1;
@@ -1381,15 +1440,15 @@ static int g_throw(int fam, int to_end, int snare)
 {
     const pv_fxinfo_t *f;
     int k, tot = 0, r, len, key = -1;
-    float a, b;
+    float a, b, L = lr_share();
     for (k = 0; k < PV_NKEYS; k++)
         if (pv_fx[key_fx[k]].fam == fam)
-            tot += pv_fx[key_fx[k]].gw;
+            tot += lr_gw(L, k, pv_fx[key_fx[k]].gw);
     if (!tot)
         return 0;
     r = rn(tot);
     for (k = 0; k < PV_NKEYS && key < 0; k++)
-        if (pv_fx[key_fx[k]].fam == fam && (r -= pv_fx[key_fx[k]].gw) < 0)
+        if (pv_fx[key_fx[k]].fam == fam && (r -= lr_gw(L, k, pv_fx[key_fx[k]].gw)) < 0)
             key = k;
     if (key < 0)
         return 0;
@@ -1461,8 +1520,11 @@ static int in_kit(int bi)
 static void ghost_cut(float g)
 {
     const pv_brk_t *b = brk_at(cur_brk);
-    int s = base_slice(), t = s, r = rn(100), i;
-    if (r < 40) {                                          /* the same place in another beat */
+    int s = base_slice(), t = s, r = rn(100), i, d;
+    float L = lr_share();
+    if (L > 0.0f && rf() < L && (d = lr_pick(lr_d)) >= 0) { /* as you jump */
+        t = (s + d) & 15;
+    } else if (r < 40) {                                   /* the same place in another beat */
         static const int8_t D[4] = { 4, -4, 8, 2 };
         t = (s + D[rn(4)]) & 15;
     } else if (r < 70) {                                   /* another slice of the same kind */
@@ -1593,7 +1655,8 @@ static void ghost_step(void)
     g = g * (0.4f + 0.6f * g);                             /* the knob's first half is gentle */
     rest_k = 1.3f - g;
     /* cuts */
-    if (!g_cut_left && !g_rest[0] && rf() < g * w_cuts * (0.25f + 0.75f * w) * 0.9f) {
+    if (!g_cut_left && !g_rest[0] &&
+        rf() < g * w_cuts * (0.25f + 0.75f * w) * 0.9f * lr_when(lr_share(), (int)(gstep & 15u))) {
         ghost_cut(g);
         g_rest[0] = (uint8_t)(g_cut_left + (int)(rest_k * (float)rn(3)));
     }
@@ -2457,6 +2520,10 @@ static void do_reset(void)
     plain = 0;
     fill_on = fill_req = fill_run = fill_i = ghost_full = af_run = 0;
     ghost_clear();
+    memset(lr_d, 0, sizeof lr_d);                          /* what the ghost learnt from you */
+    memset(lr_at, 0, sizeof lr_at);
+    memset(lr_key, 0, sizeof lr_key);
+    lr_n = 0;
     rng = rng_seed;
     nz = 0x9e3779b9u;
     for (i = 0; i < FX_COUNT; i++)
@@ -2673,6 +2740,7 @@ static void events(void)
                     if (hold_heads)
                         HD[cur].life = -1;
                 }
+                lr_cut((int)a, run && step_len > 0 && step_pos * 10 > step_len * 7);
                 if (run && step_len > 0 && step_pos * 10 > step_len * 7)
                     carry_slice = (int8_t)a;               /* late in the step: it is the next one's */
                 else {
@@ -2687,8 +2755,10 @@ static void events(void)
         case EV_PAD:
             if (a < PV_NKEYS) {
                 key_held[a] = (uint8_t)b;
-                if (b)
+                if (b) {
                     key_seq[a] = ++key_n;
+                    lr_add(lr_key, PV_NKEYS, (int)a);      /* (the ghost learns which keys you use) */
+                }
             }
             break;
         case EV_KEEP:

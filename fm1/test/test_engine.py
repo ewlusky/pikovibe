@@ -1630,10 +1630,49 @@ def test_yours():
     say("yours", bool(ok), "; ".join(out))
 
 
+def test_learn():
+    """The ghost learns from how you play (4.4), while PATTERN is at NEW: after twelve bars of white keys pressed on
+    every beat, each four slices on from the groove's own, its cuts go four on more often and fall on the beats more
+    often than a ghost that heard nothing. With a numbered PATTERN the same twelve bars change nothing it does after."""
+    out, ok = [], True
+    train = "".join(f"key {(2 * b + 4) % 16 + 1} down\nwait 0.25b\nkey {(2 * b + 4) % 16 + 1} up\nwait 0.75b\n"
+                    for b in range(48))
+
+    def watch(extra, trained):
+        r = Run(start(0, "set GHOST 90\nset CUTS 100\nset ROLLS 0\nset WARPS 0\nset COLORS 0\nset DRIFT 0\n" + extra) +
+                (train if trained else "wait 48b\n") + "wait 65b\n", block=64)
+        rows = ghost_rows(r, 96 + 128)
+        cuts, prev = [], -1
+        for st in range(96, 96 + 128):
+            g = rows[st][0] if rows[st] else -1
+            if g >= 0 and g != prev:
+                cuts.append(((g - st) & 15, st & 1))
+            prev = g
+        return rows[96:], cuts
+
+    def shares(cuts):
+        n = max(len(cuts), 1)
+        return sum(d == 4 for d, _ in cuts) / n, sum(odd == 0 for _, odd in cuts) / n, len(cuts)
+
+    _, ca = watch("seed 11\n", True)
+    _, cb = watch("seed 11\n", False)
+    (a4, ae, an), (b4, be, bn) = shares(ca), shares(cb)
+    learnt = a4 >= b4 + 0.2 and ae >= be + 0.15 and an >= 20 and bn >= 20
+    ok &= learnt
+    out.append(f"four on: {a4:.2f} of its {an} cuts after your twelve bars, {b4:.2f} of {bn} without; on the beat: "
+               f"{ae:.2f} and {be:.2f}: {learnt}")
+    rc, _ = watch("set PATTERN 7\n", True)
+    rd, _ = watch("set PATTERN 7\n", False)
+    same = rc == rd
+    ok &= same
+    out.append(f"PATTERN 7: what the ghost plays after the same twelve bars is what it plays without them: {same}")
+    say("learn", bool(ok), "; ".join(out))
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_roulette, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
-         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours]
+         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours, test_learn]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

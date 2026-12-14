@@ -122,6 +122,10 @@ factory scenes, because a scene now names a kit and a section.
     LFO** for **NEW**: another of the ninety-nine from the next bar, its number beside NEW (or, when PATTERN names a
     number, PATTERN names the new one). The first VARY or NEW keeps what played before as A, so a tap of SAVE takes it
     back (step 12). Under KEEP they wait until KEEP lets go.
+    **The ghost learns from you** while PATTERN is at NEW: how far from the groove's own slice you jump on the white
+    keys, where in the two bars you jump, and which black keys you reach for. After sixteen of your cuts it begins to
+    play more like you, up to half of what it chooses after forty-eight; the newest habits count most, and HOME held
+    forgets them. A numbered PATTERN plays exactly as it always did.
 
 SELECT by itself is the tempo (or tap SEL), ALGORITHM picks the kit, PRESETS picks one of sixteen scenes, each with
 its own set of effects on the keys.
@@ -511,7 +515,8 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   lock only adds beats, that each pattern plays twice at least, stays for good at DRIFT 0 and never comes back at
   100, that the same seed gives the same samples, and that KEEP holds it and RESET restarts it. For the pattern:
   that the ghost's and a rule's steps come round with a PHRASE of 2, 4, 8 and 16 bars at DRIFT 0, in pairs between
-  and never at 100; that PATTERN names the dice whatever PLAY rolled; that HUMAN softens hits and changes none. For
+  and never at 100; that PATTERN names the dice whatever PLAY rolled; that HUMAN softens hits and changes none; that the ghost, after
+  twelve bars of your cuts, jumps where you did and on the beats, and a numbered PATTERN not at all. For
   the fill that comes by itself: that it is on its bar and its part of the bar and nowhere else, as often as CHANCE
   says, and that THEN moves the groove. For the rules: that JAM, EUCLID and LIFE play step for step what the same rule
   written again in the test says, that the same dice give the same pattern, that the sound stays at the playhead and
@@ -551,6 +556,8 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
 - **Kit 10, YOURS** ([above](#kit-10-yours)): a kit of your own that stays in the FM-1's spare flash.
   **RESAMPLE** (hold GLO) keeps the tape's loop for good as a groove of kit 10, TAPE, while it plays on; the kit page
   writes a kit from a computer (a WAV loop, or a kit of a bank).
+- **The ghost learns from you** ([the DICE page](#pages-k1-to-k4)): with PATTERN at NEW it picks up where you jump, when,
+  and which black keys you use, and plays more like you the more you play. A numbered PATTERN does not change.
 - Every flash erase is now done in windows of about a millisecond with the sound on between them (fm1-base's sliced
   erase), so neither RESAMPLE nor SAVE stops the sound.
 
