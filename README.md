@@ -12,71 +12,25 @@ There are two editions with one engine:
 - **PIKOVIBE for the FM-1, 4.2.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
-![PIKOVIBE 2.0 on the VIBE FM](docs/screens.png)
+![PIKOVIBE 2.6 on the VIBE FM: the stage, with STRETCH played as an XY pad](docs/stage-xy.png)
 
 Watch: [docs/pikovibe-in-60-seconds.mp4](docs/pikovibe-in-60-seconds.mp4) (58 s, sound and picture straight from the
 firmware, VIBE 2.6.0, no pads touched: PLAY, the ghost turned up, the effect keys, the stage's XY pad, a fill and the
 grooves, three kits, a LIVE take of a synthesised guitar on the input, the dice with UNDO, and KEEP).
 
-2.0 is a new firmware. 1.1.3 was a tape looper with sixteen effects; 2.0 runs the FM-1 edition's app and engine
-unchanged (`fm1/app/app.c`, `fm1/app/pv_engine.c`), so everything that edition grew in its versions 2.0 to 3.6 is
-here: thirty-eight punch-in effects, any of them on any key with settings and a lock of its own; kits with grooves
-A to D and a fill the band plays into; the ghost's dice (a PATTERN with a number, DRIFT, PHRASE, HUMAN), six rules
-that play by chance and come round again; a fill that can come by itself; sixteen scenes; and the tape that grabs
-the last bars. Around it is what only the VIBE has: the big screen to touch, sixteen pads, the audio input (LIVE),
-banks and loops from the card, a stick, a folder or a drop.
+Inside: thirty-eight punch-in effects, any of them on any key, each with three settings you can hear from one end
+to the other and a lock of its own; nine recorded kits with grooves A to D and a fill the band plays into; the ghost's
+dice (a PATTERN with a number, DRIFT, PHRASE, HUMAN), six rules that play by chance and come round again, and UNDO;
+a fill that can come by itself; sixteen scenes; and a tape that grabs the last bars. Around it is what only the VIBE
+has: the big screen to touch, sixteen pads, the audio input (LIVE), banks and loops from a card, a stick, a folder or
+a drop, the stage, MIDI out, the DAW's parameters, and GATE, CV and CLK IN for a modular.
 
-**2.1** gives every effect three settings that you can hear from one end to the other (a test plays each one and
-fails the build if it is not heard), a little moving picture of each effect while it plays, PLAIN (hold K5: the
-ghost rests, your hands alone) and KEEP for four, eight or two bars (hold K6). The input now goes through the
-effects and onto the tape (F6 THRU), and SHIFT + F3 records two more bars over the LIVE kit (overdub). SHIFT +
-ENTER (SYNC) stops following the host's tempo, or starts again.
+**New in 2.6:** every effect key on the stage is an XY pad. Hold a key and drag: sideways turns its first setting,
+up and down its second, a square over the groove shows where they stand, and when you let go the effect ends with its
+settings kept. 2.6 also mends three things a review found; the sound is bit for bit 2.5.1's. What changed in every
+version is in [Version history](#version-history) at the end.
 
-**2.2** plays the FM-1 edition's nine recorded kits from the first press of PLAY: they are built into the
-firmware (1.5 MB in all), so there is nothing to find, drop or load. The sixteen scenes are now exactly the FM-1's.
-
-**2.3** has a stage: in the Playground and the plugin PIKOVIBE opens on a big picture of its own (960 × 540) that you
-play with the mouse or a finger, the groove in full width, the effect keys with their moving pictures, the kit, the
-grooves, the values and the buttons. Every slice that starts goes out as a MIDI drum note (with START, STOP and the
-clock), and every page value is a DAW parameter, on cards in the plugin's Editor.
-
-**2.3.1** changes no sound; it mends what a review found. In a DAW the break now stays on the
-bar: the host's tempo is taken with its fractions and every bar line pulls the steps towards it (at 127.5 the break
-was more than a second late after five minutes). Above 50 kHz the tempo is right at every block size (at 96 kHz a
-host that gave odd blocks made it play fast, a block of one frame at twice the speed), and 176.4 and 192 kHz are
-safe. A damaged WAV or bank that is dropped is refused instead of stopping the screen or the sound.
-
-**2.4** reaches past the box. **SHIFT + F5** (UNDO) brings back the dice before, up to sixteen rolls back, so a roll
-that lost a good groove costs nothing (also SHIFT-click DICE on the stage, and UNDO DICE in the Editor). On the
-VIBE's rear, **GATE OUT** opens for a sixteenth with every kick that plays, yours, the ghost's or the groove's, and
-**CV OUT** holds that kick's accent (0 to 5 V), so a modular kick or envelope plays along with the cuts; a clock on
-**CLK IN** (a pulse a sixteenth) sets the tempo, PLAY waits for its next pulse, and each of its bars pulls the steps
-onto it. An FM-1 under VIBE FM Link now shows PIKOVIBE's own FM-1 screen, the groove with its read line, the steps,
-the keys and the values, as the FM-1 edition draws it. And the kits sound as in the FM-1 edition 4.1: every slice
-placed in stereo by what it is (the kick's body in the middle, snares and hats to the sides), the nine kits matched
-in loudness (1.6 LU apart instead of 3.2, measured on this edition), their rates chosen by ear and coded with less
-noise.
-
-**2.4.1**: pulses at CLK IN slower than a sixteenth at 60 BPM are taken as quarter notes, as a hand taps them (the
-Playground's Pulse button on the rear): the tempo follows the taps. 2.4.0 read them as sixteenths, so a few taps on
-that button slowed the break to a quarter of their tempo (taps at 120 played it at 30).
-
-**2.5** gives the kits their highs back. Most parts are kept at 11,025 to 15,750 Hz so that nine kits fit, and so the
-air of the hats and cymbals over about half that rate was gone. The engine now rebuilds it as it plays, as the FM-1
-edition 4.2 does: noise over each part's cut, shaped by the level just under it so it comes and goes with each hat and
-crash, as loud in each slice as the recording's own top was there, and the same every time the slice plays. It moves
-with the tape (BEND and the tape tricks carry it along), and the sound under the cut does not change.
-
-**2.5.1** sounds the same and works less. A real FM-1 showed that the engine decoded HERO's last and first pieces of
-sound over and over at the end of each bar (they shared one place in a head's store); now any piece can go in any
-place. The FM-1 edition is 4.2.1.
-
-**2.6** makes every effect key on the stage an XY pad. Hold a key and drag: sideways turns its first setting
-(encoder 1), up and down its second (encoder 2), and a square over the groove shows where the two stand while the
-effect plays. Let go and the effect ends with its settings kept, as when the device's encoders turn them. 2.6 also
-mends three things a review found: two presses of STOP in one moment no longer start the break again; with the
-plugin's window closed, the DAW still hears every value that is turned and a LIVE take still becomes the LIVE kit; and
-the DAW's KIT parameter follows a bank that brings more or fewer kits. The sound is bit for bit 2.5.1's.
+**On one page:** every control is in [docs/cheatsheet.md](docs/cheatsheet.md).
 
 ## The first minute
 
@@ -90,6 +44,24 @@ the DAW's KIT parameter follows a bank that brings more or fewer kits. The sound
    **SHIFT + F3** plays two more bars over it.
 7. Hold **K5** for PLAIN (the ghost rests), **K6** to KEEP four, eight or two bars going round.
 8. **HOME** shows what every control does.
+
+## What PIKOVIBE does with the VIBE
+
+| On the VIBE | In PIKOVIBE |
+|---|---|
+| The 480 × 320 touch screen | the groove with the line that reads it, the steps, the effect keys, the values; tabs, slices, effects and values answer a finger |
+| Sixteen RGB pads | the slices, lit as they sound (white yours, pink the ghost's), or the effect keys, FILL and the grooves |
+| The audio input | LIVE: two bars of what you play become a kit, OVERDUB grows it; THRU puts it through the effects and the tape |
+| Seven encoders, four with rings | the four values of the page (their rings show them), the kit, the scene, the tempo |
+| Media: card, stick, folder, drop | another bank, loops into LIVE |
+| The stage (Playground, plugin) | the whole instrument in 960 × 540 to click, drag, scroll and touch; each effect key is an XY pad |
+| MIDI out | every slice as a drum note on channel 10, START, STOP and the clock |
+| The DAW and the Editor | thirty parameters on cards, four buttons |
+| The DAW or a MIDI clock | the tempo, start and stop follow it, and each bar line pulls the steps to it (SYNC) |
+| CV OUT, GATE OUT, CLK IN | the kicks to a modular (gate a sixteenth, CV the accent); a clock of sixteenths leads the tempo and the bar |
+| VIBE FM Link | an FM-1 shows PIKOVIBE's FM-1 screen and plays it with its knobs and keys |
+| 96 kHz | runs at any rate and block size the host gives (above 50 kHz the engine runs at a half, a quarter or an eighth and is brought up) |
+| FOCUS and HOME | every control by DATA and ENTER; HOME shows them all |
 
 ## Controls
 
@@ -252,24 +224,6 @@ echoes what you play; REC grabs it with the groove.
 becomes the LIVE kit; its length is taken as two bars (or four, or one, whichever gives a tempo from 75 to 190), and
 the tempo is set to it.
 
-## What PIKOVIBE does with the VIBE
-
-| On the VIBE | In PIKOVIBE |
-|---|---|
-| The 480 × 320 touch screen | the groove with the line that reads it, the steps, the effect keys, the values; tabs, slices, effects and values answer a finger |
-| Sixteen RGB pads | the slices, lit as they sound (white yours, pink the ghost's), or the effect keys, FILL and the grooves |
-| The audio input | LIVE: two bars of what you play become a kit, OVERDUB grows it; THRU puts it through the effects and the tape |
-| Seven encoders, four with rings | the four values of the page (their rings show them), the kit, the scene, the tempo |
-| Media: card, stick, folder, drop | another bank, loops into LIVE |
-| The stage (Playground, plugin) | the whole instrument in 960 × 540 to click, drag, scroll and touch |
-| MIDI out | every slice as a drum note on channel 10, START, STOP and the clock |
-| The DAW and the Editor | thirty parameters on cards, four buttons |
-| The DAW or a MIDI clock | the tempo, start and stop follow it, and each bar line pulls the steps to it (SYNC) |
-| CV OUT, GATE OUT, CLK IN | the kicks to a modular (gate a sixteenth, CV the accent); a clock of sixteenths leads the tempo and the bar |
-| VIBE FM Link | an FM-1 shows PIKOVIBE's FM-1 screen and plays it with its knobs and keys |
-| 96 kHz | runs at any rate and block size the host gives (above 50 kHz the engine runs at a half, a quarter or an eighth and is brought up) |
-| FOCUS and HOME | every control by DATA and ENTER; HOME shows them all |
-
 ## Build
 
 The `vibe-build` workflow (`.github/workflows/vibe-build.yml`) builds it with the VIBE FM SDK's own build at a
@@ -322,6 +276,70 @@ bank is not built in).
 
 Not yet tried on a VIBE Box or in a DAW, and the FM-1 screen not yet on an FM-1 (it was checked as the runtime
 hands it to the host, drawn into pictures).
+
+## Version history
+
+Each version, oldest first. PIKOVIBE for the FM-1 has its own list in [fm1/README.md](fm1/README.md).
+
+**2.0** is a new firmware. 1.1.3 was a tape looper with sixteen effects; 2.0 runs the FM-1 edition's app and engine
+unchanged (`fm1/app/app.c`, `fm1/app/pv_engine.c`), so everything that edition grew in its versions 2.0 to 3.6 is
+here: thirty-eight punch-in effects, any of them on any key with settings and a lock of its own; kits with grooves
+A to D and a fill the band plays into; the ghost's dice (a PATTERN with a number, DRIFT, PHRASE, HUMAN), six rules
+that play by chance and come round again; a fill that can come by itself; sixteen scenes; and the tape that grabs
+the last bars. Around it is what only the VIBE has: the big screen to touch, sixteen pads, the audio input (LIVE),
+banks and loops from the card, a stick, a folder or a drop.
+
+**2.1** gives every effect three settings that you can hear from one end to the other (a test plays each one and
+fails the build if it is not heard), a little moving picture of each effect while it plays, PLAIN (hold K5: the
+ghost rests, your hands alone) and KEEP for four, eight or two bars (hold K6). The input now goes through the
+effects and onto the tape (F6 THRU), and SHIFT + F3 records two more bars over the LIVE kit (overdub). SHIFT +
+ENTER (SYNC) stops following the host's tempo, or starts again.
+
+**2.2** plays the FM-1 edition's nine recorded kits from the first press of PLAY: they are built into the
+firmware (1.5 MB in all), so there is nothing to find, drop or load. The sixteen scenes are now exactly the FM-1's.
+
+**2.3** has a stage: in the Playground and the plugin PIKOVIBE opens on a big picture of its own (960 × 540) that you
+play with the mouse or a finger, the groove in full width, the effect keys with their moving pictures, the kit, the
+grooves, the values and the buttons. Every slice that starts goes out as a MIDI drum note (with START, STOP and the
+clock), and every page value is a DAW parameter, on cards in the plugin's Editor.
+
+**2.3.1** changes no sound; it mends what a review found. In a DAW the break now stays on the
+bar: the host's tempo is taken with its fractions and every bar line pulls the steps towards it (at 127.5 the break
+was more than a second late after five minutes). Above 50 kHz the tempo is right at every block size (at 96 kHz a
+host that gave odd blocks made it play fast, a block of one frame at twice the speed), and 176.4 and 192 kHz are
+safe. A damaged WAV or bank that is dropped is refused instead of stopping the screen or the sound.
+
+**2.4** reaches past the box. **SHIFT + F5** (UNDO) brings back the dice before, up to sixteen rolls back, so a roll
+that lost a good groove costs nothing (also SHIFT-click DICE on the stage, and UNDO DICE in the Editor). On the
+VIBE's rear, **GATE OUT** opens for a sixteenth with every kick that plays, yours, the ghost's or the groove's, and
+**CV OUT** holds that kick's accent (0 to 5 V), so a modular kick or envelope plays along with the cuts; a clock on
+**CLK IN** (a pulse a sixteenth) sets the tempo, PLAY waits for its next pulse, and each of its bars pulls the steps
+onto it. An FM-1 under VIBE FM Link now shows PIKOVIBE's own FM-1 screen, the groove with its read line, the steps,
+the keys and the values, as the FM-1 edition draws it. And the kits sound as in the FM-1 edition 4.1: every slice
+placed in stereo by what it is (the kick's body in the middle, snares and hats to the sides), the nine kits matched
+in loudness (1.6 LU apart instead of 3.2, measured on this edition), their rates chosen by ear and coded with less
+noise.
+
+**2.4.1**: pulses at CLK IN slower than a sixteenth at 60 BPM are taken as quarter notes, as a hand taps them (the
+Playground's Pulse button on the rear): the tempo follows the taps. 2.4.0 read them as sixteenths, so a few taps on
+that button slowed the break to a quarter of their tempo (taps at 120 played it at 30).
+
+**2.5** gives the kits their highs back. Most parts are kept at 11,025 to 15,750 Hz so that nine kits fit, and so the
+air of the hats and cymbals over about half that rate was gone. The engine now rebuilds it as it plays, as the FM-1
+edition 4.2 does: noise over each part's cut, shaped by the level just under it so it comes and goes with each hat and
+crash, as loud in each slice as the recording's own top was there, and the same every time the slice plays. It moves
+with the tape (BEND and the tape tricks carry it along), and the sound under the cut does not change.
+
+**2.5.1** sounds the same and works less. A real FM-1 showed that the engine decoded HERO's last and first pieces of
+sound over and over at the end of each bar (they shared one place in a head's store); now any piece can go in any
+place. The FM-1 edition is 4.2.1.
+
+**2.6** makes every effect key on the stage an XY pad. Hold a key and drag: sideways turns its first setting
+(encoder 1), up and down its second (encoder 2), and a square over the groove shows where the two stand while the
+effect plays. Let go and the effect ends with its settings kept, as when the device's encoders turn them. 2.6 also
+mends three things a review found: two presses of STOP in one moment no longer start the break again; with the
+plugin's window closed, the DAW still hears every value that is turned and a LIVE take still becomes the LIVE kit; and
+the DAW's KIT parameter follows a bank that brings more or fewer kits. The sound is bit for bit 2.5.1's.
 
 ## Licence and credits
 
