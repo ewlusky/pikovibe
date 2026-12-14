@@ -1519,6 +1519,8 @@ def test_sub():
     out.append(f"with REVERSE locked on too, {rd:.0f} dB of difference")
     x = Run(start(0, "fx 1 SUB\n") + "wait 4b\npad 1 down\nwait 4b\npad 1 up\nwait 16b\n").x
     dry = Run(start(0) + "wait 24b\n").x
+    n = min(len(x), len(dry))                                # (three waits round to blocks three times)
+    x, dry = x[:n], dry[:n]
     tail = corr(x[int(14 * spb):].mean(axis=1), dry[int(14 * spb):].mean(axis=1))
     held = rms_db((x - dry)[int(4 * spb):int(8 * spb)].mean(axis=1))
     ok &= tail > 0.99 and held > -40
