@@ -443,15 +443,18 @@ effects did to them) is kept for good as the next groove of kit 10, TAPE: TAPE 1
 on to D. The sound plays on while it is written (a second or two). When there is no room, or there are four already,
 the oldest gives way. Two bars of the loop are kept (all of it if it is one bar), from a bar's start, at the tape's
 own rate, or half of it when a long loop would take more than half the room; brought to the kits' loudness; cut in
-sixteen slices on the eighth notes, each marked kick, snare or hat by its first 40 ms, so the ghost cuts it as it cuts
+sixteen slices on the eighth notes, each marked kick, snare or hat as the bank's slices are, so the ghost cuts it as it cuts
 the bank's kits. The room is 147 pieces of 1,024 samples: about 6.8 seconds at 22 kHz (two takes of two bars at 174,
 or four at 11 kHz). A kit that came from a computer goes only on a second hold within four seconds (the first says
 HOLD AGAIN).
 
 **From a computer.** The kit page (`fm1/tools/yours.html`, in Chrome or Edge, with the FM-1 on USB and PIKOVIBE
-stopped) writes a kit over USB-MIDI: a WAV of a loop of your own, or one kit of a PIKOVIBE bank made with
-`tools/pvu.py pack`. Up to four grooves and two fills, in the same 147 pieces. The page reads back what is there,
-and can erase it.
+stopped) writes a kit over USB-MIDI. Drop WAV loops of one or two bars on it (cut at the bar line; it guesses the
+bars and the tempo from the length, and either can be set): each becomes a groove (A to D) or a fill, cut on its
+hits, marked kick, snare or hat, brought to the kits' loudness and coded as the bank is, at the highest rate at which
+they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz). Hear plays each as the FM-1 will. The page says
+what kit 10 holds, saves the kit as a .pvu file to send again later, and can take it off. A kit of a PIKOVIBE bank
+goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu.
 
 A scene with KIT at 10 plays whatever YOURS holds; with none there it plays kit 9.
 

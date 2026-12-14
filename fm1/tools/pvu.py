@@ -263,6 +263,7 @@ def hostscript(blob):
             w("sysex " + hexs(f))
             if answers:
                 w("expect_sysex " + hexs(a))
+        w("wait 10")                                     # (the engine takes the kit at its next block)
     send(thk)
     w("expect kits 10")
     w(f"expect yours {nb}")
@@ -334,6 +335,7 @@ def hostscript(blob):
     w("sysex " + hexs(erase()))
     w("expect_sysex " + hexs(answer(0x15, [0])))
     w("said YOURS GONE")
+    w("wait 10")
     w("expect kits 9")
     w("expect yours 0")
     w("reboot")

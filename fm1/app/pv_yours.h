@@ -20,7 +20,7 @@
  * Statuses: 0 ok, 1 not writing, 2 too big or out of range, 3 the flash refused, 4 a bad frame, 5 the CRC does not
  * match, 6 the kit does not check, 7 busy (a RESAMPLE under way, or the engine has not let go yet: ask again), 8 it
  * plays (STOP first). */
-#include <math.h>
+#include "fastmath.h"                       /* fm1-base's maths: the firmware links no libm */
 #include "pv_user.h"
 
 static const uint8_t *yw_win;                    /* the window as the flash maps it (0: none, YOURS never comes) */
@@ -98,7 +98,7 @@ static int yw_dir_write(int c, uint32_t len)
 /* ------------------------------------------------------------------------ RESAMPLE --- */
 /* The tape's loop (two bars of it, from a bar's start; one bar if it holds one) becomes a groove: at the tape's rate,
  * or half of it when that would take more than half the ring; brought to the kits' loudness; cut in sixteen slices
- * on the eighth notes (eight for a bar), each marked kick, snare or hat by its first 40 ms; its pieces coded as the
+ * on the eighth notes (eight for a bar), each marked kick, snare or hat as the bank's are; its pieces coded as the
  * bank's are (IMA ADPCM, a mark every PV_CK samples). It goes after the kit TAPE's grooves, the oldest giving way
  * when there are four or the ring has no room; a kit from a computer is replaced, on a second hold. */
 enum { RS_OFF, RS_DROP, RS_CODE, RS_DIR };
@@ -128,48 +128,84 @@ static float yw_at(int32_t i)                    /* sample i of the groove, from
     return (float)s * (1.0f / 32768.0f) / (float)yw_rs.k;
 }
 
-static void yw_mark(pv_brk_t *b)                 /* the slices, their kinds and weights, the outline; the level */
+typedef struct {
+    float b0, b1, b2, a1, a2, z1, z2;
+} yw_bq_t;
+static void yw_bq(yw_bq_t *q, int hp, float f, float rate)   /* a biquad (RBJ, Q 0.707): low or high pass at f */
 {
-    int32_t n = yw_rs.n, ns = b->beats == 8 ? 16 : 8, s, i;
-    float rms[16], top = 1e-9f, pk = 1e-9f, sum = 0.0f, cl = 6.2831853f * 150.0f / (float)b->rate;
+    float w = 6.2831853f * (f < 0.45f * rate ? f : 0.45f * rate) / rate, c = fm_cosf(w), al = fm_sinf(w) * 0.70710678f,
+          a0 = 1.0f + al;
+    q->b0 = (hp ? 1.0f + c : 1.0f - c) * 0.5f / a0;
+    q->b1 = (hp ? -2.0f : 2.0f) * q->b0;
+    q->b2 = q->b0;
+    q->a1 = -2.0f * c / a0;
+    q->a2 = (1.0f - al) / a0;
+    q->z1 = q->z2 = 0.0f;
+}
+static inline float yw_run(yw_bq_t *q, float v)
+{
+    float y = q->b0 * v + q->z1;
+    q->z1 = q->b1 * v - q->a1 * y + q->z2;
+    q->z2 = q->b2 * v - q->a2 * y;
+    return y;
+}
+
+/* the slices on the eighth notes (the tape is in time with them), each one's kind and weight as tools/prep_bank.py's
+ * classify() gives the bank's (and the kit page's): 60 ms from its start, its low (under 150 Hz), middle (180 to
+ * 2,500) and top (over 4 kHz), each read against the loudest it gets in this loop; the outline; the level */
+static void yw_mark(pv_brk_t *b)
+{
+    int32_t n = yw_rs.n, ns = b->beats == 8 ? 16 : 8, s, i, wl = (int32_t)((float)b->rate * 0.06f);
+    float f[16][4], mx = 1e-12f, lmx = 1e-12f, mmx = 1e-12f, pk = 1e-9f, sum = 0.0f;
     for (s = 0; s < ns; s++)
         b->hit[s] = (uint32_t)((int64_t)n * s / ns);
     for (s = ns; s < 16; s++)
         b->hit[s] = b->hit[s - ns] + (uint32_t)n;
-    for (s = 0; s < ns; s++) {
-        int32_t a = (int32_t)b->hit[s], e = s + 1 < ns ? (int32_t)b->hit[s + 1] : n, w = (int32_t)((float)b->rate * 0.04f);
-        float et = 1e-12f, el = 0.0f, ed = 0.0f, lp = 0.0f, last = 0.0f, ea = 0.0f;
-        if (w > e - a)
-            w = e - a;
-        for (i = a; i < e; i++) {
-            float x = yw_at(i), ax = x < 0.0f ? -x : x;
-            ea += x * x;
-            if (ax > pk)
-                pk = ax;
-            if (i - a < w) {
-                lp += cl * (x - lp);
-                et += x * x;
-                el += lp * lp;
-                ed += (x - last) * (x - last);
-            }
-            last = x;
-        }
-        sum += ea;
-        rms[s] = sqrtf(ea / (float)(e - a > 0 ? e - a : 1));
-        if (rms[s] > top)
-            top = rms[s];
-        b->kind[s] = (uint8_t)(el > 0.35f * et ? PV_KIND_KICK : ed > 0.7f * et ? PV_KIND_HAT : PV_KIND_SNARE);
+    for (i = 0; i < n; i++) {
+        float x = yw_at(i);
+        sum += x * x;
+        if ((x < 0.0f ? -x : x) > pk)
+            pk = x < 0.0f ? -x : x;
     }
     for (s = 0; s < ns; s++) {
-        b->weight[s] = (uint8_t)(rms[s] * 255.0f / top);
-        if (rms[s] < 0.05f * top)
-            b->kind[s] = PV_KIND_REST;
+        yw_bq_t fl, fa, fb, fh;
+        float tot = 1e-12f, lo = 0.0f, mid = 0.0f, hi = 0.0f;
+        yw_bq(&fl, 0, 150.0f, (float)b->rate);
+        yw_bq(&fa, 1, 180.0f, (float)b->rate);
+        yw_bq(&fb, 0, 2500.0f, (float)b->rate);
+        yw_bq(&fh, 1, 4000.0f, (float)b->rate);
+        for (i = 0; i < wl; i++) {
+            float v = yw_at(((int32_t)b->hit[s] + i) % n) * (0.5f - 0.5f * fm_cosf(6.2831853f * (float)i / (float)(wl - 1)));
+            float l = yw_run(&fl, v), m = yw_run(&fb, yw_run(&fa, v)), h = yw_run(&fh, v);
+            tot += v * v;
+            lo += l * l;
+            mid += m * m;
+            hi += h * h;
+        }
+        f[s][0] = tot;
+        f[s][1] = lo;
+        f[s][2] = mid;
+        f[s][3] = hi;
+        mx = tot > mx ? tot : mx;
+        lmx = lo > lmx ? lo : lmx;
+        mmx = mid > mmx ? mid : mmx;
+    }
+    for (s = 0; s < ns; s++) {
+        float tot = f[s][0], lo = f[s][1], mid = f[s][2], hi = f[s][3], rel = fm_sqrtf(tot / mx);
+        b->weight[s] = (uint8_t)(rel >= 1.0f ? 255.0f : 255.0f * rel + 0.5f);
+        b->kind[s] = (uint8_t)(rel < 0.16f                 ? PV_KIND_REST
+                               : fm_sqrtf(lo / lmx) >= 0.6f  ? PV_KIND_KICK
+                               : fm_sqrtf(mid / mmx) >= 0.5f ? PV_KIND_SNARE
+                               : lo / tot > 0.25f && lo > hi ? PV_KIND_KICK
+                               : mid / tot >= 0.45f       ? PV_KIND_SNARE
+                               : hi / tot > 0.30f         ? PV_KIND_HAT
+                                                          : PV_KIND_SNARE);
     }
     for (s = ns; s < 16; s++) {
         b->kind[s] = b->kind[s - ns];
         b->weight[s] = b->weight[s - ns];
     }
-    sum = sqrtf(sum / (float)n);                 /* a groove's level: -13 dB, its peaks under -1 dB */
+    sum = fm_sqrtf(sum / (float)n);                 /* a groove's level: -13 dB, its peaks under -1 dB */
     yw_rs.g = 0.224f / (sum > 1e-6f ? sum : 1e-6f);
     if (yw_rs.g * pk > 0.89f)
         yw_rs.g = 0.89f / pk;

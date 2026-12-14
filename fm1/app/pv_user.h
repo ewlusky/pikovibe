@@ -60,6 +60,14 @@ static inline uint32_t pvu_crc(uint32_t c, const uint8_t *p, uint32_t n)   /* zl
     return ~c;
 }
 
+static inline int pvu_ends(const char *s, uint32_t n)   /* a name ends (a 0) inside its n bytes (no memchr here) */
+{
+    while (n--)
+        if (!*s++)
+            return 1;
+    return 0;
+}
+
 /* the ring's piece q (taken round), as an offset from the window's start */
 static inline uint32_t pvu_piece_off(uint32_t q)
 {
@@ -93,7 +101,7 @@ static inline int pvu_check(const uint8_t *d, const pv_bank_hdr_t **bank)
     br = (const pv_brk_t *)(const void *)(b + 1);
     k = (const pv_kit_t *)(const void *)(br + b->nbreaks);
     if (!k->nsec || k->nsec > PV_KIT_NSEC || k->nfill > PV_KIT_NFILL || k->bpm10 < 300u || k->bpm10 > 3300u ||
-        memchr(k->name, 0, sizeof k->name) == 0)
+        !pvu_ends(k->name, sizeof k->name))
         return 4;
     for (i = 0; i < k->nsec; i++)
         if (k->sec[i] >= b->nbreaks)
@@ -107,7 +115,7 @@ static inline int pvu_check(const uint8_t *d, const pv_bank_hdr_t **bank)
         uint32_t q = r->adpcm_off / PVU_PIECE, from = (q + PVU_PIECES - h.first) % PVU_PIECES, top;
         if (r->len < PV_CK || r->len > PVU_PIECES * PV_CK || r->nck != (r->len + PV_CK - 1u) >> PV_CK_SHIFT ||
             (r->beats != 8 && r->beats != 4) || r->rate < 4000u || r->rate > 48000u || r->bpm10 < 300u ||
-            r->bpm10 > 3300u || memchr(r->name, 0, sizeof r->name) == 0)
+            r->bpm10 > 3300u || !pvu_ends(r->name, sizeof r->name))
             return 5;
         if ((r->adpcm_off % PVU_PIECE) || q >= PVU_PIECES || from + r->nck > h.used)   /* its pieces: in use */
             return 6;

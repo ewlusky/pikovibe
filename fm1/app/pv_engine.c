@@ -2575,9 +2575,9 @@ static void user_take(void)
     trp_brk = user_fix(trp_brk);
     g_cut_brk = user_fix(g_cut_brk);
     mk_brk = user_fix(mk_brk);
-    for (i = 0; i < HIST_N; i++)
+    for (i = 0; i < (int)HIST_N; i++)
         hist[i].brk = user_fix(hist[i].brk);
-    for (i = 0; i < KEEP_MAX; i++)
+    for (i = 0; i < (int)KEEP_MAX; i++)
         pat[i].brk = user_fix(pat[i].brk);
     rec.brk = user_fix(rec.brk);
     prec.brk = user_fix(prec.brk);
