@@ -1221,6 +1221,42 @@ def test_pattern():
     say("pattern", bool(ok), "; ".join(out))
 
 
+def test_vary():
+    """VARY, NEW and A/B's dice (4.3). VARY rolls again the two bars in play from the next bar and leaves the rest of the
+    phrase alone; what it made comes round as the old did. NEW is another pattern from the next bar, as that pattern
+    plays from its own PLAY. The dice kept (A) come back as they were, and the ghost plays what it played then."""
+    out, ok = [], True
+    def go(extra, then, bars, steps):
+        r = Run(start(0, "set GHOST 80\nset COLORS 50\nset DRIFT 0\n" + extra) + then + f"wait {bars * 4 + 1}b\n", block=64)
+        return parts(ghost_rows(r, steps))
+    # PHRASE 4 BARS (two parts, P and Q): VARY in bar 9 (a P) lands on bar 10; from bar 13 the P is another, the Q stays
+    pt = go("set PHRASE 1\npseed 11\n", "", 20, 160)
+    pv = go("set PHRASE 1\npseed 11\n", "wait 34b\nvary\n", 12, 160)
+    same0 = pt[:4] == pv[:4] and pt[4][:8] == pv[4][:8]
+    qkept = pv[5] == pt[5] and pv[7] == pt[7] and pv[9] == pt[9]
+    pnew = pv[6] != pt[6] and pv[6] == pv[8]
+    vary = same0 and qkept and pnew and pt[0] == pt[2] == pt[4] == pt[6]
+    ok &= vary
+    out.append(f"VARY: the bars before it as they were ({same0}), the other part as it was ({qkept}), its own part another "
+               f"that comes round ({pnew}): {vary}")
+    # NEW just before bar 9: from there it is pattern 37 as PLAY rolling 37 plays it, step for step; before, pattern 5's
+    pn = go("set PHRASE 1\npseed 5\n", "wait 31.5b\ndice 37\n", 8, 128)
+    p5 = go("set PHRASE 1\npseed 5\n", "", 16, 128)
+    p37 = go("set PHRASE 1\npseed 37\n", "", 16, 128)
+    new = pn[:4] == p5[:4] and pn[4:8] == p37[4:8] and p5[4] != p37[4]
+    ok &= new
+    out.append(f"NEW: pattern 5's eight bars, then pattern 37's from the bar it landed on, as its own PLAY plays it: {new}")
+    # A/B's dice: two VARYs, kept, a third, back: the ghost plays the kept part again
+    pa = go("set PHRASE 0\npseed 11\n", "wait 15.5b\nvary\nwait 16b\nvary\nwait 8.5b\ndkeep\nwait 7.5b\nvary\nwait 16b\n"
+            "dback\n", 5, 160)
+    four = [pa[0], pa[2], pa[4], pa[6]]
+    pairs = pa[0] == pa[1] and pa[2] == pa[3] and pa[4] == pa[5] and pa[6] == pa[7]
+    back = pairs and len(set(four)) == 4 and pa[8] == pa[9] == pa[4]
+    ok &= back
+    out.append(f"the dice kept after two VARYs come back after a third, and the ghost plays that part again: {back}")
+    say("vary", bool(ok), "; ".join(out))
+
+
 def test_autofill():
     """The fill that comes by itself (the FILL page): at the end of every EVERY bars, SIZE long, CHANCE often, and
     THEN the kit's next groove or another. A kit with no fill: the ghost goes all in for it. The hand's FILL is as it
@@ -1398,7 +1434,7 @@ def test_qa_nofill_tap():
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
-         test_pattern, test_autofill, test_blocks, test_pieces, test_idle,
+         test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 
 if __name__ == "__main__":

@@ -91,11 +91,11 @@
 #define PV_ACTIONS(X) \
     X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_KEEP) X(A_FILL) X(A_UNLOCK) X(A_RESET) X(A_SAVE) \
     X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_SECT_DN) X(A_SECT_UP) \
-    X(A_PLAIN) X(A_KEEPLEN) X(A_SYNC)
+    X(A_PLAIN) X(A_KEEPLEN) X(A_SYNC) X(A_AB) X(A_DICE)
 
 /* The fourteen buttons (plat.h's B_*): what a press does, what holds for as long as the button is down, what a long
  * hold does (PV_HOLD_MS). A button with a "while held" job does its press job on release, and only when nothing was
- * done with it meanwhile. */
+ * done with it meanwhile; so does SAVE (A/B), whose long hold saves: a hold is never a tap first. */
 #define PV_HOLD_MS 600
 #define PV_BUTTONS(X) \
     X(B_PLAY,  "PLAY",  A_PLAY,     A_NONE,  A_NONE,  "Start and stop. Every start rolls new dice, unless the DICE page's PATTERN names one") \
@@ -105,11 +105,11 @@
     X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead. While it is held the knobs are the FILL page: the fill that comes by itself") \
     X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_PLAIN, "Every lock lets go, the part locks too. Hold: PLAIN, the bare break: the ghost goes quiet and KEEP lets go, and every knob stays where it is. Hold again, or turn GHOST: the ghost is back") \
     X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again") \
-    X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page. Again: the DICE page") \
+    X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_DICE,  "GHOST page. Again: the DICE page. Hold: VARY, the two bars that play and the part locks' beats rolled again from the next bar, the rest of the pattern as it was. Hold it on the DICE page: NEW, a pattern of its own from the next bar. The first of either keeps what played as A (SAVE: back to it)") \
     X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \
     X(B_EDIT,  "EDIT",  A_PG_SLICE, A_NONE,  A_NONE,  "SLICE page") \
     X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_NONE,  "TAPE page") \
-    X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone") \
+    X(B_SAVE,  "SAVE",  A_AB,       A_NONE,  A_SAVE,  "A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone") \
     X(B_OCTDN, "OCT-",  A_SECT_DN,  A_NONE,  A_NONE,  "SECTION: the kit's groove before this one, round to the last. With OCT+: back to A") \
     X(B_OCTUP, "OCT+",  A_SECT_UP,  A_NONE,  A_NONE,  "SECTION: the kit's next groove, round to A. With OCT-: back to A")
 

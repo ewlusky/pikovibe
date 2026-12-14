@@ -949,6 +949,11 @@ static int lock_now(int k);
 static uint8_t dv[8], dvp[8];            /* how often each part of the phrase has been rolled again; before the last edge */
 static uint8_t lkv[PV_NKEYS], lkvp[PV_NKEYS];   /* ... and each key's part lock */
 static uint32_t dp_at;                   /* the step of the last edge */
+/* the dice the app sends (NEW, A/B) and VARY, on their way to the next bar */
+static pv_dice_t dice_pend;
+static volatile uint8_t dice_due;        /* 1: dice_pend lands at the next bar */
+static volatile int16_t dice_pat;        /* ... and PATTERN with it (-1: PATTERN is left as it is) */
+static uint8_t vary_due;                 /* VARY lands at the next bar */
 static void rules_clear(void)                              /* PLAY and RESET: every rule from its beginning */
 {
     memset(&RS, 0, sizeof RS);
@@ -957,6 +962,7 @@ static void rules_clear(void)                              /* PLAY and RESET: ev
     memset(lkv, 0, sizeof lkv);
     memset(lkvp, 0, sizeof lkvp);
     dp_at = 0;
+    vary_due = 0;
     RS.fx = -1;
     RS.ch_off = -1;
     RS.wk_ph = RS.eu_ph = 0xFF;
@@ -1399,6 +1405,38 @@ static void dice_part(void)
     g_cut_slice = g_cut_brk = -1;
     g_cut_left = 0;
 }
+/* NEW, A/B and VARY land on a bar: the dice change there, and the ghost plays the rest of these two bars as if they had
+ * begun with them (the next time the part comes round it is that part's from its first step, as ever) */
+static void dice_land(void)
+{
+    uint32_t sh = ph_shift(), part = run ? (gstep >> 4) & ((1u << (sh - 4u)) - 1u) : 0u, k, lane;
+    int pn;
+    memcpy(dvp, dv, sizeof dvp);                           /* (KEEP, taken in the next two bars, asks what was before */
+    memcpy(lkvp, lkv, sizeof lkvp);                        /* this bar as it was) */
+    dp_at = run ? gstep : 0u;
+    if (dice_due) {
+        seed_rolled = dice_pend.rolled ? dice_pend.rolled : 1u;
+        for (k = 0; k < 8u; k++)
+            dv[k] = dice_pend.dv[k];
+        for (k = 0; k < PV_NKEYS; k++)
+            lkv[k] = dice_pend.lkv[k];
+        if (dice_pat >= 0)
+            pv_val[P_PATTERN] = (int16_t)(dice_pat > 99 ? 99 : dice_pat);
+        dice_due = 0;
+    }
+    if (vary_due) {                                        /* VARY: these two bars and the part locks, rolled again */
+        dv[part & 7u]++;
+        for (k = 0; k < PV_NKEYS; k++)
+            lkv[k]++;
+        vary_due = 0;
+    }
+    pn = ival(P_PATTERN);
+    rng_seed = pn ? pv_pattern_seed(pn) : seed_rolled;
+    if (run) {
+        lane = dice_lane(rng_seed, 0x44524654u);
+        rng = dice_roll(lane, dv[part & 7u], 64u + part) | 1u;
+    }
+}
 static void ghost_step(void)
 {
     float g = ghost_full ? 1.0f : ghost_amt, w = phrase_w(gstep), rest_k;
@@ -1597,6 +1635,9 @@ static void step_tick(void)
         scene_due = 0;
         pv_ui.scene_gen++;
     }
+    /* ... and the dice with it; KEEP holds what it took, so they wait for it to let go */
+    if ((dice_due || vary_due) && !kept && (!run || (gstep & 7u) == 0u))
+        dice_land();
     section_step();
     g_act = 0;
     if (run)
@@ -2157,7 +2198,7 @@ static void keys_update(void)
 }
 
 /* ================================================================ events ========================================= */
-enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR };
+enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR, EV_VARY };
 #define EVQ 64u
 /* Two writers, a queue each, so neither waits for the other and there is no lock: [0] the main loop's, [1] the hands'
  * (pv_hand_*: the keys, read in a timer interrupt). The one reader, events() at the start of a block, takes both. */
@@ -2181,6 +2222,7 @@ void pv_ev_wipe(void) { ev_put(0, EV_WIPE, 0, 0, 0); }
 void pv_ev_keep_bars(int i) { ev_put(0, EV_KEEPN, (uint32_t)i, 0, 0); }
 void pv_ev_plain(int on) { ev_put(0, EV_PLAIN, (uint32_t)on, 0, 0); }
 void pv_ev_bar(void) { ev_put(0, EV_BAR, 0, 0, 0); }
+void pv_ev_vary(void) { ev_put(0, EV_VARY, 0, 0, 0); }
 void pv_input(const float *in, float gain) { in_bus = in; in_g = gain; }
 void pv_clock(float bpm) { clk_bpm = bpm >= 30.0f && bpm <= 330.0f ? bpm : 0.0f; }
 void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
@@ -2205,6 +2247,21 @@ void pv_ev_reset(const int16_t *v)
 }
 void pv_seed(uint32_t s) { seed_rolled = rng = rng_seed = s ? s : 1u; }
 uint32_t pv_pattern_seed(int n) { return dice_lane(0x50415454u, (uint32_t)n); }
+void pv_dice_get(pv_dice_t *d)                             /* (the main loop: a byte the audio side writes is read whole) */
+{
+    d->rolled = seed_rolled;
+    for (int k = 0; k < 8; k++)
+        d->dv[k] = dv[k];
+    for (int k = 0; k < PV_NKEYS; k++)
+        d->lkv[k] = lkv[k];
+}
+void pv_ev_dice(const pv_dice_t *d, int pattern)
+{
+    dice_due = 0;                                          /* (the audio side never sees it half written: it only reads */
+    dice_pend = *d;                                        /* it while dice_due is set, and that is set last) */
+    dice_pat = (int16_t)pattern;
+    dice_due = 1;
+}
 
 static void lib_clear(void);
 static void ghost_clear(void)
@@ -2231,6 +2288,7 @@ static void do_reset(void)
         for (i = 0; i < P_COUNT; i++)
             pv_val[i] = v[i];
     scene_due = 0;
+    dice_due = 0;                                          /* (NEW or A/B on its way: the scene as saved wins) */
     pv_ui.scene_gen++;
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
@@ -2438,6 +2496,9 @@ static void events(void)
             break;
         case EV_RESET:
             do_reset();
+            break;
+        case EV_VARY:
+            vary_due = (uint8_t)run;                       /* (stopped there is nothing to vary: PLAY starts from the top) */
             break;
         default:
             break;

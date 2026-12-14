@@ -101,6 +101,9 @@ factory scenes, because a scene now names a kit and a section.
     and the loop is wiped. Turn ALGORITHM and play another kit over your own loop.
 12. **Hold HOME** and everything is back as the scene was saved: each key's effect, settings and lock, KEEP let go,
     the ghost and every echo cleared, the bar starting again. **Hold SAVE** and the scene is what you have now.
+    **Tap SAVE** for A/B: what plays now is kept as A, and you go on changing it (that is B). Tap again and A is back
+    on the next bar, every knob, key and lock as it was and the ghost playing A's dice; again, and B is back as you
+    left it. Hold SAVE on the one you like. Another scene, or HOME held, forgets the two.
 13. **LFO a second time is the DICE page.** What plays by chance here (the ghost, the six rules, the part locks) is
     not noise: it is a pattern, and this page is its four knobs.
     - **PHRASE** (K3) is how long the pattern is before it comes round: 2, 4, 8 or 16 bars.
@@ -113,6 +116,11 @@ factory scenes, because a scene now names a kit and a section.
     - **HUMAN** (K4) plays the ghost's and the rules' hits as a hand would: softer and duller on some steps, hardly
       at all on the beat, by a pattern that comes round with the phrase. The groove itself is not touched.
     Hold **HOME** and the pattern starts again from its first bar, whatever DRIFT has done to it since.
+    **Hold LFO** (on any page) for **VARY**: from the next bar the two bars that play are rolled again, and the part
+    locks pick other beats; the rest of the pattern stays as it was. Each hold is one more. **On the DICE page, hold
+    LFO** for **NEW**: another of the ninety-nine from the next bar, its number beside NEW (or, when PATTERN names a
+    number, PATTERN names the new one). The first VARY or NEW keeps what played before as A, so a tap of SAVE takes it
+    back (step 12). Under KEEP they wait until KEEP lets go.
 
 SELECT by itself is the tempo (or tap SEL), ALGORITHM picks the kit, PRESETS picks one of sixteen scenes, each with
 its own set of effects on the keys.
@@ -166,11 +174,11 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | ARP | FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead. While it is held the knobs are the FILL page: the fill that comes by itself |
 | FX | Every lock lets go, the part locks too. Hold: PLAIN, the bare break: the ghost goes quiet and KEEP lets go, and every knob stays where it is. Hold again, or turn GHOST: the ghost is back |
 | HOME | PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again |
-| LFO | GHOST page. Again: the DICE page |
+| LFO | GHOST page. Again: the DICE page. Hold: VARY, the two bars that play and the part locks' beats rolled again from the next bar, the rest of the pattern as it was. Hold it on the DICE page: NEW, a pattern of its own from the next bar. The first of either keeps what played as A (SAVE: back to it) |
 | ENV | FEEL page |
 | EDIT | SLICE page |
 | GLO | TAPE page |
-| SAVE | Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone |
+| SAVE | A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone |
 | OCT- | SECTION: the kit's groove before this one, round to the last. With OCT+: back to A |
 | OCT+ | SECTION: the kit's next groove, round to A. With OCT-: back to A |
 
@@ -505,6 +513,17 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.3
+
+- **A/B.** Tap SAVE and what plays is kept as A while you go on with B; each tap after it brings the other back on the
+  next bar, as it was left: every setting, the keys' effects and locks, and the dice, so the ghost plays the same
+  pattern it played then. The foot of the screen says which (SCENE 3 A). Holding SAVE still saves, and a hold is never
+  a tap first. (After CHOPPAH's A/B compare.)
+- **VARY and NEW for the dice** (LFO held). VARY rolls again the two bars that play and the part locks' beats, from
+  the next bar, and leaves the rest of the pattern alone; NEW (LFO held on the DICE page) is another pattern from the
+  next bar without stopping. The first of either keeps A, so a tap of SAVE is an undo. NEW while stopped is what the
+  next PLAY plays.
 
 ## Changes in 4.2.1
 
