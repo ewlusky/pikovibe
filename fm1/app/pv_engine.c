@@ -647,13 +647,15 @@ static float top_gain(const pv_brk_t *b, int s)
     return f_exp2((-2.0f + 2.5f * (float)((int)((unsigned)b->flags >> PV_TOP_BASE) + (int)n - 2)) * (3.321928f / 20.0f));
 }
 /* a head starts a slice: its top's level, and its noise, which is the slice's own (the same every time it plays, as a
- * recorded top would be; a one-bar section's second eight are its first eight again) */
+ * recorded top would be; a one-bar section's second eight are its first eight again). The noise goes with the
+ * recording, not with its place among the sections: a bank's section made into YOURS plays the very samples it did */
 static void top_slice(head_t *h, int bi, int s)
 {
-    h->tg = top_gain(brk_at(bi), s);
-    if (brk_at(bi)->beats < 8)
+    const pv_brk_t *b = brk_at(bi);
+    h->tg = top_gain(b, s);
+    if (b->beats < 8)
         s &= 7;
-    h->tseed = 0x9E3779B9u * (uint32_t)(bi * PV_NSL + s + 1) ^ 0x2545F491u;
+    h->tseed = 0x9E3779B9u * (b->len * PV_NSL + (uint32_t)s + 1u) ^ 0x2545F491u;
 }
 static void top_init(void)
 {
