@@ -437,7 +437,7 @@ def test_library():
     heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6, (h[2] - AUD_ENV) * 4)))
     print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f} / {ed:.2f}" for d, bd, ed, n in heard[:10]),
           flush=True)
-    say("library", not bad and len(lib) == 39 and lo[0] > -24 and hi[0] < -8,
+    say("library", not bad and len(lib) == 40 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound so that it is heard (at least {AUD_DIFF:.0f} dB "
         f"of difference, {AUD_BANDS} dB in the bands or {AUD_ENV} dB in the level's contour), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
@@ -1432,6 +1432,46 @@ def test_qa_nofill_tap():
         f"a kit with no fill, FILL tapped six times for a fifth of a step between two steps: the ghost went all in after "
         f"{hit} of the six taps, and on none of the {int((~near).sum())} steps away from them: {outside == 0}")
 
+def test_roulette():
+    """ROULETTE locked on: the bars take turns, this groove's, then another kit's at the same place; the other stays for
+    EVERY bars and the wheel turns after; NEAR takes grooves within a fifth of the tempo; SPLIT BEAT trades beats; let go,
+    the groove is its own again."""
+    out, ok = [], True
+    b = BANK[0]
+    bars = 16
+
+    def other_by_bar(extra, split=8):
+        r = Run(start(0, "fx 1 ROULETTE\n" + extra + "lock 1\n") + f"wait {bars * 4 + 1}b\n")
+        sb = step_brk(r.t, 0, bars * 8)
+        turns = {}
+        for st, bi in sb.items():
+            turns.setdefault(st // split, set()).add(bi)
+        return turns
+
+    t = other_by_bar("kset 1 EVERY 1\n")                    # EVERY 4 BARS (two of its turns), SPLIT BAR
+    own = all(t[i] == {0} for i in range(0, bars, 2) if i in t)
+    oth = [t[i] for i in range(1, bars, 2) if i in t]
+    one = all(len(o) == 1 and 0 not in o and BANK[next(iter(o))].kit != b.kit for o in oth)
+    picks = [next(iter(o)) for o in oth if len(o) == 1]
+    held = all(picks[i] == picks[i + 1] for i in range(0, len(picks) - 1, 2))   # bars 1 and 3, 5 and 7, ... one other
+    near = all(0.8 < round(b.bpm10 / 10) * 10 / BANK[p].bpm10 < 1.25 for p in picks)
+    good = own and one and held and near and len(set(picks)) >= 2 and len(picks) == bars // 2
+    ok &= good
+    out.append(f"bars of its own {own}, the other's bars another kit's groove {one}, held for EVERY {held}, NEAR "
+               f"{near} ({', '.join(BANK[p].name for p in dict.fromkeys(picks))})")
+    t = other_by_bar("kset 1 SPLIT 2\n", split=2)          # SPLIT BEAT: beats take turns
+    beats = all(t[i] == {0} for i in range(0, bars * 4, 2) if i in t) and \
+        all(0 not in t[i] for i in range(1, bars * 4, 2) if i in t)
+    ok &= beats
+    out.append(f"SPLIT BEAT: beats take turns {beats}")
+    r = Run(start(0, "fx 1 ROULETTE\n") + "wait 4b\npad 1 down\nwait 8b\npad 1 up\nwait 8b\n")
+    sb = step_brk(r.t, 32, 40)
+    back = set(sb.values()) == {0}
+    ok &= back
+    out.append(f"let go, its own groove again {back}")
+    say("roulette", bool(ok), "; ".join(out))
+
+
 def test_sub():
     """SUB: a sine under the kicks. Locked on over the Amen, the lows rise where the break's kicks start and fall away
     between them; it sounds at NOTE; a kick played backwards starts none; let go, it rings out and the break is as it was."""
@@ -1487,7 +1527,7 @@ def test_sub():
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_controls, test_library, test_roulette, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 

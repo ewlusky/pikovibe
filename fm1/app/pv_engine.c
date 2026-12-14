@@ -978,7 +978,7 @@ static int shuffle_of(int s)
  * kept pattern plays it again from there: no new roll. A rule that is locked stays on over a kept pattern as any
  * locked effect does, and still answers its knobs; its time is then the two bars KEEP took, and at their first step
  * everything it remembers is put back as it was there, so its two bars go round too. */
-static inline int is_rule(int fx) { return fx >= FX_JAM && fx <= FX_CHAOS; }
+static inline int is_rule(int fx) { return fx >= FX_JAM && fx <= FX_ROULETTE; }
 /* what the rules remember from step to step */
 typedef struct {
     float ch_x;                          /* CHAOS: the map's value, 0: not begun */
@@ -1116,6 +1116,13 @@ static uint16_t life_next(uint16_t c)                      /* a generation on, t
     }
     return (uint16_t)n;
 }
+/* ROULETTE's NEAR: a groove that plays at this tempo within a fifth of its own (the tape runs at the tempo, so a far
+ * one comes in higher or lower) */
+static inline int roul_near(int bi)
+{
+    float q = tempo * 10.0f / (float)BR[bi].bpm10;
+    return q > 0.8f && q < 1.25f;
+}
 /* What the rule plays at this step: the slice; in *bi the section; in *who how it starts (0: as the recording runs,
  * 1: on its hit, 2: on its hit and swung to a side); in *amp how loud. The slice the groove is at and the section in
  * force: the rule changes nothing here. -1: nothing starts, and what sounds runs on. */
@@ -1141,6 +1148,29 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
                     pick++;
             }
             *bi = pick < k->nsec ? k->sec[pick] : k->fill[pick - k->nsec];
+        }
+        *who = 0;
+        break;
+    }
+    case FX_ROULETTE: {                                    /* turn and turn about with another kit's groove */
+        static const uint8_t EV[4] = { 2, 4, 8, 16 };
+        uint32_t every = EV[fint(FX_ROULETTE, 0) & 3], split = (uint32_t)(fint(FX_ROULETTE, 2) % 3);
+        uint32_t span = split == 0u ? 8u : split == 1u ? 4u : 2u;         /* a bar, half a bar, a beat */
+        lane = dice_lane(rng_seed, 0x524C5445u);           /* (the pattern's: PLAY, PATTERN and NEW turn the wheel) */
+        if (!fill_run && ((now / span) & 1u) && dice_hit(lane, span, now / span, rule_p(0.5f + 0.5f * x))) {
+            int near = fint(FX_ROULETTE, 1) == 0, n = 0, kk, j, pass, pick;
+            uint32_t r = dice_roll(lane, every, (now >> 3) / every);   /* the other one: a new one every EVERY bars */
+            for (pass = 0; pass < 2 && !n; pass++, near = 0)  /* NEAR: played here within a fifth of its tempo; none: ANY */
+                for (kk = 0; kk < NK; kk++)
+                    for (j = 0; kk != cur_kit && j < KT[kk].nsec; j++)
+                        n += !near || roul_near(KT[kk].sec[j]);
+            if (n) {
+                pick = (int)(r % (uint32_t)n);
+                for (kk = 0; kk < NK; kk++)
+                    for (j = 0; kk != cur_kit && j < KT[kk].nsec; j++)
+                        if ((!near || roul_near(KT[kk].sec[j])) && pick-- == 0)
+                            *bi = KT[kk].sec[j];
+            }
         }
         *who = 0;
         break;

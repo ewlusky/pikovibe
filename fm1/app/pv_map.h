@@ -197,6 +197,7 @@
     X(FX_EUCLID,  "EUCLID",  "EUC", "RULE",   FAM_ROLL,  1, 4, 8, GH_FULL, 100, 1, "kicks and snares, evenly spaced", "louder", "HITS spread as evenly as they go over STEPS: 3 over 8, 5 over 8, 7 over 16. Each one starts the groove's next kick or snare; STEPS that do not divide the bar turn against it.") \
     X(FX_LIFE,    "LIFE",    "LIF", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT,   0, 0, "ratchets that live and die by a rule", "more hits each", "Sixteen cells, one a step of the two bars. A live cell plays its step twice (harder: three, four times). Every RATE the colony moves on a generation by RULE; one that dies out or stands still starts again.") \
     X(FX_CHAOS,   "CHAOS",   "CHS", "RULE",   FAM_ROLL,  1, 2, 6, GH_FLAT, 100, 1, "one knob from a tight loop to chaos", "more chaos", "The logistic map picks the slice. Low, it settles on one: a stutter. Further, it flips between two, then four, then never repeats.") \
+    X(FX_ROULETTE, "ROULETTE", "RLT", "RULE", FAM_ROLL,  1, 4, 8, GH_FLAT, 100, 1, "every other bar from another kit", "more often", "Two breaks at once, turn and turn about: a bar of this one, a bar of another kit's groove at the same place, and the wheel picks another every EVERY bars. Lighter pressure lets some of the other's turns go by.") \
     X(FX_SUB,     "SUB",     "SUB", "LEVEL",  FAM_COLOR, 1, 2, 4, GH_FULL, 100, 1, "a sine under every kick, tuned", "louder", "Each kick that starts, the break's own, a key's, the ghost's or a roll's repeat, starts it again, as an 808 under the break. NOTE tunes it to the song. It goes in under the colours, the echo and the room. Headphones or speakers: the FM-1's own speaker plays nothing that low.")
 
 /* The effects' settings: at most three each, on K1 to K3 while the key is held. */
@@ -316,6 +317,9 @@
     X(FX_CHAOS,   0, "CHAOS",    PK_PCT,    0, 100,  35, "", "one slice (0), two, four, then no pattern at all") \
     X(FX_CHAOS,   1, "SPAN",     PK_LIST,   0,   3,   1, "1/4|1/2|1 BAR|2 BARS", "the stretch of the groove it picks from, around where the groove is") \
     X(FX_CHAOS,   2, "SIZE",     PK_LIST,   0,   1,   0, "1/8|1/4", "how long each pick lasts") \
+    X(FX_ROULETTE, 0, "EVERY",   PK_LIST,   0,   3,   2, "2 BARS|4 BARS|8 BARS|16 BARS", "how long the other break stays before the wheel picks another") \
+    X(FX_ROULETTE, 1, "FROM",    PK_LIST,   0,   1,   0, "NEAR|ANY", "a groove near this tempo (it plays at this tempo, so a far one comes in higher or lower), or any other kit's") \
+    X(FX_ROULETTE, 2, "SPLIT",   PK_LIST,   0,   2,   0, "BAR|HALF|BEAT", "a bar each, half a bar each, or a beat each") \
     X(FX_SUB,     0, "NOTE",     PK_LIST,   0,  11,   3, "E|F|F#|G|G#|A|A#|B|C|C#|D|D#", "its note, from E (41 Hz) up to D sharp (78 Hz): G for a song in G or C, D for one in D") \
     X(FX_SUB,     1, "LENGTH",   PK_PCT,    0, 100,  50, "", "how long it rings: a short thump (0) to a boom of a second or more (100)") \
     X(FX_SUB,     2, "DROP",     PK_PCT,    0, 100,  30, "", "how far above NOTE each one starts and falls from: a plain sine (0), a punch, a long dive (100)")

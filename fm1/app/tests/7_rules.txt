@@ -9,11 +9,11 @@ expect v.GHOST 0
 tap PLAY
 wait 3200
 expect rule_marks 0
-# JAM on the first key: before the library's first effect comes its last (SUB), then CHAOS, and JAM is five before that
+# JAM on the first key: before the library's first effect comes its last (SUB), then ROULETTE and CHAOS, and JAM is five before that
 key b0 down 100 100
 wait 60
 expect page 6
-turn SELECT -7
+turn SELECT -8
 expect v.key1 32
 expect v.TEMPO 165
 # K1 is its CHANCE: all the way up, and the kit's other grooves cut in at most of the steps
