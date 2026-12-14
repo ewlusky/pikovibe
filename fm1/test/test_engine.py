@@ -437,7 +437,7 @@ def test_library():
     heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6, (h[2] - AUD_ENV) * 4)))
     print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f} / {ed:.2f}" for d, bd, ed, n in heard[:10]),
           flush=True)
-    say("library", not bad and len(lib) == 40 and lo[0] > -24 and hi[0] < -8,
+    say("library", not bad and len(lib) == 41 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound so that it is heard (at least {AUD_DIFF:.0f} dB "
         f"of difference, {AUD_BANDS} dB in the bands or {AUD_ENV} dB in the level's contour), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
@@ -1472,6 +1472,37 @@ def test_roulette():
     say("roulette", bool(ok), "; ".join(out))
 
 
+def test_accent():
+    """ACCENT locked on, LOUD: on the KICKS with HITS 8, the kick steps louder and the rest about as they were; on the
+    DICE with HITS 4, four steps of the two bars louder, the same four each time round; DARK and ECHO change the sound."""
+    out, ok = [], True
+    b = BANK[0]
+    spb = RATE * 60 / round(b.bpm10 / 10)
+    step = spb / 2
+    dry = Run(start(0) + "wait 17b\n").x
+
+    def gains(extra):
+        x = Run(start(0, "fx 1 ACCENT\n" + extra + "lock 1\n") + "wait 17b\n").x
+        return [rms_db(x[int(k * step) + 150:int((k + 1) * step) - 150]) - rms_db(dry[int(k * step) + 150:int((k + 1) * step) - 150])
+                for k in range(2, 34)]
+
+    g = gains("kset 1 WHICH 1\nkset 1 HITS 8\n")
+    up = [d for k, d in zip(range(2, 34), g) if b.kind[k % 16] == 1]
+    rest_ = [d for k, d in zip(range(2, 34), g) if b.kind[k % 16] != 1]
+    lift = float(np.mean(up) - np.mean(rest_))
+    good = lift > 2.5 and abs(float(np.mean(rest_))) < 2.0
+    ok &= good
+    out.append(f"KICKS: the {len(up)} kick steps {lift:+.1f} dB over the other {len(rest_)} ({np.mean(rest_):+.1f} dB against the dry)")
+    g = gains("")
+    lit = [d > 1.5 for d in g]
+    n1, n2 = sum(lit[0:16]), sum(lit[16:32])
+    same = lit[2:16] == lit[18:32]
+    good = 3 <= n1 <= 5 and same
+    ok &= good
+    out.append(f"DICE, HITS 4: {n1} and {n2} steps louder in two rounds, the same ones {same}")
+    say("accent", bool(ok), "; ".join(out))
+
+
 def test_sub():
     """SUB: a sine under the kicks. Locked on over the Amen, the lows rise where the break's kicks start and fall away
     between them; it sounds at NOTE; a kick played backwards starts none; let go, it rings out and the break is as it was."""
@@ -1529,7 +1560,7 @@ def test_sub():
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_roulette, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_controls, test_library, test_roulette, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 

@@ -6,7 +6,7 @@ listen
 # scene 16, BLANK: no ghost
 turn PRESET 15
 wait 300
-expect scene 15
+expect scene 16
 expect v.GHOST 0
 tap PLAY
 wait 3000

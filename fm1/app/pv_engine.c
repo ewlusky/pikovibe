@@ -1688,6 +1688,34 @@ static int rev_odds(void)
         return 1;
     return dice_hit(dice_lane(rng_seed, 0x52455620u), w, (s / w) & 15u, rule_p(fpct(FX_REVERSE, 2)));
 }
+/* ACCENT: some steps of the two bars thrown: louder, darker, or into the echo. WHICH says which steps may be: any (a
+ * pattern the dice make of the two bars, the same each time round), the groove's kicks, its snares, or the offbeat
+ * eighths; HITS of them are, the dice ranking which first. accent_step marks the step that starts (ac_mask, a bit a
+ * step of the two bars); the colours and the echo's send read the mark at each sample (ac_at). */
+static uint16_t ac_mask;
+static float ac_g = 1.0f, ac_w, ac_lp[2];
+static int ac_cand(int which, const pv_brk_t *b, int slice, uint32_t st)
+{
+    int k = b->kind[slice & (PV_NSL - 1)];
+    return which == 0 ? 1 : which == 1 ? k == PV_KIND_KICK : which == 2 ? k == PV_KIND_SNARE : (int)(st & 1u);
+}
+static void accent_step(uint32_t st, int slice)
+{
+    const pv_brk_t *b = &BR[cur_brk];
+    int which = fint(FX_ACCENT, 1) & 3, hits = fint(FX_ACCENT, 2), n = 0, on = 0;
+    uint32_t lane = dice_lane(rng_seed, 0x41434E54u), me = dice_u16(lane, 0u, st & 15u), k, bit = 1u << (st & 15u);
+    if (!fx_on[FX_ACCENT] && fx_xs[FX_ACCENT] < 0.002f) {
+        ac_mask = 0;
+        return;
+    }
+    if (ac_cand(which, b, slice, st)) {                    /* ranked among the steps that may be */
+        for (k = 0; k < 16u; k++)
+            if (k != (st & 15u) && ac_cand(which, b, slice - (int)(st & 15u) + (int)k, k) && dice_u16(lane, 0u, k) < me)
+                n++;
+        on = n < hits;
+    }
+    ac_mask = (uint16_t)(on ? ac_mask | bit : ac_mask & ~bit);
+}
 static void step_tick(void)
 {
     PROF(11);
@@ -1731,6 +1759,10 @@ static void step_tick(void)
     if ((dice_due || vary_due) && !kept && (!run || (gstep & 7u) == 0u))
         dice_land();
     section_step();
+    if (run)
+        accent_step(gstep, base_slice());
+    else
+        ac_mask = 0;
     g_act = 0;
     if (run)
         ghost_step();
@@ -3444,6 +3476,31 @@ static void c_octave(float *l, float *r, int n)
     oc_y = rest(y1);
 }
 
+static inline int ac_at(int i) { return (int)((ac_mask >> ((uint32_t)(song0 + (float)i * dsong) & 15u)) & 1u); }
+static void c_accent(float *l, float *r, int n)            /* ACCENT's LOUD and DARK (its ECHO is the echo's send) */
+{
+    float a = fx_xs[FX_ACCENT], g = ac_g, w = ac_w, z0 = ac_lp[0], z1 = ac_lp[1], c = f_coef(0.001f), kl = 0.082f;
+    int i, kind = fint(FX_ACCENT, 0) % 3;
+    if (a < 0.002f && g > 0.9995f && w < 0.0005f) {
+        ac_g = 1.0f;
+        ac_w = ac_lp[0] = ac_lp[1] = 0.0f;
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        int on = ac_at(i);
+        g += ((kind == 0 && on ? 1.0f + a : 1.0f) - g) * c;           /* LOUD: up to twice as loud */
+        w += ((kind == 1 && on ? a : 0.0f) - w) * c;                   /* DARK: down to about 600 Hz */
+        z0 += kl * (l[i] - z0);
+        z1 += kl * (r[i] - z1);
+        l[i] = (l[i] + w * (z0 - l[i])) * g;
+        r[i] = (r[i] + w * (z1 - r[i])) * g;
+    }
+    ac_g = g;
+    ac_w = rest(w);
+    ac_lp[0] = rest(z0);
+    ac_lp[1] = rest(z1);
+}
+
 /* NOISE: hiss, vinyl crackle, bursts on the backbeat or a riser, coloured; RIDE: steady, or only where the drums are */
 static float ns_env, ns1[2], ns2[2], ns_t, ns_ck[2];
 static void c_noise(float *l, float *r, int n)
@@ -3757,6 +3814,7 @@ static void colours(float *l, float *r, int n)
     c_wobble(l, r, n);
     c_unison(l, r, n);
     c_octave(l, r, n);
+    c_accent(l, r, n);
     c_noise(l, r, n);
     c_level(l, r, n);
     /* AGE: duller, and a little hiss */
@@ -3816,17 +3874,18 @@ static void colours(float *l, float *r, int n)
     /* ECHO and the VERB's send */
     {
         float es = fx_on[FX_ECHO] ? 1.0f : 0.0f, vs = fx_on[FX_VERB] ? 1.0f : 0.0f;
+        float ae = fint(FX_ACCENT, 0) % 3 == 2 && ac_mask ? fx_xs[FX_ACCENT] : 0.0f;   /* ACCENT's ECHO: its steps go in */
         float lpc = ec_tone < 0.0f ? 0.93f * f_exp2(ec_tone * 3.5f) + 0.02f : 0.95f;   /* TONE: every repeat, the first too */
         float hpc = ec_tone > 0.0f ? 0.004f + ec_tone * 0.3f : 0.004f;
         float *send = vb_send[vb_cur];
-        int busy = es > 0.0f || ec_send > 0.0005f || ec_quiet < EC_N * 6;
+        int busy = es > 0.0f || ae > 0.002f || ec_send > 0.0005f || ec_quiet < EC_N * 6;
         for (i = 0; i < n; i++) {
             float m = (l[i] + r[i]) * 0.5f;
             vb_in_gain += (vs - vb_in_gain) * 0.003f;
             send[i] = m * vb_in_gain;
             if (!busy)
                 continue;
-            ec_send += (es - ec_send) * 0.003f;
+            ec_send += ((es > 0.0f ? es : ae > 0.0f && ac_at(i) ? ae : 0.0f) - ec_send) * 0.003f;
             ec_acc += m * ec_send;
             if (++ec_cnt >= 4) {                           /* a quarter-rate step of the tape */
                 float x = ec_acc * 0.25f, ta, tb, fb, rp, f, wob;

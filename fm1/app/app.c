@@ -1662,6 +1662,12 @@ static void pk_icon(pk_rect_fn rect, int32_t x0, int32_t y0, int32_t s, int fx, 
             IC(18 - v, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
             IC(18 + v - 1, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
         }
+    } else if (fx == FX_ACCENT) {                    /* ACCENT: eight steps, three of them thrown, the one that plays lit */
+        p = b * 8 >> 8;
+        for (i = 0; i < 8; i++) {
+            int up = (0x29 >> i) & 1;
+            IC(i * 4 + 2, up ? 3 : 11, 3, up ? 16 : 8, i == p ? C_WHITE : up ? PK_PINK : C_LINE);
+        }
     } else if (fx == FX_SUB) {                       /* SUB: a slow wave, big on the beat and dying away */
         v = 2 + ((255 - b) * 7 >> 8);
         for (i = 0; i < 36; i++)
