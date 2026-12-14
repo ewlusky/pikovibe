@@ -436,6 +436,8 @@ Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 ### Kit 10: YOURS
 
 A tenth kit lives in a part of the FM-1's flash that no install touches, so it stays through updates and restarts.
+Another firmware may keep its own things there (AFTERGLOW keeps its sound bank in the same place): one written over
+the other leaves kit 10 empty, never broken, as its sums no longer match.
 It comes two ways.
 
 **RESAMPLE** (hold GLO). The tape's loop (REC: the bars just heard, with everything the ghost, the keys and the
