@@ -1157,13 +1157,15 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
         uint32_t every = EV[fint(FX_ROULETTE, 0) & 3], split = (uint32_t)(fint(FX_ROULETTE, 2) % 3);
         uint32_t span = split == 0u ? 8u : split == 1u ? 4u : 2u;         /* a bar, half a bar, a beat */
         lane = dice_lane(rng_seed, 0x524C5445u);           /* (the pattern's: PLAY, PATTERN and NEW turn the wheel) */
-        if (!fill_run && ((now / span) & 1u) && dice_hit(lane, span, now / span, rule_p(0.5f + 0.5f * x))) {
+        if (!fill_run && ((now / span) & 1u) && dice_hit(lane, span, now / span, rule_p(x))) {   /* leant on: more often */
             int near = fint(FX_ROULETTE, 1) == 0, n = 0, kk, j, pass, pick;
             uint32_t r = dice_roll(lane, every, (now >> 3) / every);   /* the other one: a new one every EVERY bars */
-            for (pass = 0; pass < 2 && !n; pass++, near = 0)  /* NEAR: played here within a fifth of its tempo; none: ANY */
+            for (pass = 0; pass < 2 && !n; pass++) {       /* NEAR: played here within a fifth of its tempo; none: ANY */
+                near = near && pass == 0;
                 for (kk = 0; kk < NK; kk++)
                     for (j = 0; kk != cur_kit && j < KT[kk].nsec; j++)
                         n += !near || roul_near(KT[kk].sec[j]);
+            }
             if (n) {
                 pick = (int)(r % (uint32_t)n);
                 for (kk = 0; kk < NK; kk++)
