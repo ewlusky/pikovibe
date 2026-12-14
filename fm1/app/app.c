@@ -1138,6 +1138,20 @@ static void pk_clock(uint32_t st, uint32_t now, uint32_t t24)
 }
 #endif
 
+#if defined(FM1B_BLE) && FM1B_BLE
+/* (SYNC test, APP_BLE_STORE) Bluetooth keeps nothing: no pairing, and the address is made from this FM-1's own ID */
+int app_ble_load(struct plat_ble_rec *r)
+{
+    (void)r;
+    return 0;
+}
+int app_ble_save(const struct plat_ble_rec *r)
+{
+    (void)r;
+    return 0;
+}
+#endif
+
 /* MIDI notes play it too: 36..51 (C1 up) the sixteen slices, 60..70 (C4 up) the eleven black keys */
 static void pk_midi(void)
 {

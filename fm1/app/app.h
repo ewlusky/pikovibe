@@ -25,6 +25,8 @@ void app_log(void (*line)(const char *t));
 /* the store: the sixteen scenes, and the panel calibration (the platform's) where every fm1-base firmware keeps it */
 enum { OBJ_SCENES, OBJ_PANEL, OBJ_NOBJ };
 #define APP_STORE_MAP {0xFC000u, 0xDC000u}
+/* (SYNC test) Bluetooth keeps nothing (no pairing; its address made from this FM-1's own ID): no store object */
+#define APP_BLE_STORE
 
 /* the contract: the platform calls these */
 void app_init(void);

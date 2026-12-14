@@ -18,7 +18,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 PIN=a62027dd80f663e1bec8e22662c8343872d76cb8
 BSP_PIN=135fe4ba3ae1c7988a0c95e41eda4cf22d556844
-VERSION="${PIKOVIBE_FM1_VERSION:-4.2.1}"
+VERSION="${PIKOVIBE_FM1_VERSION:-4.2.90}"     # (SYNC test build: not a release)
 B="${FM1_BASE_DIR:-$HERE/work/fm1-base}"
 MODE="${1:-package}"
 
