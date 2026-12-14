@@ -7,8 +7,8 @@
 #                            (test/test_engine.py): a C compiler and Python 3 with numpy; no FM-1, no toolchain
 #   fm1/build.sh prepare     fetch fm1-base and felucca-bsp into fm1/work/fm1-base (once)
 #   fm1/build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler and Python 3 with
-#                            Pillow. It runs the scripts in fm1/app/tests: the log, the screenshots and the
-#                            recordings are in fm1/out/host
+#                            Pillow. It runs the scripts in fm1/app/tests, and those tools/pvu.py makes (YOURS from
+#                            a computer): the log, the screenshots and the recordings are in fm1/out/host
 #   fm1/build.sh [package]   prepare, then the FM-1 package: fm1/out/pikovibe-fm1-<version>.fwsc. It needs
 #                            JieLi's toolchain (Linux x86-64): fm1-base's tools/setup_toolchain.sh fetches it, pinned
 #                            by hash; .github/workflows/fm1-build.yml does all of it on GitHub
@@ -18,7 +18,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 PIN=a62027dd80f663e1bec8e22662c8343872d76cb8
 BSP_PIN=135fe4ba3ae1c7988a0c95e41eda4cf22d556844
-VERSION="${PIKOVIBE_FM1_VERSION:-4.3}"
+VERSION="${PIKOVIBE_FM1_VERSION:-4.4}"
 B="${FM1_BASE_DIR:-$HERE/work/fm1-base}"
 MODE="${1:-package}"
 
@@ -61,8 +61,10 @@ host)
     (cd "$HERE" && "$(py)" "$B/tools/build.py" app --host)
     OUT="$HERE/out/host"
     rm -rf "$OUT"
-    mkdir -p "$OUT"
-    for t in "$HERE"/app/tests/*.txt; do
+    mkdir -p "$OUT/gen"
+    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank)
+    "$(py)" "$HERE/tools/pvu.py" hostscript "$HERE/bank/bank.bin" > "$OUT/gen/16_yours_pc.txt"
+    for t in "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt; do
         n=$(basename "$t" .txt)
         mkdir -p "$OUT/$n"
         echo "== $n" | tee -a "$OUT/host.log"
@@ -70,7 +72,7 @@ host)
     done
     "$(py)" "$HERE/tools/wavstat.py" "$OUT"/*/*.wav | tee -a "$OUT/host.log"
     n=$(grep -c '^host: ' "$OUT/host.log" || true)
-    want=$(ls "$HERE"/app/tests/*.txt | wc -l)
+    want=$(ls "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt | wc -l)
     if grep -q '^FAIL' "$OUT/host.log" || [ "$n" != "$want" ]; then
         echo "fm1/build.sh: the host simulator's checks failed ($n of $want scripts ran to their end):" >&2
         grep '^FAIL' "$OUT/host.log" >&2 || true

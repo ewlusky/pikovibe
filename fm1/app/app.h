@@ -22,6 +22,14 @@ void app_overload(void);
                                           * time (the longest block, the average), its late blocks, what plays */
 void app_log(void (*line)(const char *t));
 
+/* YOURS (pv_yours.h): a kit of one's own written from a computer over its own SysEx, F0 7D 50 56 .. F7 */
+#define APP_SYSEX
+int app_sysex(const uint8_t *p, uint32_t n);
+/* every flash erase (YOURS's sectors as RESAMPLE writes them, the scenes' SAVE) in windows of about 1 ms with the
+ * sound on between them, not one window of 8-17 ms with the sound silenced (fm1-base plat.h): RESAMPLE works while
+ * it plays */
+#define FM1B_ERASE_SLICED 1
+
 /* the store: the sixteen scenes, and the panel calibration (the platform's) where every fm1-base firmware keeps it */
 enum { OBJ_SCENES, OBJ_PANEL, OBJ_NOBJ };
 #define APP_STORE_MAP {0xFC000u, 0xDC000u}

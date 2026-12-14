@@ -1,0 +1,117 @@
+# PIKOVIBE FM-1 4.4 in the host simulator: RESAMPLE. GLO held keeps the tape's loop for good as the next groove of
+# kit 10, TAPE, while the sound plays on; a restart keeps it; a groove gives way when there are four or no room; REC
+# held wipes the loop and there is nothing to take. (16_yours_pc, made by tools/pvu.py: YOURS from a computer.)
+wait 700
+master 4096
+listen
+expect kits 9
+expect yours 0
+# scene 7 (RUSH: the Amen's B at 174): two bars are 2759 ms
+turn PRESET 6
+tap PLAY
+wait 3300
+# no loop yet: nothing to take
+press GLO
+wait 700
+release GLO
+expect page 5
+said RESAMPLE REC A LOOP FIRST
+expect kits 9
+tap REC
+wait 300
+expect tape 2
+# the first: TAPE 1, groove A of kit 10, and the sound never stops meanwhile
+press GLO
+wait 700
+release GLO
+said RESAMPLE TAKING THE LOOP
+peakreset
+wait 1500
+expect peak_db_min -30
+expect yours_job 0
+said TAPE 1 KIT 10, GROOVE A
+expect kits 10
+expect yours 1
+expect yours_from 1
+expect yours_tapes 1
+expect run 1
+expect tape 2
+# kit 10 plays it
+turn ALGO 20 90
+expect v.KIT 9
+wait 1500
+expect kit 9
+expect sect 0
+shot tape_kit.png
+# the second: groove B
+press GLO
+wait 700
+release GLO
+said TAKING THE LOOP
+wait 1500
+expect yours_job 0
+said TAPE 2 KIT 10, GROOVE B
+expect yours_tapes 2
+expect yours 2
+# while kit 10 plays: three more; the kept grooves stay a kit all along (never fewer than one), the oldest give way
+press GLO
+wait 700
+release GLO
+wait 200
+expect kits 10
+expect v.KIT 9
+wait 1300
+expect yours_job 0
+press GLO
+wait 700
+release GLO
+wait 1500
+expect yours_job 0
+press GLO
+wait 700
+release GLO
+wait 1500
+expect yours_job 0
+expect yours_tapes 5
+expect yours >1
+expect yours <5
+expect kits 10
+expect kit 9
+peakreset
+wait 1000
+expect peak_db_min -30
+# the newest is the last groove: OCT- from A goes round to it
+tap OCT-
+wait 1500
+expect sect >0
+shot tape_kit_last.png
+# a restart keeps it
+tap PLAY
+wait 300
+reboot
+wait 700
+expect kits 10
+expect yours_from 1
+expect yours_tapes 5
+expect yours >1
+# the tape wiped (REC held): nothing to take, and TAPE stays as it was
+turn PRESET 6
+expect scene 7
+tap PLAY
+wait 3300
+tap REC
+wait 300
+expect tape 2
+press REC
+wait 700
+release REC
+wait 40
+expect tape 0
+press GLO
+wait 700
+release GLO
+said REC A LOOP FIRST
+expect yours_tapes 5
+tap PLAY
+wait 300
+expect run 0

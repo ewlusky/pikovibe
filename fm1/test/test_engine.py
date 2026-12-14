@@ -1559,10 +1559,81 @@ def test_sub():
     say("sub", bool(ok), "; ".join(out))
 
 
+def test_yours():
+    """YOURS: a kit of one's own (app/pv_user.h), here the bank's AMEN made into a computer's image (tools/pvu.py).
+    As the tenth kit it plays what AMEN plays, to the sample, groove by groove and its fill, with its pieces anywhere
+    round the ring; taken away while it plays, the kits are the bank's again and the sound goes on; an image that does
+    not check (a mark, a piece out of place, a section the kit has not, a sum) is refused by the engine's check and by
+    pvu.py's alike."""
+    import os
+    import struct
+    import tempfile
+    import zlib
+    sys.path.insert(0, os.path.join(FM1, "tools"))
+    import pvu
+    out, ok = [], True
+    img = pvu.pack(open(BANKFILE, "rb").read(), 0)
+    nk = len(KITS)
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "amen.pvu")
+    open(path, "wb").write(img)
+
+    def play(kit, sect, extra="", user=""):
+        return Run(user + DRY + f"set KIT {kit}\nset SECT {sect}\nset TEMPO 165\nstore\nreset\nplay\n" + extra)
+
+    same = []
+    for sect, extra in ((0, "wait 9b\n"), (2, "wait 9b\n"), (0, "wait 3b\nfill on\nwait 6b\nfill off\nwait 2b\n")):
+        a = play(0, sect, extra)
+        for at in (0, 140):
+            b = play(nk, sect, extra, f"user {path} {at}\n")
+            same.append(a.x.shape == b.x.shape and float(np.abs(a.x - b.x).max()) == 0.0 and bool((b.t["kit"] == nk).all()))
+    ok &= all(same)
+    out.append(f"AMEN as kit {nk + 1}: A, C and its fill the very samples AMEN plays, its pieces from the ring's start "
+               f"and from 140 round its end: {same.count(True)} of {len(same)}")
+    r = play(nk, 0, "wait 4b\nuser none\nwait 4b\n", f"user {path}\n")
+    k = r.t["kit"]
+    tail = r.x[len(r.x) // 2 + 4096:]
+    gone = bool(k[0] == nk and k[-1] == nk - 1 and np.isfinite(r.x).all() and rms_db(tail) > -40)
+    ok &= gone
+    out.append(f"taken away while it plays: kit {k[0] + 1} then {k[-1] + 1}, the sound going on ({rms_db(tail):.0f} dB): {gone}")
+
+    def fix(b):                                              # the sums again, so that only the change is wrong
+        body = bytes(b[32:32 + struct.unpack_from("<I", b, 8)[0]])
+        struct.pack_into("<I", b, 12, zlib.crc32(body) & 0xFFFFFFFF)
+        struct.pack_into("<I", b, 28, zlib.crc32(bytes(b[:28])) & 0xFFFFFFFF)
+        return b
+
+    nb = struct.unpack_from("<H", img, 32 + 4)[0]
+    brk0 = 32 + 16
+    ck0 = struct.unpack_from("<I", img, brk0 + 20)[0] + 32
+    kit0 = 32 + 16 + 256 * nb
+    bad = {}
+    b = bytearray(img); b[ck0 + 2] = 89; bad["a mark's step"] = fix(b)
+    b = bytearray(img); struct.pack_into("<I", b, brk0 + 12, 146 * 512); bad["a piece out of place"] = fix(b)
+    b = bytearray(img); b[kit0 + 14] = nb; bad["a section the kit has not"] = fix(b)
+    b = bytearray(img); b[200] ^= 1; bad["a sum"] = b
+    b = bytearray(img); struct.pack_into("<I", b, brk0 + 32 + 4 * 15, 10 ** 7); bad["a slice past the end"] = fix(b)
+    refused = []
+    for name, b in bad.items():
+        p = os.path.join(d, "bad.pvu")
+        open(p, "wb").write(bytes(b))
+        try:
+            Run(f"user {p}\nwait 1b\n")
+            eng = False
+        except RuntimeError:
+            eng = True
+        refused.append((name, eng, bool(pvu.check(bytes(b))[0])))
+    good = not pvu.check(img)[0]
+    every = all(e and t for _, e, t in refused) and good
+    ok &= every
+    out.append("refused by both: " + ", ".join(f"{n} {e and t}" for n, e, t in refused) + f"; AMEN's image passes {good}")
+    say("yours", bool(ok), "; ".join(out))
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_roulette, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
-         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
+         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

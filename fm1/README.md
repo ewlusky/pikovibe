@@ -178,8 +178,8 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | LFO | GHOST page. Again: the DICE page. Hold: VARY, the two bars that play and the part locks' beats rolled again from the next bar, the rest of the pattern as it was. Hold it on the DICE page: NEW, a pattern of its own from the next bar. The first of either keeps what played as A (SAVE: back to it) |
 | ENV | FEEL page |
 | EDIT | SLICE page |
-| GLO | TAPE page |
-| SAVE | A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone |
+| GLO | TAPE page. Hold: RESAMPLE, the tape's loop (two bars of it) kept for good as the next groove of kit 10, TAPE, up to four, the oldest giving way; it plays on meanwhile. A kit from the computer there goes only on a second hold |
+| SAVE | A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (it plays on while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone |
 | OCT- | SECTION: the kit's groove before this one, round to the last. With OCT+: back to A |
 | OCT+ | SECTION: the kit's next groove, round to A. With OCT-: back to A |
 
@@ -433,6 +433,28 @@ FX held with SAVE held brings the factory scenes of this version.
 
 Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 
+### Kit 10: YOURS
+
+A tenth kit lives in a part of the FM-1's flash that no install touches, so it stays through updates and restarts.
+It comes two ways.
+
+**RESAMPLE** (hold GLO). The tape's loop (REC: the bars just heard, with everything the ghost, the keys and the
+effects did to them) is kept for good as the next groove of kit 10, TAPE: TAPE 1 is its groove A, TAPE 2 its B, and so
+on to D. The sound plays on while it is written (a second or two). When there is no room, or there are four already,
+the oldest gives way. Two bars of the loop are kept (all of it if it is one bar), from a bar's start, at the tape's
+own rate, or half of it when a long loop would take more than half the room; brought to the kits' loudness; cut in
+sixteen slices on the eighth notes, each marked kick, snare or hat by its first 40 ms, so the ghost cuts it as it cuts
+the bank's kits. The room is 147 pieces of 1,024 samples: about 6.8 seconds at 22 kHz (two takes of two bars at 174,
+or four at 11 kHz). A kit that came from a computer goes only on a second hold within four seconds (the first says
+HOLD AGAIN).
+
+**From a computer.** The kit page (`fm1/tools/yours.html`, in Chrome or Edge, with the FM-1 on USB and PIKOVIBE
+stopped) writes a kit over USB-MIDI: a WAV of a loop of your own, or one kit of a PIKOVIBE bank made with
+`tools/pvu.py pack`. Up to four grooves and two fills, in the same 147 pieces. The page reads back what is there,
+and can erase it.
+
+A scene with KIT at 10 plays whatever YOURS holds; with none there it plays kit 9.
+
 ## MIDI
 
 Notes play it too, over USB or the MIDI jack: 36 to 51 (C1 up) are the sixteen slices, with velocity; 60 to 70 (C4
@@ -517,6 +539,14 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.4
+
+- **Kit 10, YOURS** ([above](#kit-10-yours)): a kit of your own that stays in the FM-1's spare flash.
+  **RESAMPLE** (hold GLO) keeps the tape's loop for good as a groove of kit 10, TAPE, while it plays on; the kit page
+  writes a kit from a computer (a WAV loop, or a kit of a bank).
+- Every flash erase is now done in windows of about a millisecond with the sound on between them (fm1-base's sliced
+  erase), so neither RESAMPLE nor SAVE stops the sound.
 
 ## Changes in 4.3
 

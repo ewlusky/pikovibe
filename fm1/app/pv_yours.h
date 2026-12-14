@@ -1,0 +1,711 @@
+/* PIKOVIBE for the FM-1 - YOURS on the FM-1: the kit of one's own (pv_user.h) found at the start, made by RESAMPLE
+ * (GLO held: the tape's loop becomes the next groove of the kit TAPE) and written from a computer (SysEx F0 7D 50 56).
+ * SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+ * Included once by app.c, on the FM-1 alone (not the VIBE's). Main loop only, as the flash calls must be.
+ *
+ * The flash is changed so that the newest whole directory always holds: a section's pieces are written where no
+ * directory in force reads (sectors the newest leaves free, or made free first by a directory without the sections
+ * that give way), and a directory goes into the other copy, its head last. What the engine reads is let go of first
+ * (pv_user, then pv_user_now) before its sectors are erased.
+ *
+ * The computer's protocol (as AFTERGLOW's bank writer, tools/bank/send.html, which is proven on the FM-1): numbers in
+ * 7-bit groups, low first (5 for 32 bits, 2 for 14); data 7 bytes to 8 (a byte of the seven's top bits first).
+ *   01 HELLO               -> 11: 1 (the protocol), writing, pieces (2), used (2), sections, from, the kit's name
+ *   02 BEGIN total crc     -> 12 status: the image coming, total bytes (the directory's 3,584 and whole pieces), its
+ *                             CRC-32; YOURS goes (both directories erased) until END
+ *   03 DATA off n bytes    -> 13 off status: n bytes (512 at most) at off; each sector erased as the data first reaches it
+ *   04 END                 -> 14 status: the CRC checked over what came, the kit checked (pvu_check), its directory
+ *                             written, and YOURS is there
+ *   05 ERASE               -> 15 status: YOURS gone
+ * Statuses: 0 ok, 1 not writing, 2 too big or out of range, 3 the flash refused, 4 a bad frame, 5 the CRC does not
+ * match, 6 the kit does not check, 7 busy (a RESAMPLE under way, or the engine has not let go yet: ask again), 8 it
+ * plays (STOP first). */
+#include <math.h>
+#include "pv_user.h"
+
+static const uint8_t *yw_win;                    /* the window as the flash maps it (0: none, YOURS never comes) */
+static int8_t yw_cur = -1;                       /* the directory copy in force (0, 1), -1: none */
+static uint8_t yw_let;                           /* pv_user was told: none (and has to take it before a sector goes) */
+static uint32_t yw_dirbuf[PVU_USE / 4u];         /* a directory being made or coming */
+#define yw_dir ((uint8_t *)yw_dirbuf)
+
+static const uint8_t *yw_piece(uint32_t q) { return yw_win + pvu_piece_off(q); }
+static const uint8_t *yw_copy(int c) { return yw_win + (uint32_t)c * 0x1000u; }
+static const pvu_head_t *yw_head(void) { return yw_cur < 0 ? 0 : (const pvu_head_t *)(const void *)yw_copy(yw_cur); }
+static const pv_bank_hdr_t *yw_bank(void) { return (const pv_bank_hdr_t *)(const void *)(yw_copy(yw_cur) + sizeof(pvu_head_t)); }
+static const char *yw_name(void)                 /* the kit's name, as its directory has it ("" none) */
+{
+    const pv_bank_hdr_t *b;
+    if (yw_cur < 0)
+        return "";
+    b = yw_bank();
+    return ((const pv_kit_t *)(const void *)((const pv_brk_t *)(const void *)(b + 1) + b->nbreaks))->name;
+}
+
+static void yw_attach(void)                      /* the newest whole directory, to the engine */
+{
+    const pv_bank_hdr_t *b, *best = 0;
+    uint32_t bs = 0;
+    int c;
+    yw_cur = -1;
+    for (c = 0; yw_win && c < 2; c++)
+        if (!pvu_check(yw_copy(c), &b)) {
+            uint32_t sq = pvu_rd32(yw_copy(c) + 4);
+            if (!best || (int32_t)(sq - bs) > 0) {
+                best = b;
+                bs = sq;
+                yw_cur = (int8_t)c;
+            }
+        }
+    pv_user((const uint8_t *)best, best ? yw_piece : 0);
+    yw_let = best == 0;
+}
+
+static void yw_init(void)
+{
+    const uint8_t *p = plat_data(PVU_LO);
+    yw_win = p && plat_data(PVU_LO + PVU_SECS * 0x1000u - 1u) == p + PVU_SECS * 0x1000u - 1u ? p : 0;
+    yw_attach();
+}
+
+static int yw_letgo(void)                        /* the engine lets go of YOURS: 1 once it has */
+{
+    if (!yw_let) {
+        pv_user(0, 0);
+        yw_let = 1;
+    }
+    return pv_user_now();
+}
+
+/* yw_dir's directory into copy c (its head's magic, len, sums made here; the head written last), then read back */
+static int yw_dir_write(int c, uint32_t len)
+{
+    uint32_t at = PVU_LO + (uint32_t)c * 0x1000u;
+    pvu_head_t h;
+    memcpy(&h, yw_dir, sizeof h);
+    h.magic = PVU_MAGIC;
+    h.len = len;
+    h.crc = pvu_crc(0, yw_dir + sizeof h, len);
+    memcpy(yw_dir, &h, sizeof h);
+    h.hcrc = pvu_crc(0, yw_dir, 28);
+    memcpy(yw_dir, &h, sizeof h);
+    if (plat_data_erase(at) || plat_data_write(at + (uint32_t)sizeof h, yw_dir + sizeof h, len) ||
+        plat_data_write(at, yw_dir, (uint32_t)sizeof h))
+        return -1;
+    return memcmp(plat_data(at), yw_dir, sizeof h + len) ? -1 : 0;
+}
+
+/* ------------------------------------------------------------------------ RESAMPLE --- */
+/* The tape's loop (two bars of it, from a bar's start; one bar if it holds one) becomes a groove: at the tape's rate,
+ * or half of it when that would take more than half the ring; brought to the kits' loudness; cut in sixteen slices
+ * on the eighth notes (eight for a bar), each marked kick, snare or hat by its first 40 ms; its pieces coded as the
+ * bank's are (IMA ADPCM, a mark every PV_CK samples). It goes after the kit TAPE's grooves, the oldest giving way
+ * when there are four or the ring has no room; a kit from a computer is replaced, on a second hold. */
+enum { RS_OFF, RS_DROP, RS_CODE, RS_DIR };
+static struct {
+    uint8_t step, fresh, nkeep, from_old;        /* the job's step; a kit of its own (no grooves kept); kept, from */
+    uint32_t arm;                                /* a computer's kit: replaced on a hold before then (ms) */
+    pv_tape_t t;
+    int32_t k, n, np, at, j;                     /* the tape's samples to one; samples; pieces; the first's place; next */
+    int32_t len, bar;                            /* the loop's samples taken, from */
+    float g;                                     /* to the kits' loudness */
+    int pred, idx;                               /* the coder */
+    uint16_t first, used, tapes;                 /* the ring and the count once it is done */
+    uint32_t seq, ckat, len_dir;                 /* the new directory: its seq, where the new section's marks go, its bytes */
+    pv_brk_t nb;                                 /* the new section */
+} yw_rs;
+
+static float yw_at(int32_t i)                    /* sample i of the groove, from the tape (0..1 a side) */
+{
+    const pv_tape_t *t = &yw_rs.t;
+    int32_t j, p = yw_rs.bar + i * yw_rs.k, s = 0;
+    for (j = 0; j < yw_rs.k; j++) {
+        int32_t q = (p + j) % t->len + t->org;
+        if (q >= t->size)
+            q -= t->size;
+        s += t->mu[t->buf[q]];
+    }
+    return (float)s * (1.0f / 32768.0f) / (float)yw_rs.k;
+}
+
+static void yw_mark(pv_brk_t *b)                 /* the slices, their kinds and weights, the outline; the level */
+{
+    int32_t n = yw_rs.n, ns = b->beats == 8 ? 16 : 8, s, i;
+    float rms[16], top = 1e-9f, pk = 1e-9f, sum = 0.0f, cl = 6.2831853f * 150.0f / (float)b->rate;
+    for (s = 0; s < ns; s++)
+        b->hit[s] = (uint32_t)((int64_t)n * s / ns);
+    for (s = ns; s < 16; s++)
+        b->hit[s] = b->hit[s - ns] + (uint32_t)n;
+    for (s = 0; s < ns; s++) {
+        int32_t a = (int32_t)b->hit[s], e = s + 1 < ns ? (int32_t)b->hit[s + 1] : n, w = (int32_t)((float)b->rate * 0.04f);
+        float et = 1e-12f, el = 0.0f, ed = 0.0f, lp = 0.0f, last = 0.0f, ea = 0.0f;
+        if (w > e - a)
+            w = e - a;
+        for (i = a; i < e; i++) {
+            float x = yw_at(i), ax = x < 0.0f ? -x : x;
+            ea += x * x;
+            if (ax > pk)
+                pk = ax;
+            if (i - a < w) {
+                lp += cl * (x - lp);
+                et += x * x;
+                el += lp * lp;
+                ed += (x - last) * (x - last);
+            }
+            last = x;
+        }
+        sum += ea;
+        rms[s] = sqrtf(ea / (float)(e - a > 0 ? e - a : 1));
+        if (rms[s] > top)
+            top = rms[s];
+        b->kind[s] = (uint8_t)(el > 0.35f * et ? PV_KIND_KICK : ed > 0.7f * et ? PV_KIND_HAT : PV_KIND_SNARE);
+    }
+    for (s = 0; s < ns; s++) {
+        b->weight[s] = (uint8_t)(rms[s] * 255.0f / top);
+        if (rms[s] < 0.05f * top)
+            b->kind[s] = PV_KIND_REST;
+    }
+    for (s = ns; s < 16; s++) {
+        b->kind[s] = b->kind[s - ns];
+        b->weight[s] = b->weight[s - ns];
+    }
+    sum = sqrtf(sum / (float)n);                 /* a groove's level: -13 dB, its peaks under -1 dB */
+    yw_rs.g = 0.224f / (sum > 1e-6f ? sum : 1e-6f);
+    if (yw_rs.g * pk > 0.89f)
+        yw_rs.g = 0.89f / pk;
+    for (i = 0; i < PV_ENV_N; i++) {
+        int32_t a = (int32_t)((int64_t)n * i / PV_ENV_N), e = (int32_t)((int64_t)n * (i + 1) / PV_ENV_N), j;
+        float m = 0.0f;
+        for (j = a; j < e; j += 4) {
+            float x = yw_at(j);
+            if (x < 0.0f)
+                x = -x;
+            if (x > m)
+                m = x;
+        }
+        m *= yw_rs.g * 255.0f;
+        b->env[i] = (uint8_t)(m > 255.0f ? 255.0f : m);
+    }
+}
+
+static int yw_ima(int x)                         /* a sample's code, the coder moved as dec_chunk moves */
+{
+    static const int16_t ST[89] = {
+        7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
+        118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
+        1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894,
+        6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
+        32767 };
+    static const int8_t IX[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
+    int step = ST[yw_rs.idx], diff = x - yw_rs.pred, code = 0, d;
+    if (diff < 0) {
+        code = 8;
+        diff = -diff;
+    }
+    if (diff >= step) {
+        code |= 4;
+        diff -= step;
+    }
+    if (diff >= step >> 1) {
+        code |= 2;
+        diff -= step >> 1;
+    }
+    if (diff >= step >> 2)
+        code |= 1;
+    d = step >> 3;
+    if (code & 4)
+        d += step;
+    if (code & 2)
+        d += step >> 1;
+    if (code & 1)
+        d += step >> 2;
+    yw_rs.pred += (code & 8) ? -d : d;
+    yw_rs.pred = yw_rs.pred > 32767 ? 32767 : yw_rs.pred < -32768 ? -32768 : yw_rs.pred;
+    yw_rs.idx += IX[code & 7];
+    yw_rs.idx = yw_rs.idx < 0 ? 0 : yw_rs.idx > 88 ? 88 : yw_rs.idx;
+    return code;
+}
+
+/* the directory: the grooves kept (the old directory's from nkeep's first), the new one after them, the kit TAPE, the
+ * marks; with or without the new one (a directory that lets the old ones go first). Its bytes, 0: none to write */
+static uint32_t yw_rs_dir(int with_new)
+{
+    const pv_bank_hdr_t *ob = yw_rs.fresh ? 0 : yw_bank();
+    const pv_brk_t *obr = ob ? (const pv_brk_t *)(const void *)(ob + 1) : 0;
+    uint32_t nb = yw_rs.nkeep + (with_new ? 1u : 0u), i, hd, at;
+    pvu_head_t h;
+    pv_bank_hdr_t *b = (pv_bank_hdr_t *)(void *)(yw_dir + sizeof h);
+    pv_brk_t *br = (pv_brk_t *)(void *)(b + 1);
+    pv_kit_t *k = (pv_kit_t *)(void *)(br + nb);
+    if (!nb)
+        return 0;
+    hd = (uint32_t)sizeof *b + nb * (uint32_t)sizeof *br + (uint32_t)sizeof *k;
+    at = hd;
+    for (i = 0; i < yw_rs.nkeep; i++) {          /* the kept ones and their marks, as they were */
+        const pv_brk_t *o = &obr[ob->nbreaks - yw_rs.nkeep + i];
+        br[i] = *o;
+        br[i].ck_off = at;
+        memcpy((uint8_t *)b + at, (const uint8_t *)ob + o->ck_off, o->nck * sizeof(pv_ck_t));
+        at += o->nck * (uint32_t)sizeof(pv_ck_t);
+    }
+    if (with_new) {
+        br[i] = yw_rs.nb;
+        br[i].ck_off = at;                       /* (the marks were written there as the pieces were coded) */
+        at += (uint32_t)yw_rs.np * (uint32_t)sizeof(pv_ck_t);
+    }
+    memset(k, 0, sizeof *k);
+    memcpy(k->name, "TAPE", 5);
+    k->nsec = (uint8_t)nb;
+    for (i = 0; i < nb; i++)
+        k->sec[i] = (uint8_t)i;
+    k->bpm10 = br[nb - 1].bpm10;
+    memcpy(b->magic, "PVB2", 4);
+    b->nbreaks = (uint16_t)nb;
+    b->ck_shift = PV_CK_SHIFT;
+    b->size = at;
+    b->nkits = 1;
+    b->reserved = 0;
+    memset(&h, 0, sizeof h);
+    h.seq = ++yw_rs.seq;
+    h.first = yw_rs.first;
+    h.used = (uint16_t)(yw_rs.used - (with_new ? 0 : ((yw_rs.np + PVU_PER - 1u) / PVU_PER) * PVU_PER));
+    h.from = PVU_FROM_TAPE;
+    h.tapes = (uint8_t)yw_rs.tapes;
+    memcpy(yw_dir, &h, sizeof h);
+    return at;
+}
+
+static void yw_resample(uint32_t now)            /* GLO held */
+{
+    const pvu_head_t *oh = yw_head();
+    const pv_bank_hdr_t *ob;
+    const pv_brk_t *obr;
+    int32_t beats, sec, free_, nold, i, ck_need;
+    float rate;
+    if (yw_rs.step != RS_OFF) {
+        app_say("RESAMPLE", "STILL TAKING ONE");
+        return;
+    }
+    if (!yw_win) {
+        app_say("RESAMPLE", "NO ROOM HERE");
+        return;
+    }
+    if (pv_tape_get(&yw_rs.t)) {
+        app_say("RESAMPLE", "REC A LOOP FIRST");
+        return;
+    }
+    if (oh && oh->from != PVU_FROM_TAPE && (int32_t)(now - yw_rs.arm) > 0) {
+        pk_txt t;                                /* (a kit from the computer goes only on a second hold) */
+        pk_t0(&t);
+        pk_tn(&t, yw_name(), 11);
+        pk_ts(&t, " GOES");
+        app_say("RESAMPLE: HOLD AGAIN", t.t);
+        yw_rs.arm = now + 4000u;
+        return;
+    }
+    yw_rs.arm = now;
+    beats = yw_rs.t.beats >= 8 ? 8 : 4;
+    yw_rs.len = (int32_t)((int64_t)yw_rs.t.len * beats / yw_rs.t.beats);
+    yw_rs.bar = yw_rs.t.bar0;
+    yw_rs.k = 1;                                 /* a long loop at half the rate (room for more than one), if that is
+                                                  * 8 kHz or more */
+    if ((yw_rs.len + (int32_t)PV_CK - 1) / (int32_t)PV_CK > (int32_t)PVU_PIECES / 2 && yw_rs.t.rate >= 16000.0f)
+        yw_rs.k = 2;
+    yw_rs.n = yw_rs.len / yw_rs.k;
+    yw_rs.np = (yw_rs.n + (int32_t)PV_CK - 1) >> PV_CK_SHIFT;
+    rate = yw_rs.t.rate / (float)yw_rs.k;
+    memset(&yw_rs.nb, 0, sizeof yw_rs.nb);
+    yw_rs.nb.len = (uint32_t)yw_rs.n;
+    yw_rs.nb.rate = (uint16_t)(rate + 0.5f);
+    yw_rs.nb.bpm10 = (uint16_t)(600.0f * yw_rs.t.rate * (float)yw_rs.t.beats / (float)yw_rs.t.len + 0.5f);
+    yw_rs.nb.nck = (uint16_t)yw_rs.np;
+    yw_rs.nb.beats = (uint8_t)beats;
+    if (yw_rs.np > (int32_t)PVU_PIECES) {
+        app_say("RESAMPLE", "TOO LONG: FEWER BARS");
+        return;
+    }
+    if (yw_rs.nb.bpm10 < 300u || yw_rs.nb.bpm10 > 3300u || yw_rs.n < (int32_t)PV_CK || rate < 4000.0f) {
+        app_say("RESAMPLE", "NOT THIS LOOP");
+        return;
+    }
+    /* what gives way: the oldest grooves (the ring's first), while there are four or no room */
+    yw_rs.fresh = (uint8_t)(!oh || oh->from != PVU_FROM_TAPE);
+    sec = (yw_rs.np + (int32_t)PVU_PER - 1) / (int32_t)PVU_PER;
+    nold = 0;
+    yw_rs.first = 0;
+    yw_rs.used = 0;
+    yw_rs.tapes = 0;
+    yw_rs.seq = oh ? oh->seq : 0u;
+    if (!yw_rs.fresh) {
+        ob = yw_bank();
+        obr = (const pv_brk_t *)(const void *)(ob + 1);
+        nold = ob->nbreaks;
+        yw_rs.first = oh->first;
+        yw_rs.used = oh->used;
+        yw_rs.tapes = oh->tapes;
+        ck_need = yw_rs.np;
+        for (i = 0; i < nold; i++)
+            ck_need += obr[i].nck;
+        for (i = 0; i < nold; i++) {
+            free_ = (int32_t)PVU_PIECES - (int32_t)yw_rs.used;
+            if (nold - i < 4 && free_ >= sec * (int32_t)PVU_PER &&
+                (uint32_t)(nold - i + 1) * sizeof(pv_brk_t) + (uint32_t)ck_need * 4u + 64u < PVU_USE - 32u)
+                break;
+            {                                    /* the oldest goes: its sectors back to the ring */
+                uint32_t s = ((uint32_t)obr[i].nck + PVU_PER - 1u) / PVU_PER * PVU_PER;
+                yw_rs.first = (uint16_t)((yw_rs.first + s) % PVU_PIECES);
+                yw_rs.used = (uint16_t)(yw_rs.used - s);
+                ck_need -= obr[i].nck;
+            }
+        }
+        yw_rs.nkeep = (uint8_t)(nold - i);
+        if (!yw_rs.nkeep)
+            yw_rs.fresh = 1;
+    }
+    if (yw_rs.fresh) {
+        yw_rs.nkeep = 0;
+        yw_rs.first = 0;
+        yw_rs.used = 0;
+    }
+    yw_rs.at = (int32_t)((yw_rs.first + yw_rs.used) % PVU_PIECES);
+    yw_rs.used = (uint16_t)(yw_rs.used + sec * (int32_t)PVU_PER);
+    yw_rs.tapes = (uint16_t)(yw_rs.tapes % 99u + 1u);
+    yw_rs.nb.adpcm_off = (uint32_t)yw_rs.at * PVU_PIECE;
+    memcpy(yw_rs.nb.name, "TAPE ", 5);
+    yw_rs.nb.name[5] = (char)('0' + yw_rs.tapes / 10u);
+    yw_rs.nb.name[6] = (char)('0' + yw_rs.tapes % 10u);
+    if (yw_rs.tapes < 10u) {
+        yw_rs.nb.name[5] = yw_rs.nb.name[6];
+        yw_rs.nb.name[6] = 0;
+    }
+    yw_mark(&yw_rs.nb);
+    yw_rs.pred = 0;
+    yw_rs.idx = 0;
+    yw_rs.j = 0;
+    yw_rs.from_old = (uint8_t)(nold - yw_rs.nkeep);
+    /* where its marks go in the directory to come: after the kept ones' */
+    yw_rs.ckat = (uint32_t)sizeof(pvu_head_t) + (uint32_t)sizeof(pv_bank_hdr_t) +
+                 (uint32_t)(yw_rs.nkeep + 1) * (uint32_t)sizeof(pv_brk_t) + (uint32_t)sizeof(pv_kit_t);
+    if (!yw_rs.fresh) {
+        ob = yw_bank();
+        obr = (const pv_brk_t *)(const void *)(ob + 1);
+        for (i = nold - yw_rs.nkeep; i < nold; i++)
+            yw_rs.ckat += obr[i].nck * (uint32_t)sizeof(pv_ck_t);
+    }
+    yw_rs.step = yw_rs.from_old || yw_rs.fresh ? RS_DROP : RS_CODE;
+    app_say("RESAMPLE", "TAKING THE LOOP");
+}
+
+/* RESAMPLE's next piece: coded, its sector erased first if it begins one, written, read back. 1: no more this pass */
+static int yw_rs_piece(void)
+{
+    static uint8_t piece[PVU_PIECE];             /* (static: off the main loop's stack) */
+    uint32_t q = ((uint32_t)yw_rs.at + (uint32_t)yw_rs.j) % PVU_PIECES, off = PVU_LO + pvu_piece_off(q);
+    int32_t i, base = yw_rs.j * (int32_t)PV_CK;
+    pv_ck_t ck;
+    if (!pv_user_now())                          /* (what gave way: let go of before its sectors are erased) */
+        return 1;
+    ck.pred = (int16_t)yw_rs.pred;
+    ck.index = (uint8_t)yw_rs.idx;
+    ck.zero = 0;
+    memcpy(yw_dir + yw_rs.ckat + (uint32_t)yw_rs.j * sizeof ck, &ck, sizeof ck);
+    for (i = 0; i < (int32_t)PV_CK; i += 2) {
+        int a = 0, b = 0;
+        float x;
+        if (base + i < yw_rs.n) {
+            x = yw_at(base + i) * yw_rs.g * 32767.0f;
+            a = yw_ima((int)(x > 32767.0f ? 32767.0f : x < -32768.0f ? -32768.0f : x));
+        }
+        if (base + i + 1 < yw_rs.n) {
+            x = yw_at(base + i + 1) * yw_rs.g * 32767.0f;
+            b = yw_ima((int)(x > 32767.0f ? 32767.0f : x < -32768.0f ? -32768.0f : x));
+        }
+        piece[i >> 1] = (uint8_t)(a | b << 4);
+    }
+    if ((q % PVU_PER == 0u && plat_data_erase(off)) || plat_data_write(off, piece, PVU_PIECE) ||
+        memcmp(plat_data(off), piece, PVU_PIECE)) {
+        app_say("RESAMPLE", "FAILED");
+        yw_rs.step = RS_OFF;
+        yw_attach();
+        return 1;
+    }
+    if (++yw_rs.j >= yw_rs.np)
+        yw_rs.step = RS_DIR;
+    return q % PVU_PER == 0u;
+}
+
+static void yw_rs_tick(void)                     /* the job, a piece a pass */
+{
+    switch (yw_rs.step) {
+    case RS_DROP:                                /* the grooves that give way let go, and their sectors with them */
+        if (yw_rs.fresh || !yw_rs.nkeep) {       /* nothing kept: no directory at all until the new one */
+            if (!yw_letgo())
+                return;
+            if ((yw_cur >= 0 && plat_data_erase(PVU_LO)) || (yw_cur >= 0 && plat_data_erase(PVU_LO + 0x1000u))) {
+                app_say("RESAMPLE", "FAILED");
+                yw_rs.step = RS_OFF;
+                yw_attach();
+                return;
+            }
+            yw_cur = -1;
+            yw_rs.step = RS_CODE;
+            return;
+        }
+        {                                        /* some kept: a directory of them alone, in the other copy (which the
+                                                  * engine does not read), then to the engine: TAPE stays a kit, and
+                                                  * RS_CODE erases nothing before the engine has let the old one go */
+            uint32_t ln = yw_rs_dir(0);
+            if (!ln || yw_dir_write(yw_cur ^ 1, ln)) {
+                app_say("RESAMPLE", "FAILED");
+                yw_rs.step = RS_OFF;
+                yw_attach();
+                return;
+            }
+            yw_attach();
+            yw_rs.from_old = 0;
+            yw_rs.step = RS_CODE;
+        }
+        return;
+    case RS_CODE: {                              /* up to four pieces a pass, an erase ending it */
+        int k;
+        for (k = 0; k < 4 && yw_rs.step == RS_CODE; k++)
+            if (yw_rs_piece())
+                break;
+        return;
+    }
+    case RS_DIR: {                               /* the directory with the new groove, in the other copy */
+        static uint8_t keep[PVU_PIECES * sizeof(pv_ck_t)];
+        uint32_t ln, nck = (uint32_t)yw_rs.np * (uint32_t)sizeof(pv_ck_t);
+        int c = yw_cur < 0 ? 0 : yw_cur ^ 1;
+        memcpy(keep, yw_dir + yw_rs.ckat, nck);  /* (the new marks, kept while the kept ones' are copied in) */
+        ln = yw_rs_dir(1);
+        memcpy(yw_dir + yw_rs.ckat, keep, nck);
+        if (yw_dir_write(c, ln)) {
+            app_say("RESAMPLE", "FAILED");
+            yw_rs.step = RS_OFF;
+            yw_attach();
+            return;
+        }
+        yw_attach();
+        yw_rs.step = RS_OFF;
+        {                                        /* "TAPE 3" / "KIT 10, GROOVE C" */
+            pk_txt t;
+            char g[2];
+            g[0] = (char)(yw_cur >= 0 ? 'A' + yw_bank()->nbreaks - 1 : '?');
+            g[1] = 0;
+            pk_t0(&t);
+            pk_ts(&t, "KIT ");
+            pk_ti(&t, pv_nkits_bank() + 1);
+            pk_ts(&t, ", GROOVE ");
+            pk_ts(&t, g);
+            app_say(yw_rs.nb.name, t.t);
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+/* ------------------------------------------------------------- from a computer --- */
+static struct {
+    uint8_t writing;
+    uint32_t total, crc;
+    uint32_t erased;                             /* the ring's sectors erased since BEGIN, a bit each */
+    uint8_t buf[PVU_PIECE];
+} yw_up;
+
+static uint32_t yw_g32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 7 | (uint32_t)p[2] << 14 | (uint32_t)p[3] << 21 | (uint32_t)p[4] << 28;
+}
+static uint32_t yw_p32(uint8_t *o, uint32_t v)
+{
+    o[0] = (uint8_t)(v & 127u);
+    o[1] = (uint8_t)((v >> 7) & 127u);
+    o[2] = (uint8_t)((v >> 14) & 127u);
+    o[3] = (uint8_t)((v >> 21) & 127u);
+    o[4] = (uint8_t)((v >> 28) & 15u);
+    return 5;
+}
+static void yw_answer(uint8_t cmd, const uint8_t *b, uint32_t n)
+{
+    uint8_t f[48];
+    uint32_t i;
+    f[0] = 0xF0;
+    f[1] = 0x7D;
+    f[2] = 0x50;
+    f[3] = 0x56;
+    f[4] = cmd;
+    for (i = 0; i < n && i < 40u; i++)
+        f[5 + i] = b[i] & 0x7Fu;
+    f[5 + i] = 0xF7;
+    (void)plat_sysex_send(f, 6u + i);
+}
+static void yw_status(uint8_t cmd, uint8_t st) { yw_answer(cmd, &st, 1); }
+
+static uint8_t yw_put(uint32_t off, const uint8_t *src, uint32_t n)   /* the image's bytes: a status */
+{
+    while (n) {
+        uint32_t k;
+        if (off < PVU_USE) {                     /* the directory: kept for END */
+            k = PVU_USE - off < n ? PVU_USE - off : n;
+            memcpy(yw_dir + off, src, k);
+        } else {
+            uint32_t p = off - PVU_USE, q = p / PVU_PIECE, in = p % PVU_PIECE, at = PVU_LO + pvu_piece_off(q) + in,
+                     sct = q / PVU_PER;
+            k = PVU_PIECE - in < n ? PVU_PIECE - in : n;
+            if (q >= PVU_PIECES)
+                return 2;
+            if (!(yw_up.erased & 1u << sct)) {
+                if (plat_data_erase(at & ~0xFFFu))
+                    return 3;
+                yw_up.erased |= 1u << sct;
+            }
+            if (plat_data_write(at, src, k) || memcmp(plat_data(at), src, k))
+                return 3;
+        }
+        off += k;
+        src += k;
+        n -= k;
+    }
+    return 0;
+}
+
+static int yw_sysex(const uint8_t *p, uint32_t n)
+{
+    uint8_t a[40];
+    uint32_t k = 0;
+    if (n < 4u || p[0] != 0x7Du || p[1] != 0x50u || p[2] != 0x56u)
+        return 0;
+    switch (p[3]) {
+    case 0x01: {                                 /* HELLO */
+        const pvu_head_t *h = yw_head();
+        const char *nm = yw_name();
+        a[k++] = 1;
+        a[k++] = yw_up.writing;
+        a[k++] = (uint8_t)(PVU_PIECES & 127u);
+        a[k++] = (uint8_t)(PVU_PIECES >> 7);
+        a[k++] = (uint8_t)(h ? h->used & 127u : 0u);
+        a[k++] = (uint8_t)(h ? h->used >> 7 : 0u);
+        a[k++] = (uint8_t)(h ? yw_bank()->nbreaks : 0u);
+        a[k++] = (uint8_t)(h ? h->from : 0u);
+        while (k < sizeof a && *nm)
+            a[k++] = (uint8_t)*nm++;
+        yw_answer(0x11, a, k);
+        break;
+    }
+    case 0x02: {                                 /* BEGIN total crc */
+        uint32_t total;
+        if (n != 14u) {
+            yw_status(0x12, 4);
+            break;
+        }
+        total = yw_g32(p + 4);
+        if (!yw_win || total <= PVU_USE || total > PVU_USE + PVU_PIECES * PVU_PIECE || (total - PVU_USE) % PVU_PIECE) {
+            yw_status(0x12, 2);
+            break;
+        }
+        if (pk_ui.run || yw_rs.step != RS_OFF || !yw_letgo()) {
+            yw_status(0x12, pk_ui.run ? 8 : 7);
+            break;
+        }
+        yw_up.writing = 0;
+        if (plat_data_erase(PVU_LO) || plat_data_erase(PVU_LO + 0x1000u)) {   /* YOURS goes from here */
+            yw_status(0x12, 3);
+            break;
+        }
+        yw_cur = -1;
+        yw_up.total = total;
+        yw_up.crc = yw_g32(p + 9);
+        yw_up.erased = 0;
+        yw_up.writing = 1;
+        memset(yw_dir, 0, PVU_USE);
+        app_say("YOURS", "FROM THE COMPUTER");
+        yw_status(0x12, 0);
+        break;
+    }
+    case 0x03: {                                 /* DATA off n bytes */
+        uint32_t off, cnt, o = 0, i = 11, st;
+        if (n < 11u) {
+            yw_status(0x13, 4);
+            break;
+        }
+        off = yw_g32(p + 4);
+        cnt = (uint32_t)p[9] | (uint32_t)p[10] << 7;
+        k = yw_p32(a, off);
+        while (i < n) {                          /* 8 bytes to 7 */
+            uint32_t hi = p[i++], j;
+            for (j = 0; j < 7u && i < n && o < PVU_PIECE; j++)
+                yw_up.buf[o++] = (uint8_t)(p[i++] | ((hi >> j) & 1u) << 7);
+            if (j < 7u && i < n)
+                break;
+        }
+        if (!yw_up.writing)
+            st = 1;
+        else if (!cnt || cnt > PVU_PIECE || o != cnt || i != n)
+            st = 4;
+        else if (off > yw_up.total || cnt > yw_up.total - off)
+            st = 2;
+        else
+            st = yw_put(off, yw_up.buf, cnt);
+        a[k++] = (uint8_t)st;
+        yw_answer(0x13, a, k);
+        break;
+    }
+    case 0x04: {                                 /* END */
+        const pv_bank_hdr_t *b;
+        uint32_t c, q, np;
+        pvu_head_t h;
+        if (!yw_up.writing) {
+            yw_status(0x14, 1);
+            break;
+        }
+        yw_up.writing = 0;
+        np = (yw_up.total - PVU_USE) / PVU_PIECE;
+        c = pvu_crc(0, yw_dir, PVU_USE);
+        for (q = 0; q < np; q++)
+            c = pvu_crc(c, yw_piece(q), PVU_PIECE);
+        if (c != yw_up.crc) {
+            yw_status(0x14, 5);
+            app_say("YOURS", "DID NOT COME WHOLE");
+            break;
+        }
+        memcpy(&h, yw_dir, sizeof h);            /* (its own count of pieces, from the ring's start) */
+        if (pvu_check(yw_dir, &b) || h.first != 0 || h.used > np) {
+            yw_status(0x14, 6);
+            app_say("YOURS", "NOT A KIT");
+            break;
+        }
+        h.seq = 1;
+        h.from = PVU_FROM_COMPUTER;
+        memcpy(yw_dir, &h, sizeof h);
+        if (yw_dir_write(0, h.len)) {
+            yw_status(0x14, 3);
+            app_say("YOURS", "FAILED");
+            break;
+        }
+        yw_attach();
+        yw_status(0x14, 0);
+        app_say("YOURS", yw_cur >= 0 ? yw_name() : "?");
+        break;
+    }
+    case 0x05:                                   /* ERASE */
+        if (pk_ui.run || yw_rs.step != RS_OFF || !yw_letgo()) {
+            yw_status(0x15, pk_ui.run ? 8 : 7);
+            break;
+        }
+        yw_up.writing = 0;
+        if (plat_data_erase(PVU_LO) || plat_data_erase(PVU_LO + 0x1000u)) {
+            yw_status(0x15, 3);
+            break;
+        }
+        yw_cur = -1;
+        yw_status(0x15, 0);
+        app_say("YOURS", "GONE");
+        break;
+    default:
+        return 0;
+    }
+    return 1;
+}

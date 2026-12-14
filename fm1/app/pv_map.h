@@ -91,7 +91,7 @@
 #define PV_ACTIONS(X) \
     X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_KEEP) X(A_FILL) X(A_UNLOCK) X(A_RESET) X(A_SAVE) \
     X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_SECT_DN) X(A_SECT_UP) \
-    X(A_PLAIN) X(A_KEEPLEN) X(A_SYNC) X(A_AB) X(A_DICE)
+    X(A_PLAIN) X(A_KEEPLEN) X(A_SYNC) X(A_AB) X(A_DICE) X(A_RESAMPLE)
 
 /* The fourteen buttons (plat.h's B_*): what a press does, what holds for as long as the button is down, what a long
  * hold does (PV_HOLD_MS). A button with a "while held" job does its press job on release, and only when nothing was
@@ -108,8 +108,8 @@
     X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_DICE,  "GHOST page. Again: the DICE page. Hold: VARY, the two bars that play and the part locks' beats rolled again from the next bar, the rest of the pattern as it was. Hold it on the DICE page: NEW, a pattern of its own from the next bar. The first of either keeps what played as A (SAVE: back to it)") \
     X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \
     X(B_EDIT,  "EDIT",  A_PG_SLICE, A_NONE,  A_NONE,  "SLICE page") \
-    X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_NONE,  "TAPE page") \
-    X(B_SAVE,  "SAVE",  A_AB,       A_NONE,  A_SAVE,  "A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone") \
+    X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_RESAMPLE, "TAPE page. Hold: RESAMPLE, the tape's loop (two bars of it) kept for good as the next groove of kit 10, TAPE, up to four, the oldest giving way; it plays on meanwhile. A kit from the computer there goes only on a second hold") \
+    X(B_SAVE,  "SAVE",  A_AB,       A_NONE,  A_SAVE,  "A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (it plays on while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone") \
     X(B_OCTDN, "OCT-",  A_SECT_DN,  A_NONE,  A_NONE,  "SECTION: the kit's groove before this one, round to the last. With OCT+: back to A") \
     X(B_OCTUP, "OCT+",  A_SECT_UP,  A_NONE,  A_NONE,  "SECTION: the kit's next groove, round to A. With OCT-: back to A")
 

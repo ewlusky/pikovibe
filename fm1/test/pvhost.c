@@ -27,6 +27,8 @@
  *   keep | fill on | fill off | tape | wipe
  *   hands [on|off]          keys go by the hands' queue (pv_hand_*) from here on, as the firmware sends its own
  *   wait X                  let time pass: 2.5s seconds, 4b beats at the tempo now, 16e eighth notes, 10k blocks
+ *   user FILE [AT] | user none    YOURS: a computer's image of the kit (tools/pvu.py), its pieces from the ring's
+ *                           place AT (to try the way round the ring), checked as the FM-1 checks it; none: gone
  *   mark TEXT               a line in the trace
  * The trace has one row a block: what pv_ui said after it. */
 #include <stdio.h>
@@ -35,6 +37,7 @@
 #include <stdint.h>
 #include <time.h>
 #include "../app/pv_engine.h"
+#include "../app/pv_user.h"
 
 static const char *const PNAME[P_NGLOBAL] = {
 #define X(id, page, slot, name, kind, lo, hi, def, list, help) #id,
@@ -42,6 +45,50 @@ static const char *const PNAME[P_NGLOBAL] = {
 #undef X
 };
 static int16_t scene[P_COUNT];
+/* YOURS (user FILE [AT]): the flash window as the FM-1 keeps it, made here from a computer's image */
+static uint8_t uwin[PVU_SECS * 0x1000u];
+static const uint8_t *upiece(uint32_t q) { return uwin + pvu_piece_off(q); }
+static int user_load(const char *path, uint32_t at)
+{
+    static uint8_t img[PVU_USE + PVU_PIECES * PVU_PIECE];
+    FILE *f = fopen(path, "rb");
+    size_t n;
+    uint32_t i, np;
+    pvu_head_t h;
+    const pv_bank_hdr_t *b;
+    if (!f)
+        return -1;
+    n = fread(img, 1, sizeof img, f);
+    fclose(f);
+    if (n < PVU_USE || (n - PVU_USE) % PVU_PIECE)
+        return -2;
+    np = (uint32_t)(n - PVU_USE) / PVU_PIECE;
+    memset(uwin, 0xFF, sizeof uwin);
+    memcpy(uwin, img, PVU_USE);
+    for (i = 0; i < np; i++)                               /* its pieces from the ring's place at, round it */
+        memcpy(uwin + pvu_piece_off(i + at), img + PVU_USE + i * PVU_PIECE, PVU_PIECE);
+    memcpy(&h, uwin, sizeof h);
+    if (at && h.magic == PVU_MAGIC) {                      /* the directory moved with them */
+        uint8_t *d = uwin + sizeof h;
+        uint16_t nb;
+        memcpy(&nb, d + 4, 2);
+        for (i = 0; i < nb && i < PVU_NSEC_MAX; i++) {
+            uint8_t *r = d + sizeof(pv_bank_hdr_t) + i * sizeof(pv_brk_t) + 12;
+            uint32_t off = pvu_rd32(r);
+            off = (off / PVU_PIECE + at) % PVU_PIECES * PVU_PIECE;
+            memcpy(r, &off, 4);
+        }
+        h.first = (uint16_t)((h.first + at) % PVU_PIECES);
+        h.crc = pvu_crc(0, d, h.len);
+        memcpy(uwin, &h, sizeof h);
+        h.hcrc = pvu_crc(0, uwin, 28);
+        memcpy(uwin, &h, sizeof h);
+    }
+    if (pvu_check(uwin, &b))
+        return -3;
+    pv_user((const uint8_t *)b, upiece);
+    return 0;
+}
 static pv_dice_t dkept;                                    /* dkeep's */
 static FILE *wav, *trace;
 static uint32_t frames;
@@ -299,7 +346,13 @@ int main(int argc, char **argv)
             pv_ev_tape();
         else if (!strcmp(w[0], "wipe"))
             pv_ev_wipe();
-        else if (!strcmp(w[0], "mark")) {
+        else if (!strcmp(w[0], "user") && nw > 1) {      /* YOURS from a computer's image (none: gone) */
+            int e = strcmp(w[1], "none") ? user_load(w[1], nw > 2 ? (uint32_t)atoi(w[2]) : 0u) : (pv_user(0, 0), 0);
+            if (e) {
+                fprintf(stderr, "pvhost: line %d: user %s refused (%d)\n", ln, w[1], e);
+                return 1;
+            }
+        } else if (!strcmp(w[0], "mark")) {
             if (trace)
                 fprintf(trace, "# %u %s\n", frames, nw > 1 ? w[1] : "");
         } else if (!strcmp(w[0], "wait") && nw > 1) {
