@@ -1482,11 +1482,15 @@ def test_swap():
     KICK, SNARE = 1, 2                                       # pv_bank.h PV_KIND_*
 
     def plays(extra, lo=2, hi=34, hold=""):
-        go = hold or "lock 1\nwait 17b\n"
-        return step_brk(Run(start(0, "fx 1 SWAP\n" + extra) + go).t, lo, hi)
+        lock = "" if hold else "lock 1\n"
+        return step_brk(Run(start(0, "fx 1 SWAP\n" + extra + lock) + (hold or "wait 17b\n")).t, lo, hi)
 
     def as_wanted(sb, other, swap):
-        return bool(sb) and all(bi == (other if swap(b.kind[st % 16]) else 0) for st, bi in sb.items())
+        miss = [f"{st}:{'RKSH'[b.kind[st % 16]]}>{bi}" for st, bi in sb.items()
+                if bi != (other if swap(b.kind[st % 16]) else 0)]
+        if miss:
+            out.append("(step:kind>section " + " ".join(miss[:12]) + ")")
+        return bool(sb) and not miss
 
     def has(bi, kind):
         return kind in BANK[bi].kind
