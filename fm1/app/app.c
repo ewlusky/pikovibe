@@ -32,6 +32,19 @@ typedef char pk_store_fits[sizeof(pk_store_t) <= PLAT_STORE_MAX ? 1 : -1];
 static pk_store_t pk_s;
 static uint8_t pk_dirty;                 /* the settings differ from the scene as saved: SAVE is lit */
 
+/* A/B (SAVE tapped): two versions of the scene to go between, on the bar. The first tap keeps what plays as A and you go
+ * on with B; each tap after it keeps the one you leave as you left it and brings the other back: every setting, the
+ * keys' effects and locks, and the dice (the pattern PLAY rolled and how far DRIFT and VARY have moved it), so the
+ * ghost plays A's pattern again. The first NEW or VARY keeps A by itself. Another scene, RESET or the factory's scenes
+ * forget both. */
+static struct {
+    uint8_t on;                          /* A is kept */
+    uint8_t cur;                         /* 0: A plays, 1: B */
+    uint8_t pat[2];                      /* each one's pk_ui.pat */
+    pv_dice_t d[2];
+    int16_t v[2][P_COUNT];
+} pk_ab;
+
 /* The factory scenes. Each has its own set of effects on the black keys (the first eight feel pressure: the effects
  * that answer it go there; the last three are switches), and what else it changes from the defaults. */
 #define PK_K(a, b, c, d, e, f, g, h, i, j, k) {FX_##a, FX_##b, FX_##c, FX_##d, FX_##e, FX_##f, FX_##g, FX_##h, FX_##i, FX_##j, FX_##k}
@@ -253,6 +266,8 @@ static struct {
     uint8_t page;                        /* PG_PLAY .. PG_TAPE, or PG_DICE (the GHOST page's second) */
     uint8_t fill_pg;                     /* ARP is held: the knobs are the FILL page's */
     uint8_t pat;                         /* the pattern the last PLAY rolled, 1 to 99 (0: none yet) */
+    uint8_t pat_kept;                    /* NEW or A/B set the dice while stopped: the next PLAY plays them, no new roll */
+    uint8_t page_was;                    /* the page before LFO's press (its hold, VARY or NEW, puts it back) */
     uint8_t run;                         /* PLAY, as the app asked for it */
     uint8_t touch;                       /* TOUCH as applied, +1 (0: not yet) */
     uint8_t all;                         /* draw everything again */
@@ -283,6 +298,8 @@ static struct {
     uint32_t dice;
     const char *hint_was;                /* the hint the foot last showed */
     uint32_t sta_t, poll_t24, gap_max, gap_t, gap_show;
+    uint32_t touch_ms;                   /* the last touch: a key, a button, a knob, a MIDI note */
+    uint8_t idle;                        /* a minute untouched while it plays: the ghost plays (pv_ev_idle) */
     uint32_t h_head, h_cell[16], h_steps, h_pads, h_tabs, h_knob, h_tape, h_sta, h_stb;
 } pk_ui;
 
@@ -293,6 +310,7 @@ static struct {
     volatile uint16_t pads;              /* the black keys my fingers hold (not the locked, not the ghost's) */
     volatile int8_t pad;                 /* the black key held last: the knobs are its; -1 none */
     volatile uint8_t on;                 /* the interrupt reads the keys (0: it stands down) */
+    volatile uint8_t touched;            /* a key went down or up since the main loop last looked */
 } pk_k;
 
 static const uint8_t PK_WK[16] = PLAT_WHITE_KEYS, PK_BK[PV_NKEYS] = PLAT_BLACK_KEYS;
@@ -742,6 +760,7 @@ static void pk_scene(int n)              /* scene n: on the next bar while it pl
     if (n == pk_s.cur)
         return;
     pk_s.cur = (uint8_t)n;
+    pk_ab.on = 0;                                    /* (A/B was the last scene's) */
     pv_ev_scene(pk_s.scn[n], !pk_ui.run);
     pk_say_num("SCENE", pk_ui.run ? "NEXT BAR" : "", n + 1);
 }
@@ -773,6 +792,7 @@ static void pk_save(void)                /* the settings as they are become the 
 static void pk_restore(void)
 {
     int i, cur = pk_s.cur, touch = pv_val[P_TOUCH];
+    pk_ab.on = 0;
     pk_factory();
     pk_s.cur = (uint8_t)cur;
     for (i = 0; i < PV_SCENES; i++)
@@ -819,6 +839,94 @@ static void pk_tap(uint32_t now)         /* tap tempo: the mean of the last gaps
     pk_say_val(P_TEMPO);
 }
 
+/* ------------------------------------------------------- A/B, NEW and VARY --- */
+#ifndef PK_HOST_CLOCK                    /* (the FM-1's: the VIBE's SAVE and LFO are as in its 2.6) */
+static void pk_ab_take(int slot)         /* what plays now, kept as A (0) or B (1) */
+{
+    int i;
+    for (i = 0; i < P_COUNT; i++)
+        pk_ab.v[slot][i] = pv_val[i];
+    pk_ab.pat[slot] = pk_ui.pat;
+    pv_dice_get(&pk_ab.d[slot]);
+}
+
+static int pk_ab_first(void)             /* A kept, if it was not yet (1): what plays from here on is B */
+{
+    if (pk_ab.on)
+        return 0;
+    pk_ab_take(0);
+    pk_ab.on = 1;
+    pk_ab.cur = 1;
+    return 1;
+}
+
+static const char *pk_when(void)         /* when what was just asked for is heard */
+{
+    return !pk_ui.run ? "" : pv_ui.keep ? "AFTER KEEP" : "NEXT BAR";
+}
+
+static void pk_ab_tap(void)              /* SAVE tapped: A kept, or the other one back */
+{
+    int i, c;
+    if (pv_scene_pending()) {                        /* (a scene or the other one is on its way: the bar first) */
+        app_say("A/B", "AFTER THE BAR");
+        return;
+    }
+    if (pk_ab_first()) {
+        app_say("A KEPT", "SAVE AGAIN: BACK TO A");
+        return;
+    }
+    pk_ab_take(pk_ab.cur);
+    pk_ab.cur = (uint8_t)(pk_ab.cur ^ 1u);
+    c = pk_ab.cur;
+    pk_ab.v[c][P_TOUCH] = pv_val[P_TOUCH];          /* (TOUCH is the panel's, the same in every scene) */
+    pv_ev_scene(pk_ab.v[c], !pk_ui.run);
+    pv_ev_dice(&pk_ab.d[c], -1);
+    pk_ui.pat = pk_ab.pat[c];
+    pk_ui.pat_kept = (uint8_t)!pk_ui.run;
+    pk_dirty = 0;
+    for (i = 0; i < P_COUNT; i++)
+        if (pk_ab.v[c][i] != pk_s.scn[pk_s.cur][i])
+            pk_dirty = 1;
+    app_say(c ? "B" : "A", pk_when());
+}
+
+static void pk_dice_new(void)            /* NEW: a pattern of its own, from its first roll, on the next bar */
+{
+    pv_dice_t d;
+    int was = pv_val[P_PATTERN] ? pv_val[P_PATTERN] : pk_ui.pat, n, first;
+    n = (int)(1u + (pk_dice() >> 8) % (was ? 98u : 99u));
+    if (was && n >= was)                             /* one of the other ninety-eight */
+        n++;
+    first = pk_ab_first();
+    pv_dice_get(&d);
+    memset(d.dv, 0, sizeof d.dv);
+    memset(d.lkv, 0, sizeof d.lkv);
+    if (pv_val[P_PATTERN]) {                         /* PATTERN names its dice: it names the new ones */
+        pv_ev_dice(&d, n);
+        pk_dirty = 1;
+    } else {                                         /* NEW: they are what PLAY would have rolled */
+        d.rolled = pv_pattern_seed(n);
+        pk_ui.pat = (uint8_t)n;
+        pv_ev_dice(&d, -1);
+    }
+    pk_ui.pat_kept = (uint8_t)!pk_ui.run;
+    pk_say_num("NEW DICE", first ? "SAVE: BACK TO A" : pk_when(), n);
+}
+
+static void pk_dice_vary(void)           /* VARY: these two bars and the part locks rolled again, on the next bar */
+{
+    int first;
+    if (!pk_ui.run) {
+        app_say("VARY", "WHILE IT PLAYS");
+        return;
+    }
+    first = pk_ab_first();
+    pv_ev_vary();
+    app_say("VARY", first ? "SAVE: BACK TO A" : pk_when());
+}
+#endif
+
 /* ---------------------------------------------------------------- actions --- */
 /* what a button does (pv_map.h PV_BUTTONS says which button): on 1 a press, a hold beginning or a long hold reached;
  * on 0 a hold ending (only the "while held" actions get that) */
@@ -827,10 +935,11 @@ static void pk_act(int a, int on, uint32_t now)
     switch (a) {
     case A_PLAY:
         pk_ui.run = (uint8_t)!pk_ui.run;
-        if (pk_ui.run) {                             /* new dice, and they have a number: PATTERN can ask for them again */
-            pk_ui.pat = (uint8_t)(1u + (pk_dice() >> 8) % 99u);
+        if (pk_ui.run && !pk_ui.pat_kept) {          /* new dice, and they have a number: PATTERN can ask for them again */
+            pk_ui.pat = (uint8_t)(1u + (pk_dice() >> 8) % 99u);   /* (unless NEW or A/B set them while it stood) */
             pv_seed(pv_pattern_seed(pk_ui.pat));
         }
+        pk_ui.pat_kept = 0;
         pv_ev_play(pk_ui.run);
         app_say(pk_ui.run ? "PLAY" : "STOP", "");
         break;
@@ -896,6 +1005,7 @@ static void pk_act(int a, int on, uint32_t now)
         break;
     case A_RESET:
         pk_ui.plain = 0;
+        pk_ab.on = 0;                                /* (A/B forgotten: the scene as saved) */
         pv_ev_reset(pk_s.scn[pk_s.cur]);
         pk_say_num("RESET: SCENE", "", pk_s.cur + 1);
         break;
@@ -905,11 +1015,28 @@ static void pk_act(int a, int on, uint32_t now)
         else
             pk_save();
         break;
+    case A_AB:
+#ifdef PK_HOST_CLOCK
+        app_say("SAVE", "HOLD IT");                  /* (the VIBE: SAVE is its hold alone, as in its 2.6) */
+#else
+        pk_ab_tap();
+#endif
+        break;
+    case A_DICE:                                     /* LFO held: VARY; on the DICE page, NEW */
+#ifndef PK_HOST_CLOCK
+        pk_ui.page = pk_ui.page_was;                 /* (its press turned the page: back to the one it was) */
+        if (pk_ui.page == PG_DICE)
+            pk_dice_new();
+        else
+            pk_dice_vary();
+#endif
+        break;
     case A_PG_PLAY:
         pk_ui.page = PG_PLAY;
         app_say("PLAY", "PAGE");
         break;
     case A_PG_GHOST:                                 /* and again: the DICE page behind it */
+        pk_ui.page_was = pk_ui.page;
         pk_ui.page = pk_ui.page == PG_GHOST ? PG_DICE : PG_GHOST;
         app_say(pv_page_name[pk_ui.page], "PAGE");
         break;
@@ -1046,6 +1173,8 @@ void app_tick(void)
     was = pk_k.keys;
     if (keys == was && !pk_k.pads)
         return;                                      /* (nothing moved and no key to weigh: most ticks) */
+    if (keys != was)
+        pk_k.touched = 1;
     for (i = 0; i < 16u; i++) {                      /* the white keys: the slices */
         uint32_t k = PK_WK[i], bit = 1u << k;
         if ((keys & bit) && !(was & bit)) {
@@ -1177,6 +1306,7 @@ static void pk_midi(void)
             down = 0;
         else
             continue;
+        pk_ui.touch_ms = plat_ms();                  /* (a note is a touch: the idle ghost leaves it to the player) */
         if (d1 >= 36u && d1 < 52u) {
             pv_ev_key((int)d1 - 36, down, (int)d2);
             if (down)
@@ -1207,6 +1337,8 @@ static void pk_midi(void)
 #endif
 }
 
+/* a press done on release, so that its button's long hold is never a press first: SAVE's A/B (its hold saves) */
+#define PK_ON_RELEASE(a) ((a) == A_AB)
 static void pk_buttons(uint32_t btn, uint32_t now)
 {
     uint32_t i, was = pk_ui.btn;
@@ -1219,13 +1351,16 @@ static void pk_buttons(uint32_t btn, uint32_t now)
             pk_ui.bt_used[b] = pk_ui.bt_long[b] = 0;
             if (PK_BTN[i].held != A_NONE)
                 pk_act(PK_BTN[i].held, 1, now);
-            else if (PK_BTN[i].tap != A_NONE)
+            else if (PK_BTN[i].tap != A_NONE && !PK_ON_RELEASE(PK_BTN[i].tap))
                 pk_act(PK_BTN[i].tap, 1, now);
         } else if (!down && before) {
             if (PK_BTN[i].held != A_NONE) {
                 pk_act(PK_BTN[i].held, 0, now);
                 if (PK_BTN[i].tap != A_NONE && !pk_ui.bt_used[b] && now - pk_ui.bt_t[b] < PV_HOLD_MS)
                     pk_act(PK_BTN[i].tap, 1, now);   /* tapped alone */
+            } else if (PK_ON_RELEASE(PK_BTN[i].tap)) {
+                if (!pk_ui.bt_long[b] && !pk_ui.bt_used[b])
+                    pk_act(PK_BTN[i].tap, 1, now);   /* let go before its long hold: the tap */
             } else if (PK_BTN[i].tap == A_NONE && !pk_ui.bt_long[b]) {
                 app_say(PK_BTN[i].name, "HOLD IT");  /* its one job is a long hold: let go too soon */
             }
@@ -1330,11 +1465,18 @@ static void pk_input(uint32_t now)
     if (gap > pk_ui.gap_max)
         pk_ui.gap_max = gap;                         /* the longest the buttons and knobs went unread (the keys do
                                                       * not wait here: app_tick) */
-    pk_buttons(plat_buttons(), now);
+    i = plat_buttons();
+    if (i != pk_ui.btn || pk_k.touched) {
+        pk_k.touched = 0;
+        pk_ui.touch_ms = now;
+    }
+    pk_buttons(i, now);
     pk_midi();
     for (i = 0; i < PK_NKNOB; i++)
-        if ((e = plat_enc(PK_KNOB[i].enc)) != 0)
+        if ((e = plat_enc(PK_KNOB[i].enc)) != 0) {
+            pk_ui.touch_ms = now;
             pk_turn(i, e, now);
+        }
     pk_track();
     pk_leds(now);
 }
@@ -1520,6 +1662,16 @@ static void pk_icon(pk_rect_fn rect, int32_t x0, int32_t y0, int32_t s, int fx, 
             IC(18 - v, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
             IC(18 + v - 1, 11 - v * 2 / 3, 1, v * 4 / 3, v > 10 ? C_LINE : C_HI);
         }
+    } else if (fx == FX_ACCENT) {                    /* ACCENT: eight steps, three of them thrown, the one that plays lit */
+        p = b * 8 >> 8;
+        for (i = 0; i < 8; i++) {
+            int up = (0x29 >> i) & 1;
+            IC(i * 4 + 2, up ? 3 : 11, 3, up ? 16 : 8, i == p ? C_WHITE : up ? PK_PINK : C_LINE);
+        }
+    } else if (fx == FX_SUB) {                       /* SUB: a slow wave, big on the beat and dying away */
+        v = 2 + ((255 - b) * 7 >> 8);
+        for (i = 0; i < 36; i++)
+            IC(i, 10 - ic_sin(i * 11) * v / 16, 1, 2, PK_PINK);
     } else {                                         /* RULE: sixteen cells, the step that plays lit */
         uint32_t at = (k * 2u + (uint32_t)(b >> 7)) & 15u;
         for (i = 0; i < 16; i++) {
@@ -1855,6 +2007,8 @@ static void pk_draw_status(uint32_t now, int all)
     pk_t0(&c);
     pk_ts(&c, "SCENE ");
     pk_ti(&c, pk_s.cur + 1);
+    if (pk_ab.on)                                    /* A/B: which of the two plays */
+        pk_ts(&c, pk_ab.cur ? " B" : " A");
     if (pk_dirty)
         pk_ts(&c, "*");
     h = pk_h(pk_hs(pk_hs(PK_H0, a.t), c.t), (uint32_t)(sect | nsec << 2 | fill << 5));
@@ -1873,12 +2027,13 @@ static void pk_draw_status(uint32_t now, int all)
     }
     /* the second line: the hint at once when it changes, the figures five times a second (they would flicker) */
     key = pk_k.pad;
-    hint = key >= 0 ? ((pk_locked() >> key & 1u) ? "K4 LEFT FREES IT" : (pk_parted() >> key & 1u) ? "PART LOCK. PLAY: NEW DICE"
+    hint = key >= 0 ? ((pk_locked() >> key & 1u) ? "K4 LEFT FREES IT" : (pk_parted() >> key & 1u) ? "PART LOCK. HOLD LFO: VARY"
                        : "K4 LOCKS IT. SELECT: ANOTHER")
          : pv_ui.fill ? "FILL" : pv_ui.keep ? "KEEP: SEQ FREES IT"
          : (pk_locked() | pk_parted()) ? "LOCKED: FX FREES THEM" : !pv_ui.run ? "PLAY STARTS THE KIT"
-         : pk_ui.page == PG_GHOST ? "LFO AGAIN: THE DICE PAGE"
-         : pk_ui.page == PG_DICE ? (pv_val[P_PATTERN] ? "K1 LEFT: NEW DICE EVERY PLAY" : "K1 RIGHT KEEPS THESE DICE")
+         : pk_ui.page == PG_GHOST ? "LFO AGAIN: DICE. HOLD: VARY"
+         : pk_ui.page == PG_DICE ? (pv_val[P_PATTERN] ? "HOLD LFO: ANOTHER NUMBER" : "HOLD LFO: NEW. K1 KEEPS IT")
+         : pk_ab.on ? (pk_ab.cur ? "TAP SAVE: BACK TO A" : "TAP SAVE: BACK TO B")
          : pk_dirty ? "HOLD SAVE: SAVE IT" : "HOLD HOME: RESET";
     if (!all && hint == pk_ui.hint_was && now - pk_ui.sta_t < 200u)
         return;
@@ -1946,6 +2101,22 @@ void app_ui_init(void)
     pk_ui.all = 1;
 }
 
+#ifndef PK_HOST_CLOCK
+/* Idle: a minute with no touch while it plays (and no MIDI clock leads it), the ghost plays, at 60 at least; any touch
+ * gives it back. Stopped, nothing happens: it never starts a sound by itself. */
+#define PK_IDLE_MS 60000u
+static void pk_idle(uint32_t now)
+{
+    uint8_t idle = (uint8_t)(pv_ui.run && !pk_ui.ck_n && now - pk_ui.touch_ms > PK_IDLE_MS);
+    if (idle == pk_ui.idle)
+        return;
+    pk_ui.idle = idle;
+    pv_ev_idle(idle);
+    if (idle)
+        app_say("IDLE", "THE GHOST PLAYS");
+}
+#endif
+
 void app_frame(void)
 {
     uint32_t now = plat_ms();
@@ -1954,6 +2125,9 @@ void app_frame(void)
                                                       * headphones, or a jack not read yet: stereo */
 #endif
     pk_input(now);
+#ifndef PK_HOST_CLOCK
+    pk_idle(now);
+#endif
     pk_watch(now);
     pk_speak(now);
     pk_draw(now);
@@ -1964,6 +2138,10 @@ void app_frame(void)
 void app_host_reboot(void)               /* the script's "reboot": what the panel and the screen kept in RAM is forgotten */
 {
     memset(&pk_ui, 0, sizeof pk_ui);
+    memset(&pk_ab, 0, sizeof pk_ab);
+#ifndef PK_HOST_CLOCK
+    pv_ev_idle(0);
+#endif
     pk_k.on = 0;
     pk_k.keys = 0;
     pk_k.pads = 0;
@@ -2074,6 +2252,21 @@ int app_expect(const char *what, int *got)
         *got = pv_val[P_PATTERN] ? pv_val[P_PATTERN] : pk_ui.pat;
     else if (!strcmp(what, "scene"))
         *got = pk_s.cur + 1;
+    else if (!strcmp(what, "idle"))                  /* the idle ghost plays */
+        *got = pk_ui.idle;
+    else if (!strcmp(what, "ab"))                    /* A/B: 0 none, 1 A plays, 2 B plays */
+        *got = pk_ab.on ? pk_ab.cur + 1 : 0;
+    else if (!strcmp(what, "dv") || !strcmp(what, "lkv")) {   /* the dice moved on: the parts' (or the part locks') */
+        pv_dice_t d;                                 /* rolls again, all added up */
+        pv_dice_get(&d);
+        *got = 0;
+        if (what[0] == 'd')
+            for (i = 0; i < 8; i++)
+                *got += d.dv[i];
+        else
+            for (i = 0; i < PV_NKEYS; i++)
+                *got += d.lkv[i];
+    }
     else if (!strcmp(what, "dirty"))
         *got = pk_dirty;
     else if (!strcmp(what, "brk"))

@@ -483,6 +483,7 @@ static float TOPF[3][3][5];              /* [PV_TOP_*][section]: b0 b1 b2 a1 a2 
 static float top_att, top_rel;           /* the follower: 0.3 ms up, 12 ms down */
 static int time_grain, loop_start, loop_len;
 static float ghost_amt, w_cuts, w_rolls, w_warps, w_cols;
+static volatile uint8_t idle_on;          /* nobody has touched it for a minute while it plays: the ghost plays (pv_ev_idle) */
 static float drive_g, drive_mk, drive_fold;
 static svfc djc;
 static int dj_mode;                      /* 0 off, 1 low-pass, 2 high-pass */
@@ -673,10 +674,69 @@ static void head_speeds(head_t *h)
         h->as = tape * strm * hk;
     }
 }
+/* SUB: a sine under the kicks. Each kick that starts (a slice the bank marks as a kick, from its start: the break
+ * itself, a key, the ghost, a roll's repeat, a ratchet) starts it again at NOTE, from higher up by DROP, and it dies
+ * away over LENGTH. It goes in under the break, so the colours, the echo and the room have it too. A kick played
+ * backwards (REVERSE) has no hit at its start, so it starts none. sb_kick marks it; sub_run plays it from the piece of
+ * the block in which it was marked, so it lands with the kick to the sample. */
+static float sb_ph, sb_a, sb_at, sb_pe, sb_amp;  /* phase (turns), level, the level it goes after, the drop, the kick's */
+static uint8_t sb_go;
+static inline void sb_kick(const pv_brk_t *b, int s, float amp)
+{
+    if (b->kind[s & (PV_NSL - 1)] == PV_KIND_KICK && !rev_now && (fx_on[FX_SUB] || fx_xs[FX_SUB] > 0.002f)) {
+        sb_go = 1;
+        sb_amp = amp;
+    }
+}
+static void sub_run(float *l, float *r, int n)
+{
+    float ph = sb_ph, a = sb_a, at = sb_at, pe = sb_pe, f0, fd, kd, kp, ka, len, drop;
+    int i;
+    if (sb_go) {
+        float d = fx_on[FX_SUB] ? fx_x[FX_SUB] : fx_xs[FX_SUB];
+        sb_go = 0;
+        if (a < 1e-4f)
+            ph = 0.0f;                                     /* from silence: from the sine's zero, no click */
+        at = d * sb_amp * 0.3f;                           /* (some 4 dB under the break, on the Amen) */
+        pe = 1.0f;
+    }
+    if (at < 1e-5f && a < 1e-5f) {
+        sb_ph = sb_a = sb_at = sb_pe = 0.0f;
+        return;
+    }
+    len = fpct(FX_SUB, 1);
+    drop = fpct(FX_SUB, 2);
+    f0 = 41.2034f * f_exp2((float)fint(FX_SUB, 0) * (1.0f / 12.0f)) * ISR;   /* E1 and up: NOTE */
+    fd = f0 * 4.0f * drop;                                 /* up to five times as high at the hit ... */
+    kd = f_exp2(-1.442695f / ((0.025f * f_exp2(5.0f * len)) * SR));          /* LENGTH: 25 ms to 0.8 s */
+    kp = f_exp2(-1.442695f / ((0.006f + 0.05f * drop) * SR));                /* ... falling to NOTE in 6 to 56 ms */
+    ka = f_coef(0.0015f);
+    for (i = 0; i < n; i++) {
+        float y;
+        a += (at - a) * ka;
+        at *= kd;
+        y = f_tanh(1.4f * fsin(ph)) * 1.1f * a;            /* (a little round: a third, 25 dB down) */
+        l[i] += y;
+        r[i] += y;
+        ph += f0 + fd * pe;
+        pe *= kp;
+        if (ph >= 1.0f)
+            ph -= 1.0f;
+    }
+    sb_ph = ph;
+    sb_a = rest(a);
+    sb_at = rest(at);
+    sb_pe = rest(pe);
+}
 static void trig(int bi, int slice, float start, float amp, pan_t pan, float bend, float lpc, int xf)
 {
     head_t *h;
     PROF(10);
+    {                                                      /* a kick from its start: SUB */
+        float d = start - sl_start(&BR[bi], slice), q = sl_unit(&BR[bi]) * 0.25f;
+        if (d < q && d > -q)
+            sb_kick(&BR[bi], slice, amp);
+    }
     for (int i = 0; i < NHEAD; i++)
         if (HD[i].on) {
             HD[i].gt = 0.0f;
@@ -748,6 +808,8 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
         if (d < -half)
             d += (float)b->len;
         if (d < reach && d > -reach) {                     /* near enough to be back on the break's time within the step */
+            if (frac <= 0.0f)
+                sb_kick(b, s, amp);
             h->slice = (uint8_t)s;
             h->unit = u - d;
             h->pant = sl_pan(b, s, 0);
@@ -916,7 +978,7 @@ static int shuffle_of(int s)
  * kept pattern plays it again from there: no new roll. A rule that is locked stays on over a kept pattern as any
  * locked effect does, and still answers its knobs; its time is then the two bars KEEP took, and at their first step
  * everything it remembers is put back as it was there, so its two bars go round too. */
-static inline int is_rule(int fx) { return fx >= FX_JAM && fx <= FX_CHAOS; }
+static inline int is_rule(int fx) { return fx >= FX_JAM && fx <= FX_ROULETTE; }
 /* what the rules remember from step to step */
 typedef struct {
     float ch_x;                          /* CHAOS: the map's value, 0: not begun */
@@ -949,6 +1011,11 @@ static int lock_now(int k);
 static uint8_t dv[8], dvp[8];            /* how often each part of the phrase has been rolled again; before the last edge */
 static uint8_t lkv[PV_NKEYS], lkvp[PV_NKEYS];   /* ... and each key's part lock */
 static uint32_t dp_at;                   /* the step of the last edge */
+/* the dice the app sends (NEW, A/B) and VARY, on their way to the next bar */
+static pv_dice_t dice_pend;
+static volatile uint8_t dice_due;        /* 1: dice_pend lands at the next bar */
+static volatile int16_t dice_pat;        /* ... and PATTERN with it (-1: PATTERN is left as it is) */
+static uint8_t vary_due;                 /* VARY lands at the next bar */
 static void rules_clear(void)                              /* PLAY and RESET: every rule from its beginning */
 {
     memset(&RS, 0, sizeof RS);
@@ -957,6 +1024,7 @@ static void rules_clear(void)                              /* PLAY and RESET: ev
     memset(lkv, 0, sizeof lkv);
     memset(lkvp, 0, sizeof lkvp);
     dp_at = 0;
+    vary_due = 0;
     RS.fx = -1;
     RS.ch_off = -1;
     RS.wk_ph = RS.eu_ph = 0xFF;
@@ -1048,6 +1116,13 @@ static uint16_t life_next(uint16_t c)                      /* a generation on, t
     }
     return (uint16_t)n;
 }
+/* ROULETTE's NEAR: a groove that plays at this tempo within a fifth of its own (the tape runs at the tempo, so a far
+ * one comes in higher or lower) */
+static inline int roul_near(int bi)
+{
+    float q = tempo * 10.0f / (float)BR[bi].bpm10;
+    return q > 0.8f && q < 1.25f;
+}
 /* What the rule plays at this step: the slice; in *bi the section; in *who how it starts (0: as the recording runs,
  * 1: on its hit, 2: on its hit and swung to a side); in *amp how loud. The slice the groove is at and the section in
  * force: the rule changes nothing here. -1: nothing starts, and what sounds runs on. */
@@ -1073,6 +1148,31 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
                     pick++;
             }
             *bi = pick < k->nsec ? k->sec[pick] : k->fill[pick - k->nsec];
+        }
+        *who = 0;
+        break;
+    }
+    case FX_ROULETTE: {                                    /* turn and turn about with another kit's groove */
+        static const uint8_t EV[4] = { 2, 4, 8, 16 };
+        uint32_t every = EV[fint(FX_ROULETTE, 0) & 3], split = (uint32_t)(fint(FX_ROULETTE, 2) % 3);
+        uint32_t span = split == 0u ? 8u : split == 1u ? 4u : 2u;         /* a bar, half a bar, a beat */
+        lane = dice_lane(rng_seed, 0x524C5445u);           /* (the pattern's: PLAY, PATTERN and NEW turn the wheel) */
+        if (!fill_run && ((now / span) & 1u) && dice_hit(lane, span, now / span, rule_p(x))) {   /* leant on: more often */
+            int near = fint(FX_ROULETTE, 1) == 0, n = 0, kk, j, pass, pick;
+            uint32_t r = dice_roll(lane, every, (now >> 3) / every);   /* the other one: a new one every EVERY bars */
+            for (pass = 0; pass < 2 && !n; pass++) {       /* NEAR: played here within a fifth of its tempo; none: ANY */
+                near = near && pass == 0;
+                for (kk = 0; kk < NK; kk++)
+                    for (j = 0; kk != cur_kit && j < KT[kk].nsec; j++)
+                        n += !near || roul_near(KT[kk].sec[j]);
+            }
+            if (n) {
+                pick = (int)(r % (uint32_t)n);
+                for (kk = 0; kk < NK; kk++)
+                    for (j = 0; kk != cur_kit && j < KT[kk].nsec; j++)
+                        if ((!near || roul_near(KT[kk].sec[j])) && pick-- == 0)
+                            *bi = KT[kk].sec[j];
+            }
         }
         *who = 0;
         break;
@@ -1399,6 +1499,38 @@ static void dice_part(void)
     g_cut_slice = g_cut_brk = -1;
     g_cut_left = 0;
 }
+/* NEW, A/B and VARY land on a bar: the dice change there, and the ghost plays the rest of these two bars as if they had
+ * begun with them (the next time the part comes round it is that part's from its first step, as ever) */
+static void dice_land(void)
+{
+    uint32_t sh = ph_shift(), part = run ? (gstep >> 4) & ((1u << (sh - 4u)) - 1u) : 0u, k, lane;
+    int pn;
+    memcpy(dvp, dv, sizeof dvp);                           /* (KEEP, taken in the next two bars, asks what was before */
+    memcpy(lkvp, lkv, sizeof lkvp);                        /* this bar as it was) */
+    dp_at = run ? gstep : 0u;
+    if (dice_due) {
+        seed_rolled = dice_pend.rolled ? dice_pend.rolled : 1u;
+        for (k = 0; k < 8u; k++)
+            dv[k] = dice_pend.dv[k];
+        for (k = 0; k < PV_NKEYS; k++)
+            lkv[k] = dice_pend.lkv[k];
+        if (dice_pat >= 0)
+            pv_val[P_PATTERN] = (int16_t)(dice_pat > 99 ? 99 : dice_pat);
+        dice_due = 0;
+    }
+    if (vary_due) {                                        /* VARY: these two bars and the part locks, rolled again */
+        dv[part & 7u]++;
+        for (k = 0; k < PV_NKEYS; k++)
+            lkv[k]++;
+        vary_due = 0;
+    }
+    pn = ival(P_PATTERN);
+    rng_seed = pn ? pv_pattern_seed(pn) : seed_rolled;
+    if (run) {
+        lane = dice_lane(rng_seed, 0x44524654u);
+        rng = dice_roll(lane, dv[part & 7u], 64u + part) | 1u;
+    }
+}
 static void ghost_step(void)
 {
     float g = ghost_full ? 1.0f : ghost_amt, w = phrase_w(gstep), rest_k;
@@ -1558,6 +1690,34 @@ static int rev_odds(void)
         return 1;
     return dice_hit(dice_lane(rng_seed, 0x52455620u), w, (s / w) & 15u, rule_p(fpct(FX_REVERSE, 2)));
 }
+/* ACCENT: some steps of the two bars thrown: louder, darker, or into the echo. WHICH says which steps may be: any (a
+ * pattern the dice make of the two bars, the same each time round), the groove's kicks, its snares, or the offbeat
+ * eighths; HITS of them are, the dice ranking which first. accent_step marks the step that starts (ac_mask, a bit a
+ * step of the two bars); the colours and the echo's send read the mark at each sample (ac_at). */
+static uint16_t ac_mask;
+static float ac_g = 1.0f, ac_w, ac_lp[2];
+static int ac_cand(int which, const pv_brk_t *b, int slice, uint32_t st)
+{
+    int k = b->kind[slice & (PV_NSL - 1)];
+    return which == 0 ? 1 : which == 1 ? k == PV_KIND_KICK : which == 2 ? k == PV_KIND_SNARE : (int)(st & 1u);
+}
+static void accent_step(uint32_t st, int slice)
+{
+    const pv_brk_t *b = &BR[cur_brk];
+    int which = fint(FX_ACCENT, 1) & 3, hits = fint(FX_ACCENT, 2), n = 0, on = 0;
+    uint32_t lane = dice_lane(rng_seed, 0x41434E54u), me = dice_u16(lane, 0u, st & 15u), k, bit = 1u << (st & 15u);
+    if (!fx_on[FX_ACCENT] && fx_xs[FX_ACCENT] < 0.002f) {
+        ac_mask = 0;
+        return;
+    }
+    if (ac_cand(which, b, slice, st)) {                    /* ranked among the steps that may be */
+        for (k = 0; k < 16u; k++)
+            if (k != (st & 15u) && ac_cand(which, b, slice - (int)(st & 15u) + (int)k, k) && dice_u16(lane, 0u, k) < me)
+                n++;
+        on = n < hits;
+    }
+    ac_mask = (uint16_t)(on ? ac_mask | bit : ac_mask & ~bit);
+}
 static void step_tick(void)
 {
     PROF(11);
@@ -1597,7 +1757,14 @@ static void step_tick(void)
         scene_due = 0;
         pv_ui.scene_gen++;
     }
+    /* ... and the dice with it; KEEP holds what it took, so they wait for it to let go */
+    if ((dice_due || vary_due) && !kept && (!run || (gstep & 7u) == 0u))
+        dice_land();
     section_step();
+    if (run)
+        accent_step(gstep, base_slice());
+    else
+        ac_mask = 0;
     g_act = 0;
     if (run)
         ghost_step();
@@ -1827,6 +1994,8 @@ static void apply(int n)
     sps = SR * 30.0f / tempo;
     inv_sps = 1.0f / sps;
     ghost_amt = plain ? 0.0f : pct(P_GHOST);
+    if (idle_on && ghost_amt < 0.6f)
+        ghost_amt = 0.6f;                                  /* idle: the ghost at 60 at least, until a touch */
     w_cuts = pct(P_CUTS);
     w_rolls = pct(P_ROLLS);
     w_warps = pct(P_WARPS);
@@ -2157,7 +2326,7 @@ static void keys_update(void)
 }
 
 /* ================================================================ events ========================================= */
-enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR };
+enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR, EV_VARY };
 #define EVQ 64u
 /* Two writers, a queue each, so neither waits for the other and there is no lock: [0] the main loop's, [1] the hands'
  * (pv_hand_*: the keys, read in a timer interrupt). The one reader, events() at the start of a block, takes both. */
@@ -2181,6 +2350,8 @@ void pv_ev_wipe(void) { ev_put(0, EV_WIPE, 0, 0, 0); }
 void pv_ev_keep_bars(int i) { ev_put(0, EV_KEEPN, (uint32_t)i, 0, 0); }
 void pv_ev_plain(int on) { ev_put(0, EV_PLAIN, (uint32_t)on, 0, 0); }
 void pv_ev_bar(void) { ev_put(0, EV_BAR, 0, 0, 0); }
+void pv_ev_vary(void) { ev_put(0, EV_VARY, 0, 0, 0); }
+void pv_ev_idle(int on) { idle_on = (uint8_t)(on != 0); }
 void pv_input(const float *in, float gain) { in_bus = in; in_g = gain; }
 void pv_clock(float bpm) { clk_bpm = bpm >= 30.0f && bpm <= 330.0f ? bpm : 0.0f; }
 void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
@@ -2205,6 +2376,21 @@ void pv_ev_reset(const int16_t *v)
 }
 void pv_seed(uint32_t s) { seed_rolled = rng = rng_seed = s ? s : 1u; }
 uint32_t pv_pattern_seed(int n) { return dice_lane(0x50415454u, (uint32_t)n); }
+void pv_dice_get(pv_dice_t *d)                             /* (the main loop: a byte the audio side writes is read whole) */
+{
+    d->rolled = seed_rolled;
+    for (int k = 0; k < 8; k++)
+        d->dv[k] = dv[k];
+    for (int k = 0; k < PV_NKEYS; k++)
+        d->lkv[k] = lkv[k];
+}
+void pv_ev_dice(const pv_dice_t *d, int pattern)
+{
+    dice_due = 0;                                          /* (the audio side never sees it half written: it only reads */
+    dice_pend = *d;                                        /* it while dice_due is set, and that is set last) */
+    dice_pat = (int16_t)pattern;
+    dice_due = 1;
+}
 
 static void lib_clear(void);
 static void ghost_clear(void)
@@ -2231,6 +2417,7 @@ static void do_reset(void)
         for (i = 0; i < P_COUNT; i++)
             pv_val[i] = v[i];
     scene_due = 0;
+    dice_due = 0;                                          /* (NEW or A/B on its way: the scene as saved wins) */
     pv_ui.scene_gen++;
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
@@ -2438,6 +2625,9 @@ static void events(void)
             break;
         case EV_RESET:
             do_reset();
+            break;
+        case EV_VARY:
+            vary_due = (uint8_t)run;                       /* (stopped there is nothing to vary: PLAY starts from the top) */
             break;
         default:
             break;
@@ -3288,6 +3478,33 @@ static void c_octave(float *l, float *r, int n)
     oc_y = rest(y1);
 }
 
+static inline int ac_at(int i) { return (int)((ac_mask >> ((uint32_t)(song0 + (float)i * dsong) & 15u)) & 1u); }
+static void c_accent(float *l, float *r, int n)            /* ACCENT's levels and DARK (its ECHO is the echo's send) */
+{
+    float a = fx_xs[FX_ACCENT], g = ac_g, w = ac_w, z0 = ac_lp[0], z1 = ac_lp[1], c = f_coef(0.001f), kl = 0.082f;
+    int i, kind = fint(FX_ACCENT, 0) % 3;
+    if (a < 0.002f && g > 0.9995f && w < 0.0005f) {
+        ac_g = 1.0f;
+        ac_w = ac_lp[0] = ac_lp[1] = 0.0f;
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        int on = ac_at(i);
+        /* LOUD: up to 2.5 times as loud, the steps between a little softer (a contrast of up to 11 dB); DARK: down to
+         * about 600 Hz and a little louder, a thump; ECHO: into the echo and a little louder */
+        g += ((on ? 1.0f + (kind == 0 ? 1.5f : 0.5f) * a : kind == 0 ? 1.0f - 0.3f * a : 1.0f) - g) * c;
+        w += ((kind == 1 && on ? a : 0.0f) - w) * c;
+        z0 += kl * (l[i] - z0);
+        z1 += kl * (r[i] - z1);
+        l[i] = (l[i] + w * (z0 - l[i])) * g;
+        r[i] = (r[i] + w * (z1 - r[i])) * g;
+    }
+    ac_g = g;
+    ac_w = rest(w);
+    ac_lp[0] = rest(z0);
+    ac_lp[1] = rest(z1);
+}
+
 /* NOISE: hiss, vinyl crackle, bursts on the backbeat or a riser, coloured; RIDE: steady, or only where the drums are */
 static float ns_env, ns1[2], ns2[2], ns_t, ns_ck[2];
 static void c_noise(float *l, float *r, int n)
@@ -3601,6 +3818,7 @@ static void colours(float *l, float *r, int n)
     c_wobble(l, r, n);
     c_unison(l, r, n);
     c_octave(l, r, n);
+    c_accent(l, r, n);
     c_noise(l, r, n);
     c_level(l, r, n);
     /* AGE: duller, and a little hiss */
@@ -3660,17 +3878,18 @@ static void colours(float *l, float *r, int n)
     /* ECHO and the VERB's send */
     {
         float es = fx_on[FX_ECHO] ? 1.0f : 0.0f, vs = fx_on[FX_VERB] ? 1.0f : 0.0f;
+        float ae = fint(FX_ACCENT, 0) % 3 == 2 && ac_mask ? fx_xs[FX_ACCENT] : 0.0f;   /* ACCENT's ECHO: its steps go in */
         float lpc = ec_tone < 0.0f ? 0.93f * f_exp2(ec_tone * 3.5f) + 0.02f : 0.95f;   /* TONE: every repeat, the first too */
         float hpc = ec_tone > 0.0f ? 0.004f + ec_tone * 0.3f : 0.004f;
         float *send = vb_send[vb_cur];
-        int busy = es > 0.0f || ec_send > 0.0005f || ec_quiet < EC_N * 6;
+        int busy = es > 0.0f || ae > 0.002f || ec_send > 0.0005f || ec_quiet < EC_N * 6;
         for (i = 0; i < n; i++) {
             float m = (l[i] + r[i]) * 0.5f;
             vb_in_gain += (vs - vb_in_gain) * 0.003f;
             send[i] = m * vb_in_gain;
             if (!busy)
                 continue;
-            ec_send += (es - ec_send) * 0.003f;
+            ec_send += ((es > 0.0f ? es : ae > 0.0f && ac_at(i) ? ae : 0.0f) - ec_send) * 0.003f;
             ec_acc += m * ec_send;
             if (++ec_cnt >= 4) {                           /* a quarter-rate step of the tape */
                 float x = ec_acc * 0.25f, ta, tb, fb, rp, f, wob;
@@ -3773,6 +3992,7 @@ void pv_main(int n)
             m = 1;
         time_fill(i, m);
         heads(BL, BRt, i, m);
+        sub_run(BL + i, BRt + i, m);
         step_pos += m;
         i += m;
         if (roll_on && step_len > 0) {

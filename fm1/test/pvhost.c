@@ -6,6 +6,9 @@
  * A script is one command a line ('#' starts a comment):
  *   seed N                  the ghost's dice
  *   pseed N                 ... as the firmware's PLAY rolls them: the dice of pattern N (what PATTERN N asks for)
+ *   dice N                  NEW: the dice of pattern N from the next bar, from their first roll
+ *   vary                    VARY: the two bars in play and the part locks rolled again, from the next bar
+ *   dkeep | dback           the dice as they stand kept (as A/B keeps A), and back from the next bar
  *   set NAME VALUE          a panel setting by its name in pv_map.h without the P_ (GHOST, KIT, SECT ...), in display units
  *   fx KEY EFFECT           black key KEY takes the effect (ROLL, WAH ...), with the effect's own defaults
  *   kset KEY NAME VALUE     a setting of the effect on the key, by its name on the screen (RATE, DEPTH ...)
@@ -39,6 +42,7 @@ static const char *const PNAME[P_NGLOBAL] = {
 #undef X
 };
 static int16_t scene[P_COUNT];
+static pv_dice_t dkept;                                    /* dkeep's */
 static FILE *wav, *trace;
 static uint32_t frames;
 static int block = 256, quiet, hands;
@@ -216,6 +220,17 @@ int main(int argc, char **argv)
             pv_seed((uint32_t)strtoul(w[1], 0, 0));
         else if (!strcmp(w[0], "pseed") && nw > 1)           /* as PLAY rolls them: the dice of pattern N */
             pv_seed(pv_pattern_seed(atoi(w[1])));
+        else if (!strcmp(w[0], "dice") && nw > 1) {          /* NEW */
+            pv_dice_t d;
+            memset(&d, 0, sizeof d);
+            d.rolled = pv_pattern_seed(atoi(w[1]));
+            pv_ev_dice(&d, -1);
+        } else if (!strcmp(w[0], "vary"))
+            pv_ev_vary();
+        else if (!strcmp(w[0], "dkeep"))
+            pv_dice_get(&dkept);
+        else if (!strcmp(w[0], "dback"))
+            pv_ev_dice(&dkept, -1);
         else if (!strcmp(w[0], "set") && nw > 2) {
             int id = param(w[1]);
             pv_val[id] = (int16_t)pv_clamp(id, atoi(w[2]));

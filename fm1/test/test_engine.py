@@ -437,7 +437,7 @@ def test_library():
     heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6, (h[2] - AUD_ENV) * 4)))
     print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f} / {ed:.2f}" for d, bd, ed, n in heard[:10]),
           flush=True)
-    say("library", not bad and len(lib) == 38 and lo[0] > -24 and hi[0] < -8,
+    say("library", not bad and len(lib) == 41 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound so that it is heard (at least {AUD_DIFF:.0f} dB "
         f"of difference, {AUD_BANDS} dB in the bands or {AUD_ENV} dB in the level's contour), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
@@ -1221,6 +1221,42 @@ def test_pattern():
     say("pattern", bool(ok), "; ".join(out))
 
 
+def test_vary():
+    """VARY, NEW and A/B's dice (4.3). VARY rolls again the two bars in play from the next bar and leaves the rest of the
+    phrase alone; what it made comes round as the old did. NEW is another pattern from the next bar, as that pattern
+    plays from its own PLAY. The dice kept (A) come back as they were, and the ghost plays what it played then."""
+    out, ok = [], True
+    def go(extra, then, bars, steps):
+        r = Run(start(0, "set GHOST 80\nset COLORS 50\nset DRIFT 0\n" + extra) + then + f"wait {bars * 4 + 1}b\n", block=64)
+        return parts(ghost_rows(r, steps))
+    # PHRASE 4 BARS (two parts, P and Q): VARY in bar 9 (a P) lands on bar 10; from bar 13 the P is another, the Q stays
+    pt = go("set PHRASE 1\npseed 11\n", "", 20, 160)
+    pv = go("set PHRASE 1\npseed 11\n", "wait 34b\nvary\n", 12, 160)
+    same0 = pt[:4] == pv[:4] and pt[4][:8] == pv[4][:8]
+    qkept = pv[5] == pt[5] and pv[7] == pt[7] and pv[9] == pt[9]
+    pnew = pv[6] != pt[6] and pv[6] == pv[8]
+    vary = same0 and qkept and pnew and pt[0] == pt[2] == pt[4] == pt[6]
+    ok &= vary
+    out.append(f"VARY: the bars before it as they were ({same0}), the other part as it was ({qkept}), its own part another "
+               f"that comes round ({pnew}): {vary}")
+    # NEW just before bar 9: from there it is pattern 37 as PLAY rolling 37 plays it, step for step; before, pattern 5's
+    pn = go("set PHRASE 1\npseed 5\n", "wait 31.5b\ndice 37\n", 8, 128)
+    p5 = go("set PHRASE 1\npseed 5\n", "", 16, 128)
+    p37 = go("set PHRASE 1\npseed 37\n", "", 16, 128)
+    new = pn[:4] == p5[:4] and pn[4:8] == p37[4:8] and p5[4] != p37[4]
+    ok &= new
+    out.append(f"NEW: pattern 5's eight bars, then pattern 37's from the bar it landed on, as its own PLAY plays it: {new}")
+    # A/B's dice: two VARYs, kept, a third, back: the ghost plays the kept part again
+    pa = go("set PHRASE 0\npseed 11\n", "wait 15.5b\nvary\nwait 16b\nvary\nwait 8.5b\ndkeep\nwait 7.5b\nvary\nwait 16b\n"
+            "dback\n", 5, 160)
+    four = [pa[0], pa[2], pa[4], pa[6]]
+    pairs = pa[0] == pa[1] and pa[2] == pa[3] and pa[4] == pa[5] and pa[6] == pa[7]
+    back = pairs and len(set(four)) == 4 and pa[8] == pa[9] == pa[4]
+    ok &= back
+    out.append(f"the dice kept after two VARYs come back after a third, and the ghost plays that part again: {back}")
+    say("vary", bool(ok), "; ".join(out))
+
+
 def test_autofill():
     """The fill that comes by itself (the FILL page): at the end of every EVERY bars, SIZE long, CHANCE often, and
     THEN the kit's next groove or another. A kit with no fill: the ghost goes all in for it. The hand's FILL is as it
@@ -1396,9 +1432,136 @@ def test_qa_nofill_tap():
         f"a kit with no fill, FILL tapped six times for a fifth of a step between two steps: the ghost went all in after "
         f"{hit} of the six taps, and on none of the {int((~near).sum())} steps away from them: {outside == 0}")
 
+def test_roulette():
+    """ROULETTE locked on: the bars take turns, this groove's, then another kit's at the same place; the other stays for
+    EVERY bars and the wheel turns after; NEAR takes grooves within a fifth of the tempo; SPLIT BEAT trades beats; let go,
+    the groove is its own again."""
+    out, ok = [], True
+    b = BANK[0]
+    bars = 16
+
+    def other_by_bar(extra, split=8):
+        r = Run(start(0, "fx 1 ROULETTE\n" + extra + "lock 1\n") + f"wait {bars * 4 + 1}b\n")
+        sb = step_brk(r.t, 0, bars * 8)
+        turns = {}
+        for st, bi in sb.items():
+            turns.setdefault(st // split, set()).add(bi)
+        return turns
+
+    t = other_by_bar("kset 1 EVERY 1\n")                    # EVERY 4 BARS (two of its turns), SPLIT BAR
+    own = all(t[i] == {0} for i in range(0, bars, 2) if i in t)
+    oth = [t[i] for i in range(1, bars, 2) if i in t]
+    one = all(len(o) == 1 and 0 not in o and BANK[next(iter(o))].kit != b.kit for o in oth)
+    picks = [next(iter(o)) for o in oth if len(o) == 1]
+    held = all(picks[i] == picks[i + 1] for i in range(0, len(picks) - 1, 2))   # bars 1 and 3, 5 and 7, ... one other
+    near = all(0.8 < round(b.bpm10 / 10) * 10 / BANK[p].bpm10 < 1.25 for p in picks)
+    good = own and one and held and near and len(set(picks)) >= 2 and len(picks) == bars // 2
+    ok &= good
+    out.append(f"bars of its own {own}, the other's bars another kit's groove {one}, held for EVERY {held}, NEAR "
+               f"{near} ({', '.join(BANK[p].name for p in dict.fromkeys(picks))})")
+    t = other_by_bar("kset 1 SPLIT 2\n", split=2)          # SPLIT BEAT: beats take turns
+    beats = all(t[i] == {0} for i in range(0, bars * 4, 2) if i in t) and \
+        all(0 not in t[i] for i in range(1, bars * 4, 2) if i in t)
+    ok &= beats
+    out.append(f"SPLIT BEAT: beats take turns {beats}")
+    r = Run(start(0, "fx 1 ROULETTE\n") + "wait 4b\npad 1 down\nwait 8b\npad 1 up\nwait 8b\n")
+    sb = step_brk(r.t, 32, 40)
+    back = set(sb.values()) == {0}
+    ok &= back
+    out.append(f"let go, its own groove again {back}")
+    say("roulette", bool(ok), "; ".join(out))
+
+
+def test_accent():
+    """ACCENT locked on, LOUD: on the KICKS with HITS 8, the kick steps louder and the rest a little softer; on the
+    DICE with HITS 4, four steps of the two bars louder, the same four each time round; DARK and ECHO change the sound."""
+    out, ok = [], True
+    b = BANK[0]
+    spb = RATE * 60 / round(b.bpm10 / 10)
+    step = spb / 2
+    dry = Run(start(0) + "wait 17b\n").x
+
+    def gains(extra):
+        x = Run(start(0, "fx 1 ACCENT\n" + extra + "lock 1\n") + "wait 17b\n").x
+        return [rms_db(x[int(k * step) + 150:int((k + 1) * step) - 150]) - rms_db(dry[int(k * step) + 150:int((k + 1) * step) - 150])
+                for k in range(2, 34)]
+
+    g = gains("kset 1 WHICH 1\nkset 1 HITS 8\n")
+    up = [d for k, d in zip(range(2, 34), g) if b.kind[k % 16] == 1]
+    rest_ = [d for k, d in zip(range(2, 34), g) if b.kind[k % 16] != 1]
+    lift = float(np.mean(up) - np.mean(rest_))
+    good = lift > 5.0 and -5.0 < float(np.mean(rest_)) < -1.0
+    ok &= good
+    out.append(f"KICKS: the {len(up)} kick steps {lift:+.1f} dB over the other {len(rest_)} ({np.mean(rest_):+.1f} dB against the dry)")
+    g = gains("")
+    lit = [d > 1.5 for d in g]
+    n1, n2 = sum(lit[0:16]), sum(lit[16:32])
+    same = lit[2:16] == lit[18:32]
+    good = 3 <= n1 <= 5 and same
+    ok &= good
+    out.append(f"DICE, HITS 4: {n1} and {n2} steps louder in two rounds, the same ones {same}")
+    say("accent", bool(ok), "; ".join(out))
+
+
+def test_sub():
+    """SUB: a sine under the kicks. Locked on over the Amen, the lows rise where the break's kicks start and fall away
+    between them; it sounds at NOTE; a kick played backwards starts none; let go, it rings out and the break is as it was."""
+    out, ok = [], True
+    b = BANK[0]
+    spb = RATE * 60 / round(b.bpm10 / 10)
+    step, w = spb / 2, int(0.03 * RATE)
+
+    def lows(m, fc=150.0):                                   # zero-phase, a fourth-order slope over fc
+        S = np.fft.rfft(m)
+        f = np.fft.rfftfreq(len(m), 1 / RATE)
+        return np.fft.irfft(S / (1.0 + (f / fc) ** 4), len(m))
+
+    def peak(m):
+        S = np.abs(np.fft.rfft(m * np.hanning(len(m))))
+        f = np.fft.rfftfreq(len(m), 1 / RATE)
+        band = (f > 30) & (f < 120)
+        return float(f[band][np.argmax(S[band])])
+
+    dry = Run(start(0) + "wait 20b\n").x
+    sub = Run(start(0, "fx 1 SUB\nlock 1\n") + "wait 20b\n").x
+    d = (sub - dry).mean(axis=1)
+    dl = lows(d)
+    kick, other = [], []
+    for k in range(2, 38):
+        at = int(round(k * step))
+        e1 = 10 * np.log10((dl[at:at + w] ** 2).mean() + 1e-12)
+        e0 = 10 * np.log10((dl[at - w:at] ** 2).mean() + 1e-12)
+        (kick if b.kind[k % 16] == 1 else other).append(e1 - e0)
+    rise, fall = float(np.mean(kick)), float(np.mean(other))
+    lvl = rms_db(d) - rms_db(dry.mean(axis=1))
+    good = rise > 6 and fall < 0 and -12 < lvl < 0 and np.isfinite(sub).all() and np.abs(sub).max() < 0.98
+    ok &= good
+    out.append(f"locked on: {rise:+.1f} dB at the {len(kick)} kicks' starts, {fall:+.1f} dB at the other {len(other)} "
+               f"slices', {lvl:.1f} dB against the break")
+    f0 = peak(d)
+    f1 = peak((Run(start(0, "fx 1 SUB\nkset 1 NOTE 11\nlock 1\n") + "wait 20b\n").x - dry).mean(axis=1))
+    good = 46 < f0 < 52 and 74 < f1 < 82
+    ok &= good
+    out.append(f"NOTE G at {f0:.1f} Hz (49.0), D sharp at {f1:.1f} Hz (77.8)")
+    rv = Run(start(0, "lock 11\n") + "wait 20b\n").x
+    rs = Run(start(0, "fx 1 SUB\nlock 1\nlock 11\n") + "wait 20b\n").x
+    rd = rms_db((rs - rv).mean(axis=1)) - rms_db(rv.mean(axis=1))
+    ok &= rd < -80
+    out.append(f"with REVERSE locked on too, {rd:.0f} dB of difference")
+    x = Run(start(0, "fx 1 SUB\n") + "wait 4b\npad 1 down\nwait 4b\npad 1 up\nwait 16b\n").x
+    dry = Run(start(0) + "wait 24b\n").x
+    n = min(len(x), len(dry))                                # (three waits round to blocks three times)
+    x, dry = x[:n], dry[:n]
+    tail = corr(x[int(14 * spb):].mean(axis=1), dry[int(14 * spb):].mean(axis=1))
+    held = rms_db((x - dry)[int(4 * spb):int(8 * spb)].mean(axis=1))
+    ok &= tail > 0.99 and held > -40
+    out.append(f"held for a bar it is there ({held:.0f} dB); six beats after letting go the break matches {tail:.3f}")
+    say("sub", bool(ok), "; ".join(out))
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
-         test_pattern, test_autofill, test_blocks, test_pieces, test_idle,
+         test_controls, test_library, test_roulette, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
 
 if __name__ == "__main__":

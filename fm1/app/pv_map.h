@@ -91,11 +91,11 @@
 #define PV_ACTIONS(X) \
     X(A_NONE) X(A_PLAY) X(A_TAPE) X(A_WIPE) X(A_TAP) X(A_KEEP) X(A_FILL) X(A_UNLOCK) X(A_RESET) X(A_SAVE) \
     X(A_PG_PLAY) X(A_PG_GHOST) X(A_PG_FEEL) X(A_PG_SLICE) X(A_PG_TAPE) X(A_SECT_DN) X(A_SECT_UP) \
-    X(A_PLAIN) X(A_KEEPLEN) X(A_SYNC)
+    X(A_PLAIN) X(A_KEEPLEN) X(A_SYNC) X(A_AB) X(A_DICE)
 
 /* The fourteen buttons (plat.h's B_*): what a press does, what holds for as long as the button is down, what a long
  * hold does (PV_HOLD_MS). A button with a "while held" job does its press job on release, and only when nothing was
- * done with it meanwhile. */
+ * done with it meanwhile; so does SAVE (A/B), whose long hold saves: a hold is never a tap first. */
 #define PV_HOLD_MS 600
 #define PV_BUTTONS(X) \
     X(B_PLAY,  "PLAY",  A_PLAY,     A_NONE,  A_NONE,  "Start and stop. Every start rolls new dice, unless the DICE page's PATTERN names one") \
@@ -105,11 +105,11 @@
     X(B_ARP,   "ARP",   A_NONE,     A_FILL,  A_NONE,  "FILL: the kit's fill, from the next eighth note to the bar line; held on, it plays on. A kit with no fill: the ghost goes all in instead. While it is held the knobs are the FILL page: the fill that comes by itself") \
     X(B_FX,    "FX",    A_UNLOCK,   A_NONE,  A_PLAIN, "Every lock lets go, the part locks too. Hold: PLAIN, the bare break: the ghost goes quiet and KEEP lets go, and every knob stays where it is. Hold again, or turn GHOST: the ghost is back") \
     X(B_HOME,  "HOME",  A_PG_PLAY,  A_NONE,  A_RESET, "PLAY page. Hold: RESET, back to the scene as saved: the keys' effects and locks, KEEP let go, the ghost and every tail cleared, the bar starts again") \
-    X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_NONE,  "GHOST page. Again: the DICE page") \
+    X(B_LFO,   "LFO",   A_PG_GHOST, A_NONE,  A_DICE,  "GHOST page. Again: the DICE page. Hold: VARY, the two bars that play and the part locks' beats rolled again from the next bar, the rest of the pattern as it was. Hold it on the DICE page: NEW, a pattern of its own from the next bar. The first of either keeps what played as A (SAVE: back to it)") \
     X(B_ENV,   "ENV",   A_PG_FEEL,  A_NONE,  A_NONE,  "FEEL page") \
     X(B_EDIT,  "EDIT",  A_PG_SLICE, A_NONE,  A_NONE,  "SLICE page") \
     X(B_GLO,   "GLO",   A_PG_TAPE,  A_NONE,  A_NONE,  "TAPE page") \
-    X(B_SAVE,  "SAVE",  A_NONE,     A_NONE,  A_SAVE,  "Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone") \
+    X(B_SAVE,  "SAVE",  A_AB,       A_NONE,  A_SAVE,  "A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone") \
     X(B_OCTDN, "OCT-",  A_SECT_DN,  A_NONE,  A_NONE,  "SECTION: the kit's groove before this one, round to the last. With OCT+: back to A") \
     X(B_OCTUP, "OCT+",  A_SECT_UP,  A_NONE,  A_NONE,  "SECTION: the kit's next groove, round to A. With OCT-: back to A")
 
@@ -196,7 +196,10 @@
     X(FX_MARKOV,  "MARKOV",  "MKV", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT, 100, 1, "the groove re-played by its own habits", "wilder", "It has learnt what follows a kick, a snare and a hat in this groove, and makes up a line of its own from that, each drum taken from the nearest place it is played.") \
     X(FX_EUCLID,  "EUCLID",  "EUC", "RULE",   FAM_ROLL,  1, 4, 8, GH_FULL, 100, 1, "kicks and snares, evenly spaced", "louder", "HITS spread as evenly as they go over STEPS: 3 over 8, 5 over 8, 7 over 16. Each one starts the groove's next kick or snare; STEPS that do not divide the bar turn against it.") \
     X(FX_LIFE,    "LIFE",    "LIF", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT,   0, 0, "ratchets that live and die by a rule", "more hits each", "Sixteen cells, one a step of the two bars. A live cell plays its step twice (harder: three, four times). Every RATE the colony moves on a generation by RULE; one that dies out or stands still starts again.") \
-    X(FX_CHAOS,   "CHAOS",   "CHS", "RULE",   FAM_ROLL,  1, 2, 6, GH_FLAT, 100, 1, "one knob from a tight loop to chaos", "more chaos", "The logistic map picks the slice. Low, it settles on one: a stutter. Further, it flips between two, then four, then never repeats.")
+    X(FX_CHAOS,   "CHAOS",   "CHS", "RULE",   FAM_ROLL,  1, 2, 6, GH_FLAT, 100, 1, "one knob from a tight loop to chaos", "more chaos", "The logistic map picks the slice. Low, it settles on one: a stutter. Further, it flips between two, then four, then never repeats.") \
+    X(FX_ROULETTE, "ROULETTE", "RLT", "RULE", FAM_ROLL,  1, 4, 8, GH_FLAT, 100, 1, "every other bar from another kit", "more often", "Two breaks at once, turn and turn about: a bar of this one, a bar of another kit's groove at the same place, and the wheel picks another every EVERY bars. Lighter pressure lets some of the other's turns go by.") \
+    X(FX_ACCENT,  "ACCENT",  "ACC", "LEVEL",  FAM_COLOR, 1, 4, 8, GH_FULL, 100, 1, "steps thrown louder, dark or echoed", "harder", "An accent lane over the two bars: HITS of the steps WHICH allows, the dice ranking which first, the same each time round, thrown LOUD (up to 2.5 times as loud, the steps between a little softer), DARK (a filter throw) or into the ECHO (with ECHO's own settings).") \
+    X(FX_SUB,     "SUB",     "SUB", "LEVEL",  FAM_COLOR, 1, 2, 4, GH_FULL, 100, 1, "a sine under every kick, tuned", "louder", "Each kick that starts, the break's own, a key's, the ghost's or a roll's repeat, starts it again, as an 808 under the break. NOTE tunes it to the song. It goes in under the colours, the echo and the room. Headphones or speakers: the FM-1's own speaker plays nothing that low.")
 
 /* The effects' settings: at most three each, on K1 to K3 while the key is held. */
 #define PV_BARS6 "8 BARS|4 BARS|2 BARS|1 BAR|1/2|1/4"
@@ -314,7 +317,16 @@
     X(FX_LIFE,    2, "RATE",     PK_LIST,   0,   3,   1, "2 BARS|1 BAR|1/2|1/4", "how often the colony moves on a generation") \
     X(FX_CHAOS,   0, "CHAOS",    PK_PCT,    0, 100,  35, "", "one slice (0), two, four, then no pattern at all") \
     X(FX_CHAOS,   1, "SPAN",     PK_LIST,   0,   3,   1, "1/4|1/2|1 BAR|2 BARS", "the stretch of the groove it picks from, around where the groove is") \
-    X(FX_CHAOS,   2, "SIZE",     PK_LIST,   0,   1,   0, "1/8|1/4", "how long each pick lasts")
+    X(FX_CHAOS,   2, "SIZE",     PK_LIST,   0,   1,   0, "1/8|1/4", "how long each pick lasts") \
+    X(FX_ROULETTE, 0, "EVERY",   PK_LIST,   0,   3,   2, "2 BARS|4 BARS|8 BARS|16 BARS", "how long the other break stays before the wheel picks another") \
+    X(FX_ROULETTE, 1, "FROM",    PK_LIST,   0,   1,   0, "NEAR|ANY", "a groove near this tempo (it plays at this tempo, so a far one comes in higher or lower), or any other kit's") \
+    X(FX_ROULETTE, 2, "SPLIT",   PK_LIST,   0,   2,   0, "BAR|HALF|BEAT", "a bar each, half a bar each, or a beat each") \
+    X(FX_ACCENT,  0, "KIND",     PK_LIST,   0,   2,   0, "LOUD|DARK|ECHO", "what an accent does: louder (the rest softer), darker (a filter throw), or into the echo, with ECHO's settings") \
+    X(FX_ACCENT,  1, "WHICH",    PK_LIST,   0,   3,   0, "DICE|KICKS|SNARES|OFFBEAT", "the steps it may take: any (a pattern of the dice's), the groove's kicks, its snares, or the offbeat eighths") \
+    X(FX_ACCENT,  2, "HITS",     PK_NUM,    1,   8,   4, "", "how many of those steps in the two bars, the dice ranking which first") \
+    X(FX_SUB,     0, "NOTE",     PK_LIST,   0,  11,   3, "E|F|F#|G|G#|A|A#|B|C|C#|D|D#", "its note, from E (41 Hz) up to D sharp (78 Hz): G for a song in G or C, D for one in D") \
+    X(FX_SUB,     1, "LENGTH",   PK_PCT,    0, 100,  50, "", "how long it rings: a short thump (0) to a boom of a second or more (100)") \
+    X(FX_SUB,     2, "DROP",     PK_PCT,    0, 100,  30, "", "how far above NOTE each one starts and falls from: a plain sine (0), a punch, a long dive (100)")
 
 /* What the black keys hold until a scene says otherwise: the tape and the cuts under the eight keys that feel
  * pressure, the throws and the switch on the three that do not. */

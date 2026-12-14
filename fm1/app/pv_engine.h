@@ -143,3 +143,17 @@ extern volatile pv_ui_t pv_ui;
  * PATTERN at n they are pv_pattern_seed(n), whatever was rolled. PLAY and RESET start them from the top again. */
 void pv_seed(uint32_t s);
 uint32_t pv_pattern_seed(int n);
+/* The dice as they stand, to keep and to bring back (A/B, NEW): the seed PLAY rolled, and how often DRIFT (or VARY)
+ * has rolled each part of the phrase and each key's part lock again. */
+typedef struct {
+    uint32_t rolled;
+    uint8_t dv[8], lkv[PV_NKEYS];
+} pv_dice_t;
+void pv_dice_get(pv_dice_t *d);
+/* These dice from the next bar on (at once when stopped), with a scene on its way if there is one; pattern >= 0: and
+ * PATTERN at that number with them. The ghost takes them at that bar, as if the two bars had begun with them. */
+void pv_ev_dice(const pv_dice_t *d, int pattern);
+/* VARY: at the next bar, the two bars of the phrase in play and every key's part lock are rolled again (the rest of
+ * the phrase stays), and the ghost takes them at once */
+void pv_ev_vary(void);
+void pv_ev_idle(int on);                       /* 1: the ghost plays at 60 at least (the app: a minute untouched) */

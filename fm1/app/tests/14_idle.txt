@@ -1,0 +1,44 @@
+# PIKOVIBE FM-1 in the host simulator: idle. A minute with no touch while it plays, the ghost plays (at 60 at least);
+# any touch gives it back. Stopped, nothing happens: it never starts a sound by itself.
+wait 700
+master 4096
+listen
+# scene 16, BLANK: no ghost
+turn PRESET 15
+wait 300
+expect scene 16
+expect v.GHOST 0
+tap PLAY
+wait 3000
+expect run 1
+expect ghost_marks 0
+expect idle 0
+# a minute untouched: the ghost comes in
+wait 58000
+expect idle 1
+said IDLE THE GHOST PLAYS
+wait 3000
+expect ghost_marks >0
+shot idle.png
+# a touch: the ghost is the scene's again (none), and two bars later its marks are gone
+tap LFO
+wait 50
+expect idle 0
+expect v.GHOST 0
+wait 3200
+expect ghost_marks 0
+# a key is a touch too: idle again a minute later, a white key ends it
+wait 61000
+expect idle 1
+key w1 down 100
+wait 80
+key w1 up
+wait 50
+expect idle 0
+# stopped: a minute and more, nothing
+tap PLAY
+wait 200
+expect run 0
+wait 65000
+expect idle 0
+expect run 0

@@ -1,0 +1,178 @@
+# PIKOVIBE FM-1 4.3: A/B, and the dice's VARY and NEW. SAVE tapped keeps what plays as A and goes on with B; tapped
+# again it brings A back on the next bar, and again B as it was left: every setting and the dice (the pattern PLAY
+# rolled, and how far VARY and DRIFT have moved it). LFO held: VARY, the two bars in play and the part locks' beats
+# rolled again from the next bar; held on the DICE page: NEW, another pattern from the next bar, from its first roll.
+# The first VARY or NEW keeps A by itself, so one tap of SAVE takes it back. KEEP holds the dice until it lets go.
+# Scene 16 (BLANK), the Amen at 165 (a bar is 1455 ms), GHOST all the way up, DRIFT 0: only VARY moves the dice here.
+wait 700
+master 4096
+listen
+turn PRESET 15 20
+expect scene 16
+turn K1 100 60
+expect v.GHOST 100
+tap LFO
+tap LFO
+expect page 7
+turn K2 -25
+expect v.DRIFT 0
+tap HOME
+expect page 1
+expect ab 0
+# stopped there is nothing to vary (PLAY starts the dice from the top): it says so, and the page is where it was
+press LFO
+wait 700
+release LFO
+said VARY WHILE IT PLAYS
+expect page 1
+expect ab 0
+# PLAY rolls pattern 69 (the simulator's dice are the same every run)
+tap PLAY
+wait 300
+expect run 1
+expect pattern 69
+expect dv 0
+expect lkv 0
+# VARY: LFO's press turned the page to GHOST, its hold turns it back. A is kept by itself, B plays, and at the next
+# bar the two bars in play (one roll more) and every key's part lock (eleven) move on
+press LFO
+wait 700
+release LFO
+said VARY SAVE: BACK TO A
+expect page 1
+expect ab 2
+expect pattern 69
+expect dv 0
+wait 1500
+expect dv 1
+expect lkv 11
+shot vary.png
+# again, a bar later: one more
+press LFO
+wait 700
+release LFO
+said VARY NEXT BAR
+wait 1500
+expect dv 2
+expect lkv 22
+# under KEEP the dice wait: KEEP plays what it took, and VARY lands on the bar after SEQ lets it go
+tap SEQ
+wait 100
+expect keep 1
+press LFO
+wait 700
+release LFO
+said VARY AFTER KEEP
+wait 3000
+expect dv 2
+tap SEQ
+wait 100
+expect keep 0
+wait 1500
+expect dv 3
+expect lkv 33
+# B has a setting of its own: DRIVE 50
+turn K3 30
+expect v.DRIVE 50
+# SAVE tapped: A on the next bar, DRIVE and the dice as A had them; the scene's line says A
+tap SAVE
+said A NEXT BAR
+expect ab 1
+wait 1500
+expect v.DRIVE 20
+expect dv 0
+expect lkv 0
+expect pattern 69
+shot ab_a.png
+# and B again, as it was left
+tap SAVE
+said B NEXT BAR
+expect ab 2
+wait 1500
+expect v.DRIVE 50
+expect dv 3
+expect lkv 33
+# and A
+tap SAVE
+said A NEXT BAR
+expect ab 1
+wait 1500
+expect v.DRIVE 20
+# NEW on the DICE page: pattern 56 from the next bar, from its first roll; the page stays the DICE page
+tap LFO
+tap LFO
+expect page 7
+press LFO
+wait 700
+release LFO
+said NEW DICE 56
+expect page 7
+expect pattern 56
+expect v.PATTERN 0
+wait 1500
+expect dv 0
+expect ghost_marks >0
+shot newdice.png
+# that was A's: B is as it was left
+tap SAVE
+said B NEXT BAR
+wait 1500
+expect ab 2
+expect pattern 69
+expect dv 3
+expect v.DRIVE 50
+# hold SAVE: B is the scene now; A/B goes on (a hold is never a tap first)
+press SAVE
+wait 700
+release SAVE
+expect s.DRIVE 50
+expect dirty 0
+expect ab 2
+# PATTERN names its dice (K1 right from NEW keeps 69): NEW names others, 96, on the next bar
+turn K1 1
+expect v.PATTERN 69
+press LFO
+wait 700
+release LFO
+said NEW DICE 96
+wait 1500
+expect v.PATTERN 96
+expect pattern 96
+expect dirty 1
+# RESET: the scene as saved, A/B forgotten
+press HOME
+wait 700
+release HOME
+wait 100
+expect ab 0
+expect v.PATTERN 0
+expect v.DRIVE 50
+# stopped, NEW sets the dice the next PLAY plays (no new roll): 20; it keeps A as well
+tap PLAY
+wait 200
+expect run 0
+tap LFO
+tap LFO
+expect page 7
+press LFO
+wait 700
+release LFO
+said NEW DICE 20
+expect ab 2
+tap PLAY
+wait 300
+expect run 1
+expect pattern 20
+# a second tap before the bar (early in the first bar, so the bar can't land between): the bar first
+tap SAVE
+said A NEXT BAR
+tap SAVE
+said A/B AFTER THE BAR
+expect ab 1
+wait 1600
+expect ab 1
+# another scene forgets A/B
+turn PRESET -1
+wait 1600
+expect scene 15
+expect ab 0

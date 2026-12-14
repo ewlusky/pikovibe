@@ -164,12 +164,13 @@ expect scene 1
 expect v.GHOST 25
 expect v.TEMPO 165
 expect v.CUTS 60
-# SAVE: a tap saves nothing (it says HOLD IT), a hold saves
+# SAVE: a tap saves nothing (it keeps A for A/B), a hold saves
 turn K1 15
 expect v.GHOST 40
 expect dirty 1
 expect s.GHOST 25
 tap SAVE
+expect ab 2
 expect dirty 1
 expect s.GHOST 25
 press SAVE
