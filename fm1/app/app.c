@@ -298,6 +298,8 @@ static struct {
     uint32_t dice;
     const char *hint_was;                /* the hint the foot last showed */
     uint32_t sta_t, poll_t24, gap_max, gap_t, gap_show;
+    uint32_t touch_ms;                   /* the last touch: a key, a button, a knob, a MIDI note */
+    uint8_t idle;                        /* a minute untouched while it plays: the ghost plays (pv_ev_idle) */
     uint32_t h_head, h_cell[16], h_steps, h_pads, h_tabs, h_knob, h_tape, h_sta, h_stb;
 } pk_ui;
 
@@ -308,6 +310,7 @@ static struct {
     volatile uint16_t pads;              /* the black keys my fingers hold (not the locked, not the ghost's) */
     volatile int8_t pad;                 /* the black key held last: the knobs are its; -1 none */
     volatile uint8_t on;                 /* the interrupt reads the keys (0: it stands down) */
+    volatile uint8_t touched;            /* a key went down or up since the main loop last looked */
 } pk_k;
 
 static const uint8_t PK_WK[16] = PLAT_WHITE_KEYS, PK_BK[PV_NKEYS] = PLAT_BLACK_KEYS;
@@ -1170,6 +1173,8 @@ void app_tick(void)
     was = pk_k.keys;
     if (keys == was && !pk_k.pads)
         return;                                      /* (nothing moved and no key to weigh: most ticks) */
+    if (keys != was)
+        pk_k.touched = 1;
     for (i = 0; i < 16u; i++) {                      /* the white keys: the slices */
         uint32_t k = PK_WK[i], bit = 1u << k;
         if ((keys & bit) && !(was & bit)) {
@@ -1301,6 +1306,7 @@ static void pk_midi(void)
             down = 0;
         else
             continue;
+        pk_ui.touch_ms = plat_ms();                  /* (a note is a touch: the idle ghost leaves it to the player) */
         if (d1 >= 36u && d1 < 52u) {
             pv_ev_key((int)d1 - 36, down, (int)d2);
             if (down)
@@ -1459,11 +1465,18 @@ static void pk_input(uint32_t now)
     if (gap > pk_ui.gap_max)
         pk_ui.gap_max = gap;                         /* the longest the buttons and knobs went unread (the keys do
                                                       * not wait here: app_tick) */
-    pk_buttons(plat_buttons(), now);
+    i = plat_buttons();
+    if (i != pk_ui.btn || pk_k.touched) {
+        pk_k.touched = 0;
+        pk_ui.touch_ms = now;
+    }
+    pk_buttons(i, now);
     pk_midi();
     for (i = 0; i < PK_NKNOB; i++)
-        if ((e = plat_enc(PK_KNOB[i].enc)) != 0)
+        if ((e = plat_enc(PK_KNOB[i].enc)) != 0) {
+            pk_ui.touch_ms = now;
             pk_turn(i, e, now);
+        }
     pk_track();
     pk_leds(now);
 }
@@ -2082,6 +2095,22 @@ void app_ui_init(void)
     pk_ui.all = 1;
 }
 
+#ifndef PK_HOST_CLOCK
+/* Idle: a minute with no touch while it plays (and no MIDI clock leads it), the ghost plays, at 60 at least; any touch
+ * gives it back. Stopped, nothing happens: it never starts a sound by itself. */
+#define PK_IDLE_MS 60000u
+static void pk_idle(uint32_t now)
+{
+    uint8_t idle = (uint8_t)(pv_ui.run && !pk_ui.ck_n && now - pk_ui.touch_ms > PK_IDLE_MS);
+    if (idle == pk_ui.idle)
+        return;
+    pk_ui.idle = idle;
+    pv_ev_idle(idle);
+    if (idle)
+        app_say("IDLE", "THE GHOST PLAYS");
+}
+#endif
+
 void app_frame(void)
 {
     uint32_t now = plat_ms();
@@ -2090,6 +2119,9 @@ void app_frame(void)
                                                       * headphones, or a jack not read yet: stereo */
 #endif
     pk_input(now);
+#ifndef PK_HOST_CLOCK
+    pk_idle(now);
+#endif
     pk_watch(now);
     pk_speak(now);
     pk_draw(now);
@@ -2101,6 +2133,9 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
 {
     memset(&pk_ui, 0, sizeof pk_ui);
     memset(&pk_ab, 0, sizeof pk_ab);
+#ifndef PK_HOST_CLOCK
+    pv_ev_idle(0);
+#endif
     pk_k.on = 0;
     pk_k.keys = 0;
     pk_k.pads = 0;
@@ -2211,6 +2246,8 @@ int app_expect(const char *what, int *got)
         *got = pv_val[P_PATTERN] ? pv_val[P_PATTERN] : pk_ui.pat;
     else if (!strcmp(what, "scene"))
         *got = pk_s.cur + 1;
+    else if (!strcmp(what, "idle"))                  /* the idle ghost plays */
+        *got = pk_ui.idle;
     else if (!strcmp(what, "ab"))                    /* A/B: 0 none, 1 A plays, 2 B plays */
         *got = pk_ab.on ? pk_ab.cur + 1 : 0;
     else if (!strcmp(what, "dv") || !strcmp(what, "lkv")) {   /* the dice moved on: the parts' (or the part locks') */

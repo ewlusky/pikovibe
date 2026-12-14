@@ -16,7 +16,7 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.3 (the change list is at the end): A/B on a tap of SAVE, VARY and NEW for the dice, and SUB, a
+This is version 4.3 (the change list is at the end): A/B on a tap of SAVE, VARY and NEW for the dice, an idle ghost, and SUB, a
 sine under every kick. Since 4.2, the cymbals' air rebuilt over every part kept at a low rate, a
 voice of its own for the FM-1's built-in speaker, stereo by the kind of each slice on headphones, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
 sound so that it is heard (a test turns every one of the 117 and listens); the long holds have jobs of their own:
@@ -531,6 +531,8 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   (E to D sharp, 41 to 78 Hz), LENGTH runs from a thump to a boom of a second, DROP from a plain sine to a long dive;
   leaning on the key makes it louder. It goes in under the colours, the echo and the room. On headphones or speakers:
   the FM-1's own speaker plays nothing that low.
+- **Idle.** A minute with no touch while it plays (and no MIDI clock leading it), the ghost comes in, at 60 at least;
+  any key, button, knob or MIDI note gives it back. Stopped, it waits: it never starts a sound by itself.
 - The speaker's voice takes less time (the same sound, bit for bit, as FMLOOP 2.2.1's).
 
 ## Changes in 4.2.1

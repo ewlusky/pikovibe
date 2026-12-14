@@ -156,3 +156,4 @@ void pv_ev_dice(const pv_dice_t *d, int pattern);
 /* VARY: at the next bar, the two bars of the phrase in play and every key's part lock are rolled again (the rest of
  * the phrase stays), and the ghost takes them at once */
 void pv_ev_vary(void);
+void pv_ev_idle(int on);                       /* 1: the ghost plays at 60 at least (the app: a minute untouched) */

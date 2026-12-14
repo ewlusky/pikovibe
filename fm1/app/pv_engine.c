@@ -483,6 +483,7 @@ static float TOPF[3][3][5];              /* [PV_TOP_*][section]: b0 b1 b2 a1 a2 
 static float top_att, top_rel;           /* the follower: 0.3 ms up, 12 ms down */
 static int time_grain, loop_start, loop_len;
 static float ghost_amt, w_cuts, w_rolls, w_warps, w_cols;
+static volatile uint8_t idle_on;          /* nobody has touched it for a minute while it plays: the ghost plays (pv_ev_idle) */
 static float drive_g, drive_mk, drive_fold;
 static svfc djc;
 static int dj_mode;                      /* 0 off, 1 low-pass, 2 high-pass */
@@ -1929,6 +1930,8 @@ static void apply(int n)
     sps = SR * 30.0f / tempo;
     inv_sps = 1.0f / sps;
     ghost_amt = plain ? 0.0f : pct(P_GHOST);
+    if (idle_on && ghost_amt < 0.6f)
+        ghost_amt = 0.6f;                                  /* idle: the ghost at 60 at least, until a touch */
     w_cuts = pct(P_CUTS);
     w_rolls = pct(P_ROLLS);
     w_warps = pct(P_WARPS);
@@ -2284,6 +2287,7 @@ void pv_ev_keep_bars(int i) { ev_put(0, EV_KEEPN, (uint32_t)i, 0, 0); }
 void pv_ev_plain(int on) { ev_put(0, EV_PLAIN, (uint32_t)on, 0, 0); }
 void pv_ev_bar(void) { ev_put(0, EV_BAR, 0, 0, 0); }
 void pv_ev_vary(void) { ev_put(0, EV_VARY, 0, 0, 0); }
+void pv_ev_idle(int on) { idle_on = (uint8_t)(on != 0); }
 void pv_input(const float *in, float gain) { in_bus = in; in_g = gain; }
 void pv_clock(float bpm) { clk_bpm = bpm >= 30.0f && bpm <= 330.0f ? bpm : 0.0f; }
 void pv_hand_key(int slice, int down, int vel) { ev_put(1, EV_KEY, (uint32_t)slice, (uint32_t)down, (uint32_t)vel); }
