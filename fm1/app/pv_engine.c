@@ -996,7 +996,7 @@ static int shuffle_of(int s)
  * kept pattern plays it again from there: no new roll. A rule that is locked stays on over a kept pattern as any
  * locked effect does, and still answers its knobs; its time is then the two bars KEEP took, and at their first step
  * everything it remembers is put back as it was there, so its two bars go round too. */
-static inline int is_rule(int fx) { return fx >= FX_JAM && fx <= FX_ROULETTE; }
+static inline int is_rule(int fx) { return (fx >= FX_JAM && fx <= FX_ROULETTE) || fx == FX_SWAP; }
 /* what the rules remember from step to step */
 typedef struct {
     float ch_x;                          /* CHAOS: the map's value, 0: not begun */
@@ -1193,6 +1193,30 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
             }
         }
         *who = 0;
+        break;
+    }
+    case FX_SWAP: {                                        /* PART from another kit's groove, at its nearest place */
+        int part = fint(FX_SWAP, 0) % 3, want = part == 2 ? b->kind[s] : part == 1 ? PV_KIND_SNARE : PV_KIND_KICK;
+        int kk = (cur_kit + fint(FX_SWAP, 1)) % NK, g = fint(FX_SWAP, 2), ob, d;   /* (ALL: each hit for its own kind) */
+        const pv_kit_t *ok = kit_at(kk);
+        lane = rule_lane(0x53574150u);
+        *who = 1;
+        if (fill_run || b->kind[s] != want || kk == cur_kit || !dice_hit(lane, 1u, now, rule_p(x)))
+            break;
+        g = g ? g - 1 : cur_sect;
+        ob = ok->sec[g < ok->nsec ? g : ok->nsec - 1];
+        for (d = 0; d <= 8; d++) {
+            if (brk_at(ob)->kind[(s + d) & 15] == want) {
+                t = (s + d) & 15;
+                *bi = ob;
+                break;
+            }
+            if (brk_at(ob)->kind[(s + 16 - d) & 15] == want) {
+                t = (s + 16 - d) & 15;
+                *bi = ob;
+                break;
+            }
+        }
         break;
     }
     case FX_WALK: {                                        /* the groove from a little earlier or later, a step at a time */

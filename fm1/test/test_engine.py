@@ -437,7 +437,7 @@ def test_library():
     heard.sort(key=lambda h: (min(h[0] - AUD_DIFF, (h[1] - AUD_BANDS) * 6, (h[2] - AUD_ENV) * 4)))
     print("      the least heard settings: " + ", ".join(f"{n} {d:.1f} dB / {bd:.2f} / {ed:.2f}" for d, bd, ed, n in heard[:10]),
           flush=True)
-    say("library", not bad and len(lib) == 41 and lo[0] > -24 and hi[0] < -8,
+    say("library", not bad and len(lib) == 42 and lo[0] > -24 and hi[0] < -8,
         f"{len(lib)} effects and their {nsets} settings each change the sound so that it is heard (at least {AUD_DIFF:.0f} dB "
         f"of difference, {AUD_BANDS} dB in the bands or {AUD_ENV} dB in the level's contour), held levels from {lo[0]:.1f} dB ({lo[1]}) to {hi[0]:.1f} dB ({hi[1]}), "
         f"the groove comes back after every one" + ("; " + "; ".join(bad) if bad else ""))
@@ -1472,6 +1472,57 @@ def test_roulette():
     say("roulette", bool(ok), "; ".join(out))
 
 
+def test_swap():
+    """SWAP locked on: the groove plays on and its kicks come from another kit's groove (KIT counts on from this one,
+    GROOVE SAME the one with this groove's letter), each from the nearest place it plays a kick, and the steps between
+    are its own; SNARE swaps the snares and leaves the kicks; ALL swaps every hit for one of its own kind; leaning
+    lighter swaps fewer; let go, the groove is its own again."""
+    out, ok = [], True
+    b = BANK[0]
+    KICK, SNARE = 1, 2                                       # pv_bank.h PV_KIND_*
+
+    def plays(extra, lo=2, hi=34, hold=""):
+        go = hold or "lock 1\nwait 17b\n"
+        return step_brk(Run(start(0, "fx 1 SWAP\n" + extra) + go).t, lo, hi)
+
+    def as_wanted(sb, other, swap):
+        return bool(sb) and all(bi == (other if swap(b.kind[st % 16]) else 0) for st, bi in sb.items())
+
+    def has(bi, kind):
+        return kind in BANK[bi].kind
+
+    k1 = KITS[(b.kit + 1) % len(KITS)].sec[0]
+    good = as_wanted(plays(""), k1, lambda k: k == KICK)
+    ok &= good
+    out.append(f"kicks from {BANK[k1].name}, the rest its own: {good}")
+    good = as_wanted(plays("kset 1 PART 1\n"), k1, lambda k: k == SNARE)
+    ok &= good
+    out.append(f"SNARE: the snares, the kicks its own: {good}")
+    good = as_wanted(plays("kset 1 PART 2\n"), k1, lambda k: has(k1, k))
+    ok &= good
+    out.append(f"ALL: every hit that groove has a kind of: {good}")
+    k2 = KITS[(b.kit + 2) % len(KITS)].sec[0]
+    good = as_wanted(plays("kset 1 KIT 2\n"), k2, lambda k: k == KICK)
+    ok &= good
+    out.append(f"KIT 2: from {BANK[k2].name}: {good}")
+    kb = KITS[(b.kit + 1) % len(KITS)]
+    gb = kb.sec[min(1, kb.nsec - 1)]
+    good = as_wanted(plays("kset 1 GROOVE 2\n"), gb, lambda k: k == KICK)
+    ok &= good
+    out.append(f"GROOVE B: from its groove B: {good}")
+    sb = plays("", 6, 34, "wait 2b\npad 1 down 20\nwait 16b\npad 1 up\nwait 1b\n")   # (held from step 4 to 36)
+    kicks = [st for st in sb if b.kind[st % 16] == KICK]
+    swapped = sum(sb[st] == k1 for st in kicks)
+    light = 0 < swapped < len(kicks) and all(sb[st] == 0 for st in sb if b.kind[st % 16] != KICK)
+    ok &= light
+    out.append(f"leant on lightly: {swapped} of {len(kicks)} kicks swapped: {light}")
+    r = Run(start(0, "fx 1 SWAP\n") + "wait 4b\npad 1 down\nwait 8b\npad 1 up\nwait 8b\n")
+    back = set(step_brk(r.t, 32, 40).values()) == {0}
+    ok &= back
+    out.append(f"let go, its own groove again {back}")
+    say("swap", bool(ok), "; ".join(out))
+
+
 def test_accent():
     """ACCENT locked on, LOUD: on the KICKS with HITS 8, the kick steps louder and the rest a little softer; on the
     DICE with HITS 4, four steps of the two bars louder, the same four each time round; DARK and ECHO change the sound."""
@@ -1670,7 +1721,7 @@ def test_learn():
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_roulette, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_controls, test_library, test_roulette, test_swap, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours, test_learn]
 

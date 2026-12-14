@@ -199,7 +199,8 @@
     X(FX_CHAOS,   "CHAOS",   "CHS", "RULE",   FAM_ROLL,  1, 2, 6, GH_FLAT, 100, 1, "one knob from a tight loop to chaos", "more chaos", "The logistic map picks the slice. Low, it settles on one: a stutter. Further, it flips between two, then four, then never repeats.") \
     X(FX_ROULETTE, "ROULETTE", "RLT", "RULE", FAM_ROLL,  1, 4, 8, GH_FLAT, 100, 1, "every other bar from another kit", "more often", "Two breaks at once, turn and turn about: a bar of this one, a bar of another kit's groove at the same place, and the wheel picks another every EVERY bars. Lighter pressure lets some of the other's turns go by.") \
     X(FX_ACCENT,  "ACCENT",  "ACC", "LEVEL",  FAM_COLOR, 1, 4, 8, GH_FULL, 100, 1, "steps thrown louder, dark or echoed", "harder", "An accent lane over the two bars: HITS of the steps WHICH allows, the dice ranking which first, the same each time round, thrown LOUD (up to 2.5 times as loud, the steps between a little softer), DARK (a filter throw) or into the ECHO (with ECHO's own settings).") \
-    X(FX_SUB,     "SUB",     "SUB", "LEVEL",  FAM_COLOR, 1, 2, 4, GH_FULL, 100, 1, "a sine under every kick, tuned", "louder", "Each kick that starts, the break's own, a key's, the ghost's or a roll's repeat, starts it again, as an 808 under the break. NOTE tunes it to the song. It goes in under the colours, the echo and the room. Headphones or speakers: the FM-1's own speaker plays nothing that low.")
+    X(FX_SUB,     "SUB",     "SUB", "LEVEL",  FAM_COLOR, 1, 2, 4, GH_FULL, 100, 1, "a sine under every kick, tuned", "louder", "Each kick that starts, the break's own, a key's, the ghost's or a roll's repeat, starts it again, as an 808 under the break. NOTE tunes it to the song. It goes in under the colours, the echo and the room. Headphones or speakers: the FM-1's own speaker plays nothing that low.") \
+    X(FX_SWAP,    "SWAP",    "SWA", "RULE",   FAM_ROLL,  1, 4, 8, GH_FLAT, 100, 1, "one drum from another kit", "more of its hits", "A kit made of the parts of others, as on a drum machine's parts page: the groove plays on, and every KICK (or SNARE) in it is that drum from another kit, from the nearest place that kit's groove plays it. ALL swaps every hit, each for its own kind: this groove's rhythm in the other kit's sounds. KIT counts on from this one, GROOVE picks which of its grooves. Lighter pressure swaps some of the hits, by the pattern's dice.")
 
 /* The effects' settings: at most three each, on K1 to K3 while the key is held. */
 #define PV_BARS6 "8 BARS|4 BARS|2 BARS|1 BAR|1/2|1/4"
@@ -326,7 +327,10 @@
     X(FX_ACCENT,  2, "HITS",     PK_NUM,    1,   8,   4, "", "how many of those steps in the two bars, the dice ranking which first") \
     X(FX_SUB,     0, "NOTE",     PK_LIST,   0,  11,   3, "E|F|F#|G|G#|A|A#|B|C|C#|D|D#", "its note, from E (41 Hz) up to D sharp (78 Hz): G for a song in G or C, D for one in D") \
     X(FX_SUB,     1, "LENGTH",   PK_PCT,    0, 100,  50, "", "how long it rings: a short thump (0) to a boom of a second or more (100)") \
-    X(FX_SUB,     2, "DROP",     PK_PCT,    0, 100,  30, "", "how far above NOTE each one starts and falls from: a plain sine (0), a punch, a long dive (100)")
+    X(FX_SUB,     2, "DROP",     PK_PCT,    0, 100,  30, "", "how far above NOTE each one starts and falls from: a plain sine (0), a punch, a long dive (100)") \
+    X(FX_SWAP,    0, "PART",     PK_LIST,   0,   2,   0, "KICK|SNARE|ALL", "which drum comes from the other kit, or ALL of them, each hit for one of its own kind") \
+    X(FX_SWAP,    1, "KIT",      PK_NUM,    1,   8,   1, "", "which kit it comes from, counted on from this one: 1 the next, 2 the one after it, and round again past the last") \
+    X(FX_SWAP,    2, "GROOVE",   PK_LIST,   0,   4,   0, "SAME|A|B|C|D", "which of that kit's grooves: the one with this groove's letter, or A to D (a kit with fewer, its last)")
 
 /* What the black keys hold until a scene says otherwise: the tape and the cuts under the eight keys that feel
  * pressure, the throws and the switch on the three that do not. */
