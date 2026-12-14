@@ -92,7 +92,7 @@ static int yw_dir_write(int c, uint32_t len)
     if (plat_data_erase(at) || plat_data_write(at + (uint32_t)sizeof h, yw_dir + sizeof h, len) ||
         plat_data_write(at, yw_dir, (uint32_t)sizeof h))
         return -1;
-    return memcmp(plat_data(at), yw_dir, sizeof h + len) ? -1 : 0;
+    return pvu_diff(plat_data(at), yw_dir, sizeof h + len) ? -1 : 0;
 }
 
 /* ------------------------------------------------------------------------ RESAMPLE --- */
@@ -459,7 +459,7 @@ static int yw_rs_piece(void)
         piece[i >> 1] = (uint8_t)(a | b << 4);
     }
     if ((q % PVU_PER == 0u && plat_data_erase(off)) || plat_data_write(off, piece, PVU_PIECE) ||
-        memcmp(plat_data(off), piece, PVU_PIECE)) {
+        pvu_diff(plat_data(off), piece, PVU_PIECE)) {
         app_say("RESAMPLE", "FAILED");
         yw_rs.step = RS_OFF;
         yw_attach();
@@ -598,7 +598,7 @@ static uint8_t yw_put(uint32_t off, const uint8_t *src, uint32_t n)   /* the ima
                     return 3;
                 yw_up.erased |= 1u << sct;
             }
-            if (plat_data_write(at, src, k) || memcmp(plat_data(at), src, k))
+            if (plat_data_write(at, src, k) || pvu_diff(plat_data(at), src, k))
                 return 3;
         }
         off += k;

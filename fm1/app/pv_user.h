@@ -18,7 +18,9 @@
  * the tools, which check it the same way: pvu_check. */
 #pragma once
 #include <stdint.h>
-#include <string.h>
+#ifdef PLAT_HOST
+#include <string.h>                     /* (on the FM-1: felucca-bsp's chip/libc.c, in the unity build) */
+#endif
 #include "pv_bank.h"
 
 #define PVU_MAGIC 0x31555650u            /* "PVU1" */
@@ -60,6 +62,15 @@ static inline uint32_t pvu_crc(uint32_t c, const uint8_t *p, uint32_t n)   /* zl
     return ~c;
 }
 
+static inline int pvu_diff(const void *a, const void *b, uint32_t n)   /* memcmp's "not the same", of our own */
+{
+    const uint8_t *x = (const uint8_t *)a, *y = (const uint8_t *)b;
+    while (n--)
+        if (*x++ != *y++)
+            return 1;
+    return 0;
+}
+
 static inline int pvu_ends(const char *s, uint32_t n)   /* a name ends (a 0) inside its n bytes (no memchr here) */
 {
     while (n--)
@@ -92,7 +103,7 @@ static inline int pvu_check(const uint8_t *d, const pv_bank_hdr_t **bank)
         h.crc != pvu_crc(0, d + sizeof h, h.len))
         return 1;
     b = (const pv_bank_hdr_t *)(const void *)(d + sizeof h);
-    if (memcmp(b->magic, "PVB2", 4) || b->ck_shift != PV_CK_SHIFT || b->nkits != 1 || !b->nbreaks ||
+    if (pvu_diff(b->magic, "PVB2", 4) || b->ck_shift != PV_CK_SHIFT || b->nkits != 1 || !b->nbreaks ||
         b->nbreaks > PVU_NSEC_MAX)
         return 2;
     hd = (uint32_t)sizeof *b + b->nbreaks * (uint32_t)sizeof *br + (uint32_t)sizeof *k;
