@@ -13,6 +13,7 @@ ble = true                     # (SYNC test: does it fit?) Bluetooth MIDI on fm1
 ble_stack = "own"              # another FM-1 (FMLOOP's test build) connects to it and leads; no pairing kept
 ble_midi_time = true           # its clock by the sender's time
 ble_diag = false               # (the link layer's counters left out)
+boot_pack = true               # (SYNC test: does it fit?) .ram_text and .data LZMA-packed, unpacked at boot (about 9 KB of flash back)
 usb_audio_out = false          # a computer does not play through the FM-1 (it records it: USB audio in stays on)
 headphones = true              # the jack read: stereo on headphones; the speaker (left channel only) gets mono and its own voice
 cpu2 = true                    # the reverb on the second core
