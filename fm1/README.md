@@ -7,7 +7,7 @@ a bridge), and most have a recorded fill. OCT+ and OCT- step through the kit's g
 lands on the next eighth note at the same place in the bar, so the beat never breaks.
 
 The groove that plays is cut into sixteen slices across the white keys. The black keys are eleven effect keys. Each
-holds one of a library of forty-one punch-in effects, for as long as you hold it, and eight of them listen to how hard you lean
+holds one of a library of forty-two punch-in effects, for as long as you hold it, and eight of them listen to how hard you lean
 on the key. Hold a key and the knobs are that key's own: K1 to K3 shape its effect, K4 locks it on with a twist to
 the right and lets it go with a twist to the left (or, a click at a time, locks it part of the way, so that it comes
 and goes with the beats as the dice fall), and SELECT gives the key another effect. One knob brings in the
@@ -16,10 +16,12 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.3 (the change list is at the end): A/B on a tap of SAVE, VARY and NEW for the dice, an idle ghost,
+This is version 4.4 (the change list is at the end): kit 10, YOURS, a kit of your own in the FM-1's spare flash
+(RESAMPLE the tape's loop into it, or write one from a computer), a ghost that learns from how you play, and SWAP, a
+kit made of the parts of others. Since 4.3, A/B on a tap of SAVE, VARY and NEW for the dice, an idle ghost,
 ROULETTE (two breaks, turn and turn about), ACCENT (an accent lane) and SUB, a sine under every kick. Since 4.2, the cymbals' air rebuilt over every part kept at a low rate, a
 voice of its own for the FM-1's built-in speaker, stereo by the kind of each slice on headphones, kits matched in loudness, and each part's rate and coding chosen by ear. Since 4.0, every effect has three settings, and each one changes the
-sound so that it is heard (a test turns every one of the 123 and listens); the long holds have jobs of their own:
+sound so that it is heard (a test turns every one of the 126 and listens); the long holds have jobs of their own:
 PLAIN (FX), KEEP four and eight bars (SEQ) and SYNC (SEL), so the FM-1 follows a MIDI clock; and while an effect
 sounds, a little picture of it moves in the header in time with the music. The bank has nine kits. Version 3.0 brought the library of thirty-two effects (after the Pocket Operators' punch-in
 effects and the effects DJ mixers and DJ software share), any of them on any key, each key with settings and a lock
@@ -75,10 +77,11 @@ factory scenes, because a scene now names a kit and a section.
    pattern plays twice at least, and DRIFT (step 13) says how long it stays after that. Like it? Tap **SEQ** (KEEP)
    and it stays. Had enough? FX. Stop and **PLAY** rolls new dice; hold **HOME** and the locks are the scene's
    again, as saved.
-6. **Hold a black key and turn SELECT**: the key takes the next effect of the library, forty-one of them in eight
+6. **Hold a black key and turn SELECT**: the key takes the next effect of the library, forty-two of them in eight
    kinds (CUT, TAPE, FILTER, DIRT, MOTION, LEVEL, SPACE, RULE). One effect can sit on two keys with different
-   settings: a ROLL in sixteenths beside a ROLL in triplets. The six rules are the last ones, so one turn of SELECT
-   to the left from ROLL is CHAOS and six are JAM.
+   settings: a ROLL in sixteenths beside a ROLL in triplets. The newest are at the end, so one turn of SELECT to the
+   left from ROLL is SWAP, two SUB, three ACCENT, four ROULETTE, and the six rules before them go from CHAOS (five)
+   back to JAM (ten).
 7. **K1 on the first page is GHOST.** Turn it up and the ghost plays more: cuts, and whatever is on the black keys.
    At 0 the groove is plain. **Hold FX** for PLAIN at any time: the ghost goes quiet and KEEP lets go, and every
    knob stays where you put it (hold FX again, or turn GHOST, and the ghost is back). Holding **HOME** is the other
@@ -105,7 +108,7 @@ factory scenes, because a scene now names a kit and a section.
     **Tap SAVE** for A/B: what plays now is kept as A, and you go on changing it (that is B). Tap again and A is back
     on the next bar, every knob, key and lock as it was and the ghost playing A's dice; again, and B is back as you
     left it. Hold SAVE on the one you like. Another scene, or HOME held, forgets the two.
-13. **LFO a second time is the DICE page.** What plays by chance here (the ghost, the six rules, the part locks) is
+13. **LFO a second time is the DICE page.** What plays by chance here (the ghost, the rules, the part locks) is
     not noise: it is a pattern, and this page is its four knobs.
     - **PHRASE** (K3) is how long the pattern is before it comes round: 2, 4, 8 or 16 bars.
     - **DRIFT** (K2) is how fast it moves on. At 0 it never changes: the ghost is a sequence the dice wrote once. In
@@ -322,6 +325,7 @@ Any of them can sit on any black key. K1 to K3 are the effect's own settings whi
 | ROULETTE | RULE | Every other bar from another kit. Two breaks at once, turn and turn about: a bar of this one, a bar of another kit's groove at the same place, and the wheel picks another every EVERY bars. Lighter pressure lets some of the other's turns go by. | more often | K1 **EVERY** (2 BARS, 4 BARS, 8 BARS, 16 BARS, starts at 8 BARS): how long the other break stays before the wheel picks another<br>K2 **FROM** (NEAR, ANY, starts at NEAR): a groove near this tempo (it plays at this tempo, so a far one comes in higher or lower), or any other kit's<br>K3 **SPLIT** (BAR, HALF, BEAT, starts at BAR): a bar each, half a bar each, or a beat each | ROLLS |
 | ACCENT | LEVEL | Steps thrown louder, dark or echoed. An accent lane over the two bars: HITS of the steps WHICH allows, the dice ranking which first, the same each time round, thrown LOUD (up to 2.5 times as loud, the steps between a little softer), DARK (a filter throw) or into the ECHO (with ECHO's own settings). | harder | K1 **KIND** (LOUD, DARK, ECHO, starts at LOUD): what an accent does: louder (the rest softer), darker (a filter throw), or into the echo, with ECHO's settings<br>K2 **WHICH** (DICE, KICKS, SNARES, OFFBEAT, starts at DICE): the steps it may take: any (a pattern of the dice's), the groove's kicks, its snares, or the offbeat eighths<br>K3 **HITS** (1 to 8, starts at 4): how many of those steps in the two bars, the dice ranking which first | COLORS |
 | SUB | LEVEL | A sine under every kick, tuned. Each kick that starts, the break's own, a key's, the ghost's or a roll's repeat, starts it again, as an 808 under the break. NOTE tunes it to the song. It goes in under the colours, the echo and the room. Headphones or speakers: the FM-1's own speaker plays nothing that low. | louder | K1 **NOTE** (E, F, F#, G, G#, A, A#, B, C, C#, D, D#, starts at G): its note, from E (41 Hz) up to D sharp (78 Hz): G for a song in G or C, D for one in D<br>K2 **LENGTH** (0 to 100, starts at 50): how long it rings: a short thump (0) to a boom of a second or more (100)<br>K3 **DROP** (0 to 100, starts at 30): how far above NOTE each one starts and falls from: a plain sine (0), a punch, a long dive (100) | COLORS |
+| SWAP | RULE | One drum from another kit. A kit made of the parts of others, as on a drum machine's parts page: the groove plays on, and every KICK (or SNARE) in it is that drum from another kit, from the nearest place that kit's groove plays it. ALL swaps every hit, each for its own kind: this groove's rhythm in the other kit's sounds. KIT counts on from this one, GROOVE picks which of its grooves. Lighter pressure swaps some of the hits, by the pattern's dice. | more of its hits | K1 **PART** (KICK, SNARE, ALL, starts at KICK): which drum comes from the other kit, or ALL of them, each hit for one of its own kind<br>K2 **KIT** (1 to 8, starts at 1): which kit it comes from, counted on from this one: 1 the next, 2 the one after it, and round again past the last<br>K3 **GROOVE** (SAME, A, B, C, D, starts at SAME): which of that kit's grooves: the one with this groove's letter, or A to D (a kit with fewer, its last) | ROLLS |
 
 ### What the black keys hold in each factory scene
 
@@ -482,7 +486,7 @@ STOP stops it. When the clock stops for a second, TEMPO stays where the clock le
 | The board has | PIKOVIBE uses it for |
 |---|---|
 | Key velocity and pressure, read from the key matrix with no change to the hardware (20 of the 27 keys) | Slices that answer how hard they are hit; eight effect keys that answer how hard they are leant on |
-| A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, forty-one effects, the top of each part rebuilt over its cut as it plays |
+| A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, forty-two effects, the top of each part rebuilt over its cut as it plays |
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
 | Stereo output | WIDTH (each slice placed by its kind, in two bands), a ping-pong echo, a stereo comb and room, PAN, UNISON |
 | The headphone jack's switch | Stereo on headphones. With the jack empty, the built-in speaker (which plays the left channel only, nothing under about 280 Hz, and peaks at 560-700 Hz) gets the sound in mono with a voice of its own: the bass it cannot play taken out, the peak halved, 7 dB more and a limiter near the top of MASTER, each groove and fill trimmed for it |
@@ -509,7 +513,7 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   in), that the groove underneath never loses its place, that a new section, a new kit and the fill land on the next
   eighth note in place and the fill ends on the bar line, that RESET gives the very samples of a fresh start, that every setting changes the sound and
   no two in the same way, that nothing clips, that the tape loop never drifts from the beat. For the library: that
-  each of the forty-one effects changes the sound, stays within its level and lets go cleanly, that each of their
+  each of the forty-two effects changes the sound, stays within its level and lets go cleanly, that each of their
   hundred settings does something no other does, that a locked key sounds exactly as a held one, and that the
   ghost plays what is on the keys. For the part lock: that it is on for exactly its share of the beats, that more
   lock only adds beats, that each pattern plays twice at least, stays for good at DRIFT 0 and never comes back at
@@ -520,7 +524,9 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   the fill that comes by itself: that it is on its bar and its part of the bar and nowhere else, as often as CHANCE
   says, and that THEN moves the groove. For the rules: that JAM, EUCLID and LIFE play step for step what the same rule
   written again in the test says, that the same dice give the same pattern, that the sound stays at the playhead and
-  at the groove's level, that KEEP keeps them and that a part lock plays them on its beats only. `test/dicetest.c`
+  at the groove's level, that KEEP keeps them and that a part lock plays them on its beats only; that SWAP plays
+  another kit's kicks on the kicks and nothing else of it (its snares on the snares, every hit for ALL), fewer the
+  lighter it is leant on. `test/dicetest.c`
   holds the dice themselves to twenty promises.
 - `app/tests/*.txt` press the simulated FM-1's buttons, keys and knobs and check what the firmware did, with
   screenshots and recordings.
@@ -558,6 +564,10 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   writes a kit from a computer (a WAV loop, or a kit of a bank).
 - **The ghost learns from you** ([the DICE page](#pages-k1-to-k4)): with PATTERN at NEW it picks up where you jump, when,
   and which black keys you use, and plays more like you the more you play. A numbered PATTERN does not change.
+- **SWAP**, a new rule (hold a black key, turn SELECT one to the left of ROLL): a kit made of the parts of others, as
+  on a drum machine's parts page. The groove plays on and its kicks (PART KICK), its snares (SNARE) or every hit (ALL)
+  come from another kit, each from the nearest place that kit's groove plays one: KIT counts on from this one, GROOVE
+  picks which of its grooves (SAME: the one with this groove's letter). Leaning lighter swaps fewer, by the dice.
 - Every flash erase is now done in windows of about a millisecond with the sound on between them (fm1-base's sliced
   erase), so neither RESAMPLE nor SAVE stops the sound.
 
