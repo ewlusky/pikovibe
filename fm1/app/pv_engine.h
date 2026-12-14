@@ -64,8 +64,24 @@ void pv_scenes_grow(int16_t *rows, int n, int from);
 void pv_init(const uint8_t *bank, float sr);
 int pv_nbreaks(void);                    /* the bank's sections, every kit's in a row */
 const pv_brk_t *pv_break(int i);
-int pv_nkits(void);
+int pv_nkits(void);                      /* the bank's, and YOURS after them when there is one */
 const pv_kit_t *pv_kit(int i);
+int pv_nkits_bank(void);                 /* the bank's alone: kit pv_nkits_bank() is YOURS */
+/* YOURS: a kit of one's own after the bank's (the FM-1 keeps one in its flash: pv_user.h). bank: a PVB2 bank of one
+ * kit; piece(q): the 512 bytes of its q-th piece (its sections' adpcm_off are pieces x 512, and q runs on past the
+ * last as the reader likes: piece() takes it round). 0: none. Taken at the next block's start; pv_user_now() is 1
+ * once it is, and from then on nothing reads what was given before. Main loop. */
+void pv_user(const uint8_t *bank, const uint8_t *(*piece)(uint32_t q));
+int pv_user_now(void);
+/* the tape's loop as it stands, for RESAMPLE: 0 = there is one (playing, or taking a layer) */
+typedef struct {
+    const uint8_t *buf;                  /* mu-law, a byte a sample */
+    const int16_t *mu;                   /* a byte's 16-bit value */
+    int32_t size, org, len, beats;       /* the buffer's size; the loop: len samples from org (round the buffer), beats */
+    int32_t bar0;                        /* the loop's sample where a bar began */
+    float rate;                          /* its samples a second */
+} pv_tape_t;
+int pv_tape_get(pv_tape_t *t);
 float pv_speaker_trim(void);             /* the groove or fill that plays: its trim on the FM-1's built-in speaker,
                                           * as a gain (spk_voice.h) */
 

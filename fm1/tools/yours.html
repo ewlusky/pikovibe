@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT - Copyright (c) 2026 Evan (ewlusky).
+     PIKOVIBE FM-1: YOURS, kit 10, from this computer. WAV loops of your own (or a kit of a bank, packed by
+     tools/pvu.py) become a kit, written into the FM-1 over USB MIDI from Chrome or Edge (Web MIDI with SysEx). Open it
+     from the disk or the web; nothing leaves the computer except the kit's own frames to the FM-1. The kit is made as
+     app/pv_user.h keeps it and the frames are app/pv_yours.h's (F0 7D 50 56 ...); tools/yours_check.mjs checks this
+     page's core against tools/pvu.py (fm1/build.sh check). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PIKOVIBE kit 10</title>
+<style>
+  :root { color-scheme: dark; --bg: #120f14; --fg: #f3ecef; --dim: #a99fa8; --pink: #ff6096; --cyan: #5fe0e8; --bad: #ff6b6b; --ok: #7ee0a1; --line: #2e2731; --card: #19151c; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; color: var(--pink); letter-spacing: .02em; }
+  p { margin: .5rem 0; color: var(--dim); }
+  section { margin: 1.25rem 0; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--card); }
+  h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  button, select, input { font: inherit; color: var(--fg); }
+  button { background: #2c2531; border: 1px solid #4a3f50; border-radius: .5rem; padding: .4rem .85rem; cursor: pointer; }
+  button.main { background: var(--pink); color: #1c0910; border-color: var(--pink); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  select, input[type=text], input[type=number] { background: #221c26; border: 1px solid #4a3f50; border-radius: .5rem; padding: .3rem .45rem; }
+  input[type=number] { width: 5.5rem; }
+  input[type=text] { width: 9rem; }
+  .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
+  .info { font-variant-numeric: tabular-nums; white-space: pre-line; }
+  .dim { color: var(--dim); }
+  progress { width: 100%; height: .9rem; accent-color: var(--pink); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  #drop { border: 2px dashed #4a3f50; border-radius: .75rem; padding: 1.1rem; text-align: center; color: var(--dim); }
+  #drop.over { border-color: var(--cyan); color: var(--fg); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td, th { padding: .3rem .35rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+  th { color: var(--dim); font-weight: 500; font-size: .85rem; }
+  canvas.env { width: 120px; height: 28px; display: block; }
+  #log { font: 13px/1.4 ui-monospace, monospace; color: var(--dim); max-height: 10rem; overflow: auto; white-space: pre-wrap; }
+  @media (max-width: 34rem) { canvas.env { display: none; } input[type=number] { width: 4.5rem; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>PIKOVIBE: kit 10, yours</h1>
+  <p>Drums of your own as PIKOVIBE's tenth kit, kept in the FM-1 through updates and restarts. Each WAV is a loop of one
+    or two bars, cut exactly at the bar line; up to four grooves (A to D) and two fills. The ghost cuts them on their
+    hits as it cuts the built-in kits. Use Chrome or Edge, PIKOVIBE 4.4 or later stopped on the FM-1, and close
+    anything else that has its MIDI port open.</p>
+
+  <section>
+    <h2>1. The FM-1</h2>
+    <div class="row"><button id="connect" class="main">Connect</button><select id="ports" hidden></select></div>
+    <div id="fm1" class="info">Not connected.</div>
+  </section>
+
+  <section>
+    <h2>2. The loops</h2>
+    <div id="drop">Drop WAV loops here, or <input id="file" type="file" accept=".wav,.aif,.aiff,.flac,.mp3,.ogg,.pvu,audio/*" multiple></div>
+    <table id="loops" hidden>
+      <thead><tr><th>Loop</th><th>As</th><th>Bars</th><th>BPM</th><th></th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="row"><label>Kit name <input id="kitname" type="text" maxlength="11" value="YOURS"></label></div>
+    <div id="kit" class="info dim">No loops yet. (A .pvu file, made by tools/pvu.py pack from a PIKOVIBE bank, goes in whole.)</div>
+  </section>
+
+  <section>
+    <h2>3. Write it</h2>
+    <div class="row"><button id="write" class="main" disabled>Write to the FM-1</button>
+      <button id="save" disabled>Save as .pvu</button>
+      <button id="erase" disabled>Take kit 10 off the FM-1</button></div>
+    <progress id="bar" max="1" value="0"></progress>
+    <div id="state" class="info"></div>
+  </section>
+
+  <div id="log"></div>
+</main>
+<script>
+// ---- core: the kit as app/pv_user.h keeps it, the frames as app/pv_yours.h takes them (tools/yours_check.mjs) ----
+function pvYours() {
+  const SX = [0x7d, 0x50, 0x56], USE = 0xe00, PIECE = 512, PIECES = 147, CK = 1024, BRK = 256, KIT = 24, HEAD = 32
+  const MAGIC = 0x31555650, CHUNK = 512, RATES = [22050, 16000, 11025, 8000]
+  const CRC = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0 }
+  const crc32 = (b, from = 0, to = b.length) => { let c = 0xffffffff; for (let i = from; i < to; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0 }
+  const u32 = (v) => [v & 127, (v >>> 7) & 127, (v >>> 14) & 127, (v >>> 21) & 127, (v >>> 28) & 15]
+  const u14 = (v) => [v & 127, (v >>> 7) & 127]
+  const get32 = (a, i) => (a[i] | (a[i + 1] << 7) | (a[i + 2] << 14) | (a[i + 3] << 21) | (a[i + 4] << 28)) >>> 0
+  const pack7 = (b) => {
+    const out = []
+    for (let i = 0; i < b.length; i += 7) {
+      const n = Math.min(7, b.length - i)
+      let hi = 0
+      for (let j = 0; j < n; j++) hi |= (b[i + j] >> 7) << j
+      out.push(hi)
+      for (let j = 0; j < n; j++) out.push(b[i + j] & 127)
+    }
+    return out
+  }
+  const frame = (cmd, body = []) => [0xf0, ...SX, cmd, ...body, 0xf7]
+  const STATUS = ['ok', 'not writing (no BEGIN)', 'too big, or out of range', 'the flash refused it', 'a bad frame',
+    'the CRC does not match', 'the FM-1 refused the kit', 'busy: send it again', 'it is playing: press PLAY to stop it']
+
+  // ---------- IMA ADPCM as the bank's (prep_bank.py, the engine's dec_chunk) ----------
+  const ST = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
+    107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876,
+    963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358,
+    5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086,
+    29794, 32767]
+  const IX = [-1, -1, -1, -1, 2, 4, 6, 8]
+  function imaStep(st, code) {                  // the decoder's move (the coder makes the same one)
+    const step = ST[st.idx]
+    let d = step >> 3
+    if (code & 4) d += step
+    if (code & 2) d += step >> 1
+    if (code & 1) d += step >> 2
+    st.pred += code & 8 ? -d : d
+    st.pred = Math.max(-32768, Math.min(32767, st.pred))
+    st.idx = Math.max(0, Math.min(88, st.idx + IX[code & 7]))
+  }
+  // int16 samples -> { data (nibbles, low first, whole pieces), marks [pred, idx] every CK samples }
+  function imaEncode(x) {
+    const nck = Math.ceil(x.length / CK), data = new Uint8Array(nck * PIECE), marks = []
+    const st = { pred: 0, idx: 0 }
+    for (let i = 0; i < nck * CK; i++) {
+      if (i % CK === 0) marks.push([st.pred, st.idx])
+      let code = 0
+      if (i < x.length) {
+        const step = ST[st.idx]
+        let diff = x[i] - st.pred
+        if (diff < 0) { code = 8; diff = -diff }
+        if (diff >= step) { code |= 4; diff -= step }
+        if (diff >= step >> 1) { code |= 2; diff -= step >> 1 }
+        if (diff >= step >> 2) code |= 1
+        imaStep(st, code)
+      }
+      data[i >> 1] |= (i & 1) ? code << 4 : code
+    }
+    return { data, marks }
+  }
+  function imaDecode(data, marks, len) {      // what the FM-1 will play (the engine starts each piece from its mark)
+    const out = new Float32Array(len)
+    for (let c = 0; c < marks.length; c++) {
+      const st = { pred: marks[c][0], idx: marks[c][1] }
+      for (let i = c * CK; i < Math.min(len, (c + 1) * CK); i++) {
+        imaStep(st, (i & 1) ? data[i >> 1] >> 4 : data[i >> 1] & 15)
+        out[i] = st.pred / 32768
+      }
+    }
+    return out
+  }
+
+  // ---------- a loop's slices ----------
+  // x: mono floats at rate; beats 8 (two bars) or 4 (one bar) -> { hit[16], kind[16], weight[16], env[120], g }
+  function mark(x, rate, beats) {
+    const n = x.length, ns = beats === 8 ? 16 : 8, hit = new Array(16), kind = new Array(16), weight = new Array(16)
+    // each eighth note's start moved to the hit nearest it (within 1/64 of the bars, 35 ms at most): the rise of the
+    // energy in 2 ms frames
+    const fr = Math.max(16, Math.round(rate * 0.002)), nf = Math.floor(n / fr), e = new Float32Array(nf)
+    for (let f = 0; f < nf; f++) { let s = 0; for (let i = f * fr; i < (f + 1) * fr; i++) s += x[i] * x[i]; e[f] = s / fr }
+    const reach = Math.min(Math.round(rate * 0.035), Math.floor(n / ns / 4))
+    for (let s = 0; s < ns; s++) {
+      const at = Math.round(n * s / ns)
+      let best = at, bestRise = 0
+      if (s > 0) {
+        for (let f = Math.max(1, Math.floor((at - reach) / fr)); f <= Math.min(nf - 1, Math.floor((at + reach) / fr)); f++) {
+          const rise = e[f] - e[f - 1] * 1.5
+          if (rise > bestRise) { bestRise = rise; best = f * fr }
+        }
+      }
+      hit[s] = s === 0 ? 0 : Math.min(n - 1, Math.max(hit[s - 1] + 1, best))
+    }
+    for (let s = ns; s < 16; s++) hit[s] = hit[s - ns] + n
+    // each slice's kind and weight as tools/prep_bank.py classify() gives the bank's: 60 ms from its hit, its low
+    // (under 150 Hz), middle (180 to 2,500) and top (over 4 kHz), each read against the loudest it gets in this loop
+    const wlen = Math.round(rate * 0.06), feats = []
+    const bq = (hp, f) => {                       // a biquad (RBJ, Q 0.707): a low or high pass at f
+      const w = 2 * Math.PI * Math.min(f, 0.45 * rate) / rate, c = Math.cos(w), al = Math.sin(w) / (2 * Math.SQRT1_2), a0 = 1 + al
+      const b0 = (hp ? 1 + c : 1 - c) / 2 / a0
+      return { b0, b1: (hp ? -2 : 2) * b0, b2: b0, a1: -2 * c / a0, a2: (1 - al) / a0, z1: 0, z2: 0 }
+    }
+    const run = (q, v) => { const y = q.b0 * v + q.z1; q.z1 = q.b1 * v - q.a1 * y + q.z2; q.z2 = q.b2 * v - q.a2 * y; return y }
+    let pk = 1e-9, sum = 0
+    for (let i = 0; i < n; i++) { sum += x[i] * x[i]; pk = Math.max(pk, Math.abs(x[i])) }
+    for (let s = 0; s < ns; s++) {
+      const fl = bq(0, 150), fma = bq(1, 180), fmb = bq(0, 2500), fh = bq(1, 4000)
+      let tot = 1e-12, lo = 0, mid = 0, hi = 0
+      for (let i = 0; i < wlen; i++) {
+        const v = x[(hit[s] + i) % n] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (wlen - 1)))
+        const l = run(fl, v), m = run(fmb, run(fma, v)), h = run(fh, v)
+        tot += v * v; lo += l * l; mid += m * m; hi += h * h
+      }
+      feats.push([tot, lo, mid, hi])
+    }
+    const mx = Math.max(...feats.map((f) => f[0])), loMx = Math.max(...feats.map((f) => f[1])) + 1e-12
+    const midMx = Math.max(...feats.map((f) => f[2])) + 1e-12
+    feats.forEach(([tot, lo, mid, hi], s) => {
+      const rel = Math.sqrt(tot / mx)
+      weight[s] = Math.round(255 * Math.min(1, rel))
+      kind[s] = rel < 0.16 ? 0 : Math.sqrt(lo / loMx) >= 0.6 ? 1 : Math.sqrt(mid / midMx) >= 0.5 ? 2
+        : lo / tot > 0.25 && lo > hi ? 1 : mid / tot >= 0.45 ? 2 : hi / tot > 0.30 ? 3 : 2
+    })
+    for (let s = ns; s < 16; s++) { kind[s] = kind[s - ns]; weight[s] = weight[s - ns] }
+    let g = 0.224 / Math.max(1e-6, Math.sqrt(sum / n))   // -13 dB RMS, as the kits sit, the peaks under -1 dB
+    if (g * pk > 0.89) g = 0.89 / pk
+    const env = new Array(120)
+    for (let i = 0; i < 120; i++) {
+      let m = 0
+      for (let j = Math.floor(n * i / 120); j < Math.floor(n * (i + 1) / 120); j++) m = Math.max(m, Math.abs(x[j]))
+      env[i] = Math.min(255, Math.floor(m * g * 255))
+    }
+    return { hit, kind, weight, env, g }
+  }
+
+  // the rate for every loop: the highest that fits the ring. loops: [{ seconds }] -> rate, or 0 when none fits
+  function pickRate(loops) {
+    for (const r of RATES) {
+      const need = loops.reduce((t, l) => t + Math.ceil(Math.max(CK, Math.round(l.seconds * r)) / CK), 0)
+      if (need <= PIECES) return r
+    }
+    return 0
+  }
+  const asName = (s, n = 11) => s.toUpperCase().replace(/\.[A-Z0-9]+$/, '').replace(/[^A-Z0-9 #'.-]+/g, ' ').trim().slice(0, n) || 'LOOP'
+
+  // sections: [{ name, x (mono floats at rate), rate, beats, bpm, fill }] grooves first -> the image (Uint8Array)
+  function build(sections, kitName) {
+    const grooves = sections.filter((s) => !s.fill).slice(0, 4), fills = sections.filter((s) => s.fill).slice(0, 2)
+    const order = [...grooves, ...fills]
+    if (!grooves.length) throw new Error('a kit needs a groove (a loop that is not a fill)')
+    const nb = order.length, hd = 16 + BRK * nb + KIT
+    const body = new Uint8Array(USE - HEAD), dv = new DataView(body.buffer)
+    const pieces = []
+    let at = 0, ckAt = hd
+    order.forEach((s, i) => {
+      const m = mark(s.x, s.rate, s.beats), len = s.x.length
+      const q = new Int16Array(len)
+      for (let k = 0; k < len; k++) q[k] = Math.max(-32768, Math.min(32767, Math.round(s.x[k] * m.g * 32767)))
+      const enc = imaEncode(q)
+      const o = 16 + BRK * i
+      const nm = asName(s.name)
+      for (let k = 0; k < nm.length; k++) body[o + k] = nm.charCodeAt(k)
+      dv.setUint32(o + 12, at * PIECE, true)
+      dv.setUint32(o + 16, len, true)
+      dv.setUint32(o + 20, ckAt, true)
+      dv.setUint16(o + 24, s.rate, true)
+      dv.setUint16(o + 26, Math.round(s.bpm * 10), true)
+      dv.setUint16(o + 28, enc.marks.length, true)
+      body[o + 30] = s.beats
+      body[o + 31] = s.fill ? 1 : 0
+      for (let k = 0; k < 16; k++) { dv.setUint32(o + 32 + 4 * k, m.hit[k], true); body[o + 96 + k] = m.kind[k]; body[o + 112 + k] = m.weight[k] }
+      for (let k = 0; k < 120; k++) body[o + 128 + k] = m.env[k]
+      enc.marks.forEach(([p, ix], c) => { dv.setInt16(ckAt + 4 * c, p, true); body[ckAt + 4 * c + 2] = ix })
+      ckAt += 4 * enc.marks.length
+      pieces.push(enc.data)
+      at += enc.marks.length
+      s.decoded = imaDecode(enc.data, enc.marks, len)
+      s.slices = m
+    })
+    if (at > PIECES) throw new Error(`${at} pieces: the FM-1 has ${PIECES} (fewer loops, or shorter)`)
+    if (HEAD + ckAt > USE) throw new Error('the directory is too big')
+    const k = 16 + BRK * nb, kn = asName(kitName || 'YOURS')
+    for (let i = 0; i < kn.length; i++) body[k + i] = kn.charCodeAt(i)
+    body[k + 12] = grooves.length
+    body[k + 13] = fills.length
+    grooves.forEach((_, i) => { body[k + 14 + i] = i })
+    fills.forEach((_, i) => { body[k + 18 + i] = grooves.length + i })
+    dv.setUint16(k + 20, Math.round(grooves[0].bpm * 10), true)
+    body.set([0x50, 0x56, 0x42, 0x32], 0)                // "PVB2"
+    dv.setUint16(4, nb, true)
+    dv.setUint16(6, 10, true)
+    dv.setUint32(8, ckAt, true)
+    dv.setUint16(12, 1, true)
+    const img = new Uint8Array(USE + at * PIECE), hv = new DataView(img.buffer)
+    hv.setUint32(0, MAGIC, true)
+    hv.setUint32(4, 1, true)
+    hv.setUint32(8, ckAt, true)
+    hv.setUint32(12, crc32(body, 0, ckAt), true)
+    hv.setUint16(16, 0, true)
+    hv.setUint16(18, at, true)
+    hv.setUint32(28, crc32(img, 0, 28), true)
+    img.set(body.subarray(0, USE - HEAD), HEAD)
+    hv.setUint32(28, crc32(img, 0, 28), true)
+    let p = USE
+    for (const d of pieces) { img.set(d, p); p += d.length }
+    return img
+  }
+  // an image as a file: its kit and sections (a short look; the FM-1 checks it whole) -> { name, sections, used }
+  function readImage(img) {
+    if (img.length < USE || (img.length - USE) % PIECE) throw new Error('not a PIKOVIBE kit (.pvu)')
+    const dv = new DataView(img.buffer, img.byteOffset, img.byteLength)
+    if (dv.getUint32(0, true) !== MAGIC || dv.getUint32(28, true) !== crc32(img, 0, 28)) throw new Error('not a PIKOVIBE kit (.pvu)')
+    const len = dv.getUint32(8, true)
+    if (len > USE - HEAD || dv.getUint32(12, true) !== crc32(img, HEAD, HEAD + len)) throw new Error('the kit is damaged')
+    const nb = dv.getUint16(HEAD + 4, true), txt = (o) => { let s = ''; for (let i = 0; i < 12 && img[o + i]; i++) s += String.fromCharCode(img[o + i]); return s }
+    const sections = []
+    for (let i = 0; i < nb; i++) {
+      const o = HEAD + 16 + BRK * i
+      sections.push({ name: txt(o), rate: dv.getUint16(o + 24, true), bpm: dv.getUint16(o + 26, true) / 10, beats: img[o + 30], fill: !!(img[o + 31] & 1) })
+    }
+    return { name: txt(HEAD + 16 + BRK * nb), sections, used: dv.getUint16(18, true) }
+  }
+
+  function answer(p) {
+    if (p.length < 6 || p[0] !== 0xf0 || p[1] !== SX[0] || p[2] !== SX[1] || p[3] !== SX[2]) return null
+    const c = p[4], b = Array.from(p.slice(5, -1))
+    if (c === 0x11) return { cmd: c, version: b[0], writing: b[1], pieces: b[2] | (b[3] << 7), used: b[4] | (b[5] << 7),
+      sections: b[6], from: b[7], name: String.fromCharCode(...b.slice(8)) }
+    if (c === 0x13) return { cmd: c, off: get32(b, 0), status: b[5] }
+    return { cmd: c, status: b[0] }
+  }
+  // io: { send(bytes), next(ms) -> a SysEx frame (F0..F7) or null }; each request waits for its own answer
+  function client(io, say = () => {}) {
+    async function ask(f, want, ms, ok = () => true) {
+      const end = Date.now() + ms
+      io.send(f)
+      for (;;) {
+        const left = end - Date.now()
+        if (left <= 0) return null
+        const p = await io.next(left)
+        if (!p) return null
+        const a = answer(p)
+        if (a && a.cmd === want && ok(a)) return a
+      }
+    }
+    const hello = () => ask(frame(1), 0x11, 1500)
+    async function erase() {
+      let a = null
+      for (let t = 0; t < 20; t++) {
+        a = await ask(frame(5), 0x15, 4000)
+        if (a && a.status === 7) { await new Promise((r) => setTimeout(r, 100)); continue }
+        break
+      }
+      if (!a) throw new Error('the FM-1 did not answer')
+      if (a.status) throw new Error(STATUS[a.status] || `status ${a.status}`)
+    }
+    // BEGIN (again while the FM-1 lets go of the kit it had), every 512 bytes answered (sent again when an answer is
+    // lost), END (the FM-1 checks the CRC and the kit, and keeps it) -> { resent }
+    async function write(img, progress = () => {}) {
+      const total = img.length
+      let a = null
+      for (let t = 0; t < 40; t++) {
+        a = await ask(frame(2, [...u32(total), ...u32(crc32(img))]), 0x12, 2500)
+        if (a && a.status === 7) { await new Promise((r) => setTimeout(r, 100)); continue }
+        break
+      }
+      if (!a) throw new Error('the FM-1 did not answer (is PIKOVIBE 4.4 or later running?)')
+      if (a.status) throw new Error(`it would not begin: ${STATUS[a.status] || a.status}`)
+      let resent = 0
+      for (let off = 0; off < total;) {
+        const n = Math.min(CHUNK, total - off)
+        const f = frame(3, [...u32(off), ...u14(n), ...pack7(img.subarray(off, off + n))])
+        let done = false
+        for (let t = 0; t < 6 && !done; t++) {
+          const r = await ask(f, 0x13, 1500, (x) => x.off === off)
+          if (!r || r.status === 4 || r.status === 7) { resent++; say(`again at ${off}`); continue }
+          if (r.status) throw new Error(`at byte ${off}: ${STATUS[r.status] || r.status}`)
+          done = true
+        }
+        if (!done) throw new Error(`no good answer at byte ${off} after 6 tries`)
+        off += n
+        progress(off, total)
+      }
+      const e = await ask(frame(4), 0x14, 8000)
+      if (!e) throw new Error('the FM-1 did not answer the end')
+      if (e.status) throw new Error(`the FM-1 did not keep it: ${STATUS[e.status] || e.status}`)
+      return { resent }
+    }
+    return { hello, erase, write }
+  }
+  return { build, readImage, pickRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, u32, STATUS, PIECES, CK, USE, PIECE, asName }
+}
+// ---- end core ----
+
+const P = pvYours()
+const $ = (id) => document.getElementById(id)
+const logLine = (s) => { $('log').textContent += s + '\n'; $('log').scrollTop = 1e9 }
+let midi = null, out = null, inp = null, fm1 = null, busy = false, image = null, imported = null, ctx = null, playing = null
+const loops = []              // { name, buf (AudioBuffer), seconds, bars, bpm, as ('A'..'D' | 'FILL') }
+const queue = [], waiters = []
+
+// ---------------------------------------------------------------- MIDI ---
+function onMessage(e) {
+  const d = e.data
+  if (d[0] !== 0xf0) return
+  if (waiters.length) waiters.shift()(d)
+  else queue.push(d)
+}
+const io = {
+  send: (bytes) => out.send(bytes),
+  next: (ms) => new Promise((resolve) => {
+    if (queue.length) return resolve(queue.shift())
+    const w = (d) => { clearTimeout(t); resolve(d) }
+    const t = setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) waiters.splice(i, 1); resolve(null) }, ms)
+    waiters.push(w)
+  }),
+}
+function showFm1(h) {
+  fm1 = h
+  if (!h) { $('fm1').innerHTML = '<span class="bad">No answer: is PIKOVIBE 4.4 or later running on it?</span>'; return refresh() }
+  $('fm1').textContent = 'PIKOVIBE answers. ' + (h.sections
+    ? `Kit 10 is ${h.name || '(no name)'}: ${h.sections} sections, ${h.used} of ${h.pieces} pieces${h.from ? ', from RESAMPLE' : ''}.`
+    : 'Kit 10 is empty.')
+  refresh()
+}
+function pickPorts() {
+  const outs = [...midi.outputs.values()]
+  const score = (p) => (/pikovibe/i.test(p.name) ? 2 : /fm-?1/i.test(p.name) ? 1 : 0)
+  const sel = $('ports')
+  sel.innerHTML = ''
+  outs.sort((a, b) => score(b) - score(a)).forEach((p) => { const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o) })
+  sel.hidden = outs.length < 2
+}
+async function useSelected() {
+  const outs = [...midi.outputs.values()], ins = [...midi.inputs.values()]
+  out = outs.find((p) => p.id === $('ports').value) || outs[0]
+  if (!out) { $('fm1').innerHTML = '<span class="bad">No MIDI port: is the FM-1 plugged in over USB?</span>'; return }
+  const base = out.name.replace(/\s*(out|output)\s*\d*$/i, '').trim()
+  if (inp) inp.onmidimessage = null
+  inp = ins.find((p) => p.name === out.name) || ins.find((p) => p.name.startsWith(base)) || ins[0]
+  if (inp) inp.onmidimessage = onMessage
+  logLine(`ports: out "${out.name}", in "${inp ? inp.name : 'none'}"`)
+  showFm1(await P.client(io).hello())
+}
+$('connect').onclick = async () => {
+  try {
+    midi = await navigator.requestMIDIAccess({ sysex: true })
+  } catch (e) {
+    $('fm1').innerHTML = `<span class="bad">MIDI with SysEx was not allowed (${e.message}). Chrome or Edge, and allow it when asked.</span>`
+    return
+  }
+  pickPorts()
+  await useSelected()
+}
+$('ports').onchange = useSelected
+
+// --------------------------------------------------------------- loops ---
+function guess(seconds) {                       // bars and tempo from the length: two bars if that is 75 to 185 BPM,
+  for (const [bars, lo, hi] of [[2, 75, 185], [1, 60, 200], [4, 60, 200]]) {   // else one, else four (Bars mends it)
+    const bpm = 240 * bars / seconds
+    if (bpm >= lo && bpm <= hi) return { bars, bpm }
+  }
+  return { bars: 2, bpm: Math.min(330, Math.max(30, 480 / seconds)) }
+}
+async function addFiles(files) {
+  if (!ctx) ctx = new AudioContext()
+  for (const f of files) {
+    const bytes = new Uint8Array(await f.arrayBuffer())
+    if (/\.pvu$/i.test(f.name)) {
+      try {
+        const k = P.readImage(bytes)
+        imported = { name: f.name, bytes, kit: k }
+        loops.length = 0
+        logLine(`${f.name}: kit ${k.name}, ${k.sections.length} sections, ${k.used} pieces`)
+      } catch (e) { logLine(`${f.name}: ${e.message}`) }
+      continue
+    }
+    try {
+      const buf = await ctx.decodeAudioData(bytes.buffer.slice(0))
+      const g = guess(buf.duration)
+      imported = null
+      const grooves = loops.filter((l) => l.as !== 'FILL').length
+      loops.push({ name: f.name, buf, seconds: buf.duration, bars: g.bars, bpm: Math.round(g.bpm * 10) / 10,
+        as: grooves < 4 ? 'ABCD'[grooves] : 'FILL' })
+    } catch (e) { logLine(`${f.name}: not a sound this browser can read (${e.message})`) }
+  }
+  await rebuild()
+}
+function row(l, i) {
+  const tr = document.createElement('tr')
+  const sel = (vals, v, on) => { const s = document.createElement('select'); vals.forEach((x) => { const o = document.createElement('option'); o.value = o.textContent = x; s.appendChild(o) }); s.value = v; s.onchange = () => on(s.value); return s }
+  const td = (el) => { const c = document.createElement('td'); if (typeof el === 'string') c.textContent = el; else if (el) c.appendChild(el); tr.appendChild(c); return c }
+  td(P.asName(l.name))
+  td(sel(['A', 'B', 'C', 'D', 'FILL'], l.as, (v) => { l.as = v; rebuild() }))
+  td(sel(['1', '2', '4'], String(l.bars), (v) => { l.bars = +v; l.bpm = Math.round(2400 * l.bars / l.seconds) / 10; rebuild() }))
+  const bpm = document.createElement('input')
+  bpm.type = 'number'; bpm.min = 30; bpm.max = 330; bpm.step = 0.1; bpm.value = l.bpm
+  bpm.onchange = () => { l.bpm = Math.max(30, Math.min(330, +bpm.value || l.bpm)); rebuild() }
+  td(bpm)
+  const cv = document.createElement('canvas'); cv.className = 'env'; cv.width = 240; cv.height = 56; l.canvas = cv
+  const play = document.createElement('button'); play.textContent = 'Hear'; play.title = 'as the FM-1 will play it'
+  play.onclick = () => hear(l)
+  const c = td(cv); c.appendChild(play); c.style.display = 'flex'; c.style.gap = '.4rem'; c.style.alignItems = 'center'
+  const rm = document.createElement('button'); rm.textContent = '✕'; rm.title = 'leave it out'
+  rm.onclick = () => { loops.splice(i, 1); rebuild() }
+  td(rm)
+  return tr
+}
+function draw(l) {
+  const cv = l.canvas, s = l.section
+  if (!cv || !s) return
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height
+  g.clearRect(0, 0, W, H)
+  g.fillStyle = '#5fe0e8'
+  s.slices.env.forEach((v, i) => { const h = Math.max(1, v / 255 * H); g.fillRect(i * W / 120, (H - h) / 2, W / 120, h) })
+  const n = s.x.length, colours = ['#555', '#ff6096', '#f3ecef', '#5fe0e8']
+  s.slices.hit.slice(0, s.beats === 8 ? 16 : 8).forEach((h, k) => { g.fillStyle = colours[s.slices.kind[k]]; g.fillRect(h / n * W, 0, 2, H) })
+}
+async function render(l, rate) {                // the loop at the kit's rate, mono, its bars (4 bars: the first two)
+  const take = l.bars === 4 ? 0.5 : 1, secs = l.seconds * take, n = Math.max(P.CK, Math.round(secs * rate))
+  const oc = new OfflineAudioContext(1, n, rate), src = oc.createBufferSource()
+  src.buffer = l.buf
+  src.connect(oc.destination)
+  src.start(0, 0, secs)
+  const r = await oc.startRendering()
+  return r.getChannelData(0).slice(0, n)
+}
+async function rebuild() {
+  const tb = $('loops').tBodies[0]
+  tb.innerHTML = ''
+  loops.forEach((l, i) => tb.appendChild(row(l, i)))
+  $('loops').hidden = !loops.length
+  image = null
+  if (imported) {
+    image = imported.bytes
+    const k = imported.kit
+    $('kit').className = 'info'
+    $('kit').textContent = `${imported.name}: kit ${k.name}, ${k.sections.map((s) => s.name + (s.fill ? ' (fill)' : '')).join(', ')}; ${k.used} of ${P.PIECES} pieces.`
+    return refresh()
+  }
+  if (!loops.length) { $('kit').className = 'info dim'; $('kit').textContent = 'No loops yet.'; return refresh() }
+  const parts = loops.map((l) => ({ l, seconds: l.seconds * (l.bars === 4 ? 0.5 : 1) }))
+  const rate = P.pickRate(parts)
+  if (!rate) { $('kit').innerHTML = '<span class="bad">These loops are too long for the FM-1 together, even at 8 kHz: leave one out.</span>'; return refresh() }
+  const order = [...loops.filter((l) => l.as !== 'FILL').sort((a, b) => a.as.localeCompare(b.as)), ...loops.filter((l) => l.as === 'FILL')]
+  try {
+    const sections = []
+    for (const l of order) {
+      const beats = l.as === 'FILL' ? (l.bars === 1 ? 4 : 8) : l.bars === 1 ? 4 : 8
+      const s = { name: l.name, x: await render(l, rate), rate, beats, bpm: l.bpm, fill: l.as === 'FILL' }
+      l.section = s
+      sections.push(s)
+    }
+    image = P.build(sections, $('kitname').value)
+    const k = P.readImage(image)
+    loops.forEach(draw)
+    $('kit').className = 'info'
+    $('kit').textContent = `Kit ${k.name}: ${k.sections.filter((s) => !s.fill).length} grooves, ${k.sections.filter((s) => s.fill).length} fills, ` +
+      `at ${rate.toLocaleString()} Hz (${k.used} of ${P.PIECES} pieces).` + (rate < 22050 ? ' Fewer or shorter loops go in at a higher rate.' : '') +
+      (loops.some((l) => l.bars === 4) ? '\nA loop of four bars: its first two.' : '') +
+      (order.filter((l) => l.as !== 'FILL').length > 4 || order.filter((l) => l.as === 'FILL').length > 2
+        ? '\nFour grooves and two fills at most: the rest are left out.' : '')
+  } catch (e) {
+    $('kit').innerHTML = `<span class="bad">${e.message}</span>`
+  }
+  refresh()
+}
+function hear(l) {                              // the section as the FM-1 will play it (coded, at its rate), twice
+  if (playing) { try { playing.stop() } catch (e) {} playing = null }
+  const s = l.section
+  if (!s || !s.decoded) return
+  ctx.resume()
+  const b = ctx.createBuffer(1, s.decoded.length, s.rate)
+  b.copyToChannel(s.decoded, 0)
+  const src = ctx.createBufferSource()
+  src.buffer = b
+  src.loop = true
+  src.connect(ctx.destination)
+  src.start()
+  src.stop(ctx.currentTime + 2 * b.duration)
+  playing = src
+}
+function refresh() {
+  $('write').disabled = busy || !image || !fm1
+  $('save').disabled = busy || !image
+  $('erase').disabled = busy || !fm1 || !fm1.sections
+}
+$('file').onchange = () => { addFiles([...$('file').files]); $('file').value = '' }
+$('kitname').onchange = rebuild
+const drop = $('drop')
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over') }
+drop.ondragleave = () => drop.classList.remove('over')
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]) }
+$('save').onclick = () => {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([image], { type: 'application/octet-stream' }))
+  a.download = `${P.asName($('kitname').value || 'YOURS').toLowerCase().replace(/\s+/g, '-')}.pvu`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+$('write').onclick = async () => {
+  busy = true; refresh()
+  const t0 = Date.now()
+  $('state').textContent = 'Writing...'
+  try {
+    const r = await P.client(io, logLine).write(image, (n, total) => { $('bar').value = n / total })
+    $('state').innerHTML = `<span class="ok">Kept, in ${((Date.now() - t0) / 1000).toFixed(1)} s.</span> Turn ALGORITHM to kit 10 and press PLAY.` +
+      (r.resent ? ` (${r.resent} frames sent again)` : '')
+  } catch (e) {
+    $('state').innerHTML = `<span class="bad">Not written: ${e.message}</span>`
+  }
+  busy = false
+  showFm1(await P.client(io).hello())
+}
+$('erase').onclick = async () => {
+  if (!confirm('Take kit 10 off the FM-1? Your loops here stay.')) return
+  busy = true; refresh()
+  try { await P.client(io).erase(); $('state').textContent = 'Kit 10 is empty now.' } catch (e) { $('state').innerHTML = `<span class="bad">${e.message}</span>` }
+  busy = false
+  showFm1(await P.client(io).hello())
+}
+if (!navigator.requestMIDIAccess) $('fm1').innerHTML = '<span class="bad">This browser has no Web MIDI: use Chrome or Edge.</span>'
+</script>
+</body>
+</html>

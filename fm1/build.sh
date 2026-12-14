@@ -3,12 +3,13 @@
 # PIKOVIBE, FM-1 edition: fm1/app built with fm1-base (github.com/charlesvestal/fm1-base, MPL-2.0) at a pinned
 # commit, with the felucca-bsp commit that fm1-base itself pins.
 #   fm1/build.sh bank        fm1/bank/bank.bin as C (fm1/app/pv_bank_data.c): every other step does it first
-#   fm1/build.sh check       the control map's check (tools/check_map.py) and the engine's bench tests
-#                            (test/test_engine.py): a C compiler and Python 3 with numpy; no FM-1, no toolchain
+#   fm1/build.sh check       the control map's check (tools/check_map.py), the kit page's (tools/yours_check.mjs)
+#                            and the engine's bench tests (test/test_engine.py): a C compiler, Node and Python 3 with
+#                            numpy; no FM-1, no toolchain
 #   fm1/build.sh prepare     fetch fm1-base and felucca-bsp into fm1/work/fm1-base (once)
 #   fm1/build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler and Python 3 with
-#                            Pillow. It runs the scripts in fm1/app/tests: the log, the screenshots and the
-#                            recordings are in fm1/out/host
+#                            Pillow. It runs the scripts in fm1/app/tests, and those tools/pvu.py makes (YOURS from
+#                            a computer): the log, the screenshots and the recordings are in fm1/out/host
 #   fm1/build.sh [package]   prepare, then the FM-1 package: fm1/out/pikovibe-fm1-<version>.fwsc. It needs
 #                            JieLi's toolchain (Linux x86-64): fm1-base's tools/setup_toolchain.sh fetches it, pinned
 #                            by hash; .github/workflows/fm1-build.yml does all of it on GitHub
@@ -18,7 +19,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 PIN=a62027dd80f663e1bec8e22662c8343872d76cb8
 BSP_PIN=135fe4ba3ae1c7988a0c95e41eda4cf22d556844
-VERSION="${PIKOVIBE_FM1_VERSION:-4.3}"
+VERSION="${PIKOVIBE_FM1_VERSION:-4.4}"
 B="${FM1_BASE_DIR:-$HERE/work/fm1-base}"
 MODE="${1:-package}"
 
@@ -52,6 +53,7 @@ bank)
 check)
     sh "$HERE/app/dicebox-check.sh"     # dicebox (app/db_*.h): copies of ewlusky/fingerpaint dicebox/, never edited here
     "${PYTHON:-python3}" "$HERE/tools/check_map.py"
+    node "$HERE/tools/yours_check.mjs"  # the kit page's core (tools/yours.html) against tools/pvu.py
     "${PYTHON:-python3}" "$HERE/test/test_engine.py" ;;
 prepare)
     prepare ;;
@@ -61,8 +63,10 @@ host)
     (cd "$HERE" && "$(py)" "$B/tools/build.py" app --host)
     OUT="$HERE/out/host"
     rm -rf "$OUT"
-    mkdir -p "$OUT"
-    for t in "$HERE"/app/tests/*.txt; do
+    mkdir -p "$OUT/gen"
+    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank)
+    "$(py)" "$HERE/tools/pvu.py" hostscript "$HERE/bank/bank.bin" > "$OUT/gen/16_yours_pc.txt"
+    for t in "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt; do
         n=$(basename "$t" .txt)
         mkdir -p "$OUT/$n"
         echo "== $n" | tee -a "$OUT/host.log"
@@ -70,7 +74,7 @@ host)
     done
     "$(py)" "$HERE/tools/wavstat.py" "$OUT"/*/*.wav | tee -a "$OUT/host.log"
     n=$(grep -c '^host: ' "$OUT/host.log" || true)
-    want=$(ls "$HERE"/app/tests/*.txt | wc -l)
+    want=$(ls "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt | wc -l)
     if grep -q '^FAIL' "$OUT/host.log" || [ "$n" != "$want" ]; then
         echo "fm1/build.sh: the host simulator's checks failed ($n of $want scripts ran to their end):" >&2
         grep '^FAIL' "$OUT/host.log" >&2 || true

@@ -122,6 +122,10 @@ factory scenes, because a scene now names a kit and a section.
     LFO** for **NEW**: another of the ninety-nine from the next bar, its number beside NEW (or, when PATTERN names a
     number, PATTERN names the new one). The first VARY or NEW keeps what played before as A, so a tap of SAVE takes it
     back (step 12). Under KEEP they wait until KEEP lets go.
+    **The ghost learns from you** while PATTERN is at NEW: how far from the groove's own slice you jump on the white
+    keys, where in the two bars you jump, and which black keys you reach for. After sixteen of your cuts it begins to
+    play more like you, up to half of what it chooses after forty-eight; the newest habits count most, and HOME held
+    forgets them. A numbered PATTERN plays exactly as it always did.
 
 SELECT by itself is the tempo (or tap SEL), ALGORITHM picks the kit, PRESETS picks one of sixteen scenes, each with
 its own set of effects on the keys.
@@ -178,8 +182,8 @@ idle, an effect or one of its settings is read by nothing, or this page no longe
 | LFO | GHOST page. Again: the DICE page. Hold: VARY, the two bars that play and the part locks' beats rolled again from the next bar, the rest of the pattern as it was. Hold it on the DICE page: NEW, a pattern of its own from the next bar. The first of either keeps what played as A (SAVE: back to it) |
 | ENV | FEEL page |
 | EDIT | SLICE page |
-| GLO | TAPE page |
-| SAVE | A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (the sound stops for a moment while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone |
+| GLO | TAPE page. Hold: RESAMPLE, the tape's loop (two bars of it) kept for good as the next groove of kit 10, TAPE, up to four, the oldest giving way; it plays on meanwhile. A kit from the computer there goes only on a second hold |
+| SAVE | A/B: what plays now is kept as A, and you go on with B. Again: A, on the next bar; again: B, as you left it. Hold: save the scene, with what is on the keys (it plays on while the flash is written). Hold it with FX held too: the sixteen factory scenes are back as this version has them, and what was saved is gone |
 | OCT- | SECTION: the kit's groove before this one, round to the last. With OCT+: back to A |
 | OCT+ | SECTION: the kit's next groove, round to A. With OCT-: back to A |
 
@@ -433,6 +437,34 @@ FX held with SAVE held brings the factory scenes of this version.
 
 Where each comes from: [bank/SOURCES.md](bank/SOURCES.md).
 
+### Kit 10: YOURS
+
+A tenth kit lives in a part of the FM-1's flash that no install touches, so it stays through updates and restarts.
+Another firmware may keep its own things there (AFTERGLOW keeps its sound bank in the same place): one written over
+the other leaves kit 10 empty, never broken, as its sums no longer match.
+It comes two ways.
+
+**RESAMPLE** (hold GLO). The tape's loop (REC: the bars just heard, with everything the ghost, the keys and the
+effects did to them) is kept for good as the next groove of kit 10, TAPE: TAPE 1 is its groove A, TAPE 2 its B, and so
+on to D. The sound plays on while it is written (a second or two). When there is no room, or there are four already,
+the oldest gives way. Two bars of the loop are kept (all of it if it is one bar), from a bar's start, at the tape's
+own rate, or half of it when a long loop would take more than half the room; brought to the kits' loudness; cut in
+sixteen slices on the eighth notes, each marked kick, snare or hat as the bank's slices are, so the ghost cuts it as it cuts
+the bank's kits. The room is 147 pieces of 1,024 samples: about 6.8 seconds at 22 kHz (two takes of two bars at 174,
+or four at 11 kHz). A kit that came from a computer goes only on a second hold within four seconds (the first says
+HOLD AGAIN).
+
+**From a computer.** The kit page (`fm1/tools/yours.html`, in Chrome or Edge, with the FM-1 on USB and PIKOVIBE
+stopped) writes a kit over USB-MIDI. Drop WAV loops of one or two bars on it (cut at the bar line; it guesses the
+bars and the tempo from the length, and either can be set): each becomes a groove (A to D) or a fill, cut on its
+hits, marked kick, snare or hat, brought to the kits' loudness and coded as the bank is, at the highest rate at which
+they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz). Hear plays each as the FM-1 will. The page says
+what kit 10 holds, saves the kit as a .pvu file to send again later, and can take it off. A kit of a PIKOVIBE bank
+goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu. Without a browser, `tools/yours_send.mjs` sends
+a .pvu (or erases kit 10) from a command line with the page's own code, over any Web MIDI-style module for Node.
+
+A scene with KIT at 10 plays whatever YOURS holds; with none there it plays kit 9.
+
 ## MIDI
 
 Notes play it too, over USB or the MIDI jack: 36 to 51 (C1 up) are the sixteen slices, with velocity; 60 to 70 (C4
@@ -483,7 +515,8 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   lock only adds beats, that each pattern plays twice at least, stays for good at DRIFT 0 and never comes back at
   100, that the same seed gives the same samples, and that KEEP holds it and RESET restarts it. For the pattern:
   that the ghost's and a rule's steps come round with a PHRASE of 2, 4, 8 and 16 bars at DRIFT 0, in pairs between
-  and never at 100; that PATTERN names the dice whatever PLAY rolled; that HUMAN softens hits and changes none. For
+  and never at 100; that PATTERN names the dice whatever PLAY rolled; that HUMAN softens hits and changes none; that the ghost, after
+  twelve bars of your cuts, jumps where you did and on the beats, and a numbered PATTERN not at all. For
   the fill that comes by itself: that it is on its bar and its part of the bar and nowhere else, as often as CHANCE
   says, and that THEN moves the groove. For the rules: that JAM, EUCLID and LIFE play step for step what the same rule
   written again in the test says, that the same dice give the same pattern, that the sound stays at the playhead and
@@ -517,6 +550,16 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Changes in 4.4
+
+- **Kit 10, YOURS** ([above](#kit-10-yours)): a kit of your own that stays in the FM-1's spare flash.
+  **RESAMPLE** (hold GLO) keeps the tape's loop for good as a groove of kit 10, TAPE, while it plays on; the kit page
+  writes a kit from a computer (a WAV loop, or a kit of a bank).
+- **The ghost learns from you** ([the DICE page](#pages-k1-to-k4)): with PATTERN at NEW it picks up where you jump, when,
+  and which black keys you use, and plays more like you the more you play. A numbered PATTERN does not change.
+- Every flash erase is now done in windows of about a millisecond with the sound on between them (fm1-base's sliced
+  erase), so neither RESAMPLE nor SAVE stops the sound.
 
 ## Changes in 4.3
 

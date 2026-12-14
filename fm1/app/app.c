@@ -542,6 +542,9 @@ void app_overload(void) { pk_over_n = pk_over_n + 1u; }   /* audio interrupt: a 
 
 void app_panic(void) { pk_quiet = 1; }
 
+#ifndef PK_HOST_CLOCK
+static void yw_init(void);                           /* (pv_yours.h) */
+#endif
 void app_init(void)
 {
     int i;
@@ -549,6 +552,9 @@ void app_init(void)
     pv_prof = pk_prof;                               /* where each block's time goes, for the readout */
 #endif
     pv_init(pv_bank_data, 44117.647f);               /* (the FM-1's true rate) */
+#ifndef PK_HOST_CLOCK
+    yw_init();                                       /* YOURS, if the flash has one: before the scenes, whose KIT may be it */
+#endif
     pk_load();
     for (i = 0; i < P_COUNT; i++)
         pv_val[i] = pk_s.scn[pk_s.cur][i];
@@ -605,6 +611,12 @@ static void pk_val_text_add(pk_txt *o, int id)   /* the setting's value, added t
     pk_val_text(&v, id, pv_val[id]);
     pk_ts(o, v.t);
 }
+
+#ifndef PK_HOST_CLOCK
+/* YOURS: the kit of one's own in the FM-1's flash, RESAMPLE and the computer's SysEx (the FM-1's alone) */
+#include "pv_yours.h"
+int app_sysex(const uint8_t *p, uint32_t n) { return yw_sysex(p, n); }
+#endif
 
 /* a screen reader that has just started listening (or asks) hears where things stand */
 static void pk_speak(uint32_t now)
@@ -765,7 +777,7 @@ static void pk_scene(int n)              /* scene n: on the next bar while it pl
     pk_say_num("SCENE", pk_ui.run ? "NEXT BAR" : "", n + 1);
 }
 
-static void pk_save(void)                /* the settings as they are become the scene (the sound stops a moment) */
+static void pk_save(void)                /* the settings as they are become the scene (it plays on: the erase is sliced) */
 {
     int16_t was[P_COUNT];
     int i;
@@ -1020,6 +1032,13 @@ static void pk_act(int a, int on, uint32_t now)
         app_say("SAVE", "HOLD IT");                  /* (the VIBE: SAVE is its hold alone, as in its 2.6) */
 #else
         pk_ab_tap();
+#endif
+        break;
+    case A_RESAMPLE:                                 /* GLO held: the tape's loop, a groove of the kit TAPE */
+#ifdef PK_HOST_CLOCK
+        app_say("RESAMPLE", "ON THE FM-1");
+#else
+        yw_resample(now);
 #endif
         break;
     case A_DICE:                                     /* LFO held: VARY; on the DICE page, NEW */
@@ -2127,6 +2146,7 @@ void app_frame(void)
     pk_input(now);
 #ifndef PK_HOST_CLOCK
     pk_idle(now);
+    yw_rs_tick();                                    /* RESAMPLE's job: a piece a pass */
 #endif
     pk_watch(now);
     pk_speak(now);
@@ -2141,6 +2161,8 @@ void app_host_reboot(void)               /* the script's "reboot": what the pane
     memset(&pk_ab, 0, sizeof pk_ab);
 #ifndef PK_HOST_CLOCK
     pv_ev_idle(0);
+    memset(&yw_rs, 0, sizeof yw_rs);                 /* (a RESAMPLE or an upload under way is lost, as on the FM-1) */
+    memset(&yw_up, 0, sizeof yw_up);
 #endif
     pk_k.on = 0;
     pk_k.keys = 0;
@@ -2273,6 +2295,21 @@ int app_expect(const char *what, int *got)
         *got = pv_ui.brk;
     else if (!strcmp(what, "kit"))
         *got = pv_ui.kit;
+    else if (!strcmp(what, "kits"))                  /* the kits there are: the bank's nine, and YOURS when there is one */
+        *got = pv_nkits();
+#ifndef PK_HOST_CLOCK
+    else if (!strcmp(what, "yours"))                 /* YOURS: its sections (0: none); its source (0 a computer, 1 the
+                                                      * tape), resamples, the directory copy in force, RESAMPLE's step */
+        *got = yw_cur < 0 ? 0 : yw_bank()->nbreaks;
+    else if (!strcmp(what, "yours_from"))
+        *got = yw_cur < 0 ? -1 : yw_head()->from;
+    else if (!strcmp(what, "yours_tapes"))
+        *got = yw_cur < 0 ? 0 : yw_head()->tapes;
+    else if (!strcmp(what, "yours_copy"))
+        *got = yw_cur;
+    else if (!strcmp(what, "yours_job"))
+        *got = yw_rs.step;
+#endif
     else if (!strcmp(what, "sect"))
         *got = pv_ui.sect;
     else if (!strcmp(what, "step"))

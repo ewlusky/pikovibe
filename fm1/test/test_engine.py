@@ -1559,10 +1559,120 @@ def test_sub():
     say("sub", bool(ok), "; ".join(out))
 
 
+def test_yours():
+    """YOURS: a kit of one's own (app/pv_user.h), here the bank's AMEN made into a computer's image (tools/pvu.py).
+    As the tenth kit it plays what AMEN plays, to the sample, groove by groove and its fill, with its pieces anywhere
+    round the ring; taken away while it plays, the kits are the bank's again and the sound goes on; an image that does
+    not check (a mark, a piece out of place, a section the kit has not, a sum) is refused by the engine's check and by
+    pvu.py's alike."""
+    import os
+    import struct
+    import tempfile
+    import zlib
+    sys.path.insert(0, os.path.join(FM1, "tools"))
+    import pvu
+    out, ok = [], True
+    img = pvu.pack(open(BANKFILE, "rb").read(), 0)
+    nk = len(KITS)
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "amen.pvu")
+    open(path, "wb").write(img)
+
+    def play(kit, sect, extra="", user=""):
+        return Run(user + DRY + f"set KIT {kit}\nset SECT {sect}\nset TEMPO 165\nstore\nreset\nplay\n" + extra)
+
+    same = []
+    for sect, extra in ((0, "wait 9b\n"), (2, "wait 9b\n"), (0, "wait 3b\nfill on\nwait 6b\nfill off\nwait 2b\n")):
+        a = play(0, sect, extra)
+        for at in (0, 140):
+            b = play(nk, sect, extra, f"user {path} {at}\n")
+            same.append(a.x.shape == b.x.shape and float(np.abs(a.x - b.x).max()) == 0.0 and bool((b.t["kit"] == nk).all()))
+    ok &= all(same)
+    out.append(f"AMEN as kit {nk + 1}: A, C and its fill the very samples AMEN plays, its pieces from the ring's start "
+               f"and from 140 round its end: {same.count(True)} of {len(same)}")
+    r = play(nk, 0, "wait 4b\nuser none\nwait 4b\n", f"user {path}\n")
+    k = r.t["kit"]
+    tail = r.x[len(r.x) // 2 + 4096:]
+    gone = bool(k[0] == nk and k[-1] == nk - 1 and np.isfinite(r.x).all() and rms_db(tail) > -40)
+    ok &= gone
+    out.append(f"taken away while it plays: kit {k[0] + 1} then {k[-1] + 1}, the sound going on ({rms_db(tail):.0f} dB): {gone}")
+
+    def fix(b):                                              # the sums again, so that only the change is wrong
+        body = bytes(b[32:32 + struct.unpack_from("<I", b, 8)[0]])
+        struct.pack_into("<I", b, 12, zlib.crc32(body) & 0xFFFFFFFF)
+        struct.pack_into("<I", b, 28, zlib.crc32(bytes(b[:28])) & 0xFFFFFFFF)
+        return b
+
+    nb = struct.unpack_from("<H", img, 32 + 4)[0]
+    brk0 = 32 + 16
+    ck0 = struct.unpack_from("<I", img, brk0 + 20)[0] + 32
+    kit0 = 32 + 16 + 256 * nb
+    bad = {}
+    b = bytearray(img); b[ck0 + 2] = 89; bad["a mark's step"] = fix(b)
+    b = bytearray(img); struct.pack_into("<I", b, brk0 + 12, 146 * 512); bad["a piece out of place"] = fix(b)
+    b = bytearray(img); b[kit0 + 14] = nb; bad["a section the kit has not"] = fix(b)
+    b = bytearray(img); b[200] ^= 1; bad["a sum"] = b
+    b = bytearray(img); struct.pack_into("<I", b, brk0 + 32 + 4 * 15, 10 ** 7); bad["a slice past the end"] = fix(b)
+    refused = []
+    for name, b in bad.items():
+        p = os.path.join(d, "bad.pvu")
+        open(p, "wb").write(bytes(b))
+        try:
+            Run(f"user {p}\nwait 1b\n")
+            eng = False
+        except RuntimeError:
+            eng = True
+        refused.append((name, eng, bool(pvu.check(bytes(b))[0])))
+    good = not pvu.check(img)[0]
+    every = all(e and t for _, e, t in refused) and good
+    ok &= every
+    out.append("refused by both: " + ", ".join(f"{n} {e and t}" for n, e, t in refused) + f"; AMEN's image passes {good}")
+    say("yours", bool(ok), "; ".join(out))
+
+
+def test_learn():
+    """The ghost learns from how you play (4.4), while PATTERN is at NEW: after twelve bars of white keys pressed on
+    every beat, each four slices on from the groove's own, its cuts go four on more often and fall on the beats more
+    often than a ghost that heard nothing. With a numbered PATTERN the same twelve bars change nothing it does after."""
+    out, ok = [], True
+    train = "".join(f"key {(2 * b + 4) % 16 + 1} down\nwait 0.25b\nkey {(2 * b + 4) % 16 + 1} up\nwait 0.75b\n"
+                    for b in range(48))
+
+    def watch(extra, trained):
+        r = Run(start(0, "set GHOST 90\nset CUTS 100\nset ROLLS 0\nset WARPS 0\nset COLORS 0\nset DRIFT 0\n" + extra) +
+                (train if trained else "wait 48b\n") + "wait 65b\n", block=64)
+        rows = ghost_rows(r, 96 + 128)
+        cuts, prev = [], -1
+        for st in range(96, 96 + 128):
+            g = rows[st][0] if rows[st] else -1
+            if g >= 0 and g != prev:
+                cuts.append(((g - st) & 15, st & 1))
+            prev = g
+        return rows[96:], cuts
+
+    def shares(cuts):
+        n = max(len(cuts), 1)
+        return sum(d == 4 for d, _ in cuts) / n, sum(odd == 0 for _, odd in cuts) / n, len(cuts)
+
+    _, ca = watch("seed 11\n", True)
+    _, cb = watch("seed 11\n", False)
+    (a4, ae, an), (b4, be, bn) = shares(ca), shares(cb)
+    learnt = a4 >= b4 + 0.2 and ae >= be + 0.15 and an >= 20 and bn >= 20
+    ok &= learnt
+    out.append(f"four on: {a4:.2f} of its {an} cuts after your twelve bars, {b4:.2f} of {bn} without; on the beat: "
+               f"{ae:.2f} and {be:.2f}: {learnt}")
+    rc, _ = watch("set PATTERN 7\n", True)
+    rd, _ = watch("set PATTERN 7\n", False)
+    same = rc == rd
+    ok &= same
+    out.append(f"PATTERN 7: what the ghost plays after the same twelve bars is what it plays without them: {same}")
+    say("learn", bool(ok), "; ".join(out))
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_roulette, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
-         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap]
+         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours, test_learn]
 
 if __name__ == "__main__":
     want = sys.argv[1:]
