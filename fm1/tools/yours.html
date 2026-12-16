@@ -228,6 +228,8 @@ function pvYours() {
     const grooves = sections.filter((s) => !s.fill).slice(0, 4), fills = sections.filter((s) => s.fill).slice(0, 2)
     const order = [...grooves, ...fills]
     if (!grooves.length) throw new Error('a kit needs a groove (a loop that is not a fill)')
+    // (the FM-1 checks a kit at the very end, after the old one is gone: a tempo it would refuse stops here)
+    if (order.some((s) => !(Math.round(s.bpm * 10) >= 300 && Math.round(s.bpm * 10) <= 3300))) throw new Error('a tempo outside 30 to 330 BPM: mend its Bars or BPM')
     const nb = order.length, hd = 16 + BRK * nb + KIT
     const body = new Uint8Array(USE - HEAD), dv = new DataView(body.buffer)
     const pieces = []
@@ -460,7 +462,7 @@ async function addFiles(files) {
       const g = guess(buf.duration)
       imported = null
       const grooves = loops.filter((l) => l.as !== 'FILL').length
-      loops.push({ name: f.name, buf, seconds: buf.duration, bars: g.bars, bpm: Math.round(g.bpm * 10) / 10,
+      loops.push({ name: f.name, bytes, seconds: buf.duration, bars: g.bars, bpm: Math.round(g.bpm * 10) / 10,
         as: grooves < 4 ? 'ABCD'[grooves] : 'FILL' })
     } catch (e) { logLine(`${f.name}: not a sound this browser can read (${e.message})`) }
   }
@@ -472,7 +474,7 @@ function row(l, i) {
   const td = (el) => { const c = document.createElement('td'); if (typeof el === 'string') c.textContent = el; else if (el) c.appendChild(el); tr.appendChild(c); return c }
   td(P.asName(l.name))
   td(sel(['A', 'B', 'C', 'D', 'FILL'], l.as, (v) => { l.as = v; rebuild() }))
-  td(sel(['1', '2', '4'], String(l.bars), (v) => { l.bars = +v; l.bpm = Math.round(2400 * l.bars / l.seconds) / 10; rebuild() }))
+  td(sel(['1', '2', '4'], String(l.bars), (v) => { l.bars = +v; l.bpm = Math.max(30, Math.min(330, Math.round(2400 * l.bars / l.seconds) / 10)); rebuild() }))
   const bpm = document.createElement('input')
   bpm.type = 'number'; bpm.min = 30; bpm.max = 330; bpm.step = 0.1; bpm.value = l.bpm
   bpm.onchange = () => { l.bpm = Math.max(30, Math.min(330, +bpm.value || l.bpm)); rebuild() }
@@ -498,12 +500,15 @@ function draw(l) {
 }
 async function render(l, rate) {                // the loop at the kit's rate, mono, its bars (4 bars: the first two)
   const take = l.bars === 4 ? 0.5 : 1, secs = l.seconds * take, n = Math.max(P.CK, Math.round(secs * rate))
-  const oc = new OfflineAudioContext(1, n, rate), src = oc.createBufferSource()
-  src.buffer = l.buf
-  src.connect(oc.destination)
-  src.start(0, 0, secs)
-  const r = await oc.startRendering()
-  return r.getChannelData(0).slice(0, n)
+  // decoded at the kit's rate: the decoder brings it there band-limited, so nothing above half the rate folds back
+  // into the kit (a buffer played through a source node at another rate is not low-passed)
+  if (!l.dec || l.dec.rate !== rate) l.dec = { rate, b: await new OfflineAudioContext(1, 1, rate).decodeAudioData(l.bytes.buffer.slice(0)) }
+  const b = l.dec.b, x = new Float32Array(n), m = Math.min(n, b.length)   // (it can come a sample short: the rest is 0)
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const ch = b.getChannelData(c)
+    for (let i = 0; i < m; i++) x[i] += ch[i] / b.numberOfChannels
+  }
+  return x
 }
 async function rebuild() {
   const tb = $('loops').tBodies[0]

@@ -48,6 +48,12 @@ try {
   img = P.build(sections, 'my kit')
   ok(false, 'a kit past the 147 pieces is refused')
 } catch (e) { ok(/pieces/.test(e.message), `a kit past the 147 pieces is refused (${e.message})`) }
+sections[2].bpm = 400
+try {
+  P.build(sections, 'my kit')
+  ok(false, 'a tempo the FM-1 would refuse (400) is refused by the page')
+} catch (e) { ok(/tempo/.test(e.message), `a tempo the FM-1 would refuse (400) is refused by the page (${e.message})`) }
+sections[2].bpm = 96
 sections[0].x = secs[0].subarray(0, 40000)
 sections[0].bpm = 96 * secs[0].length / 40000
 img = P.build(sections, 'my kit')
