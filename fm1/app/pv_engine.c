@@ -704,7 +704,7 @@ static int lock_now(int k);
 /* An effect that acts at the step (SUB, ACCENT) asks the keys as they are at this step, as rule_pick does: fx_on is
  * keys_update's, which hears of a part lock's beat, the ghost's press and a kept pattern's a block later, so the first
  * step of a locked beat would be missed and the first after it taken. */
-static int fx_step(int fx)
+static __attribute__((noinline)) int fx_step(int fx)       /* (one copy: it is asked from three places, and flash is short) */
 {
     int k;
     for (k = 0; k < PV_NKEYS; k++)

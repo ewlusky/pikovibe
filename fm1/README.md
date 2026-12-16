@@ -570,6 +570,27 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   picks which of its grooves (SAME: the one with this groove's letter). Leaning lighter swaps fewer, by the dice.
 - Every flash erase is now done in windows of about a millisecond with the sound on between them (fm1-base's sliced
   erase), so neither RESAMPLE nor SAVE stops the sound.
+- Put right before release, from a review of 4.3 and 4.4:
+  - Kit 10 taken away or made smaller while TRIPLET sounded: the triplet's next hits were read from no groove at all.
+    Its cycle ends there now.
+  - KEEP keeps what ROULETTE and SWAP took from other kits (it played this kit's own slices in their place).
+  - SUB and ACCENT under a part lock, the ghost or KEEP act on the first step of the beat, not from the one after;
+    ACCENT's HITS counts the right steps for KICKS and SNARES when LENGTH is under 16; SWAP's lighter swaps come
+    round with the PHRASE; RESET ends SUB's tone and ACCENT's throw with every other tail.
+  - A/B: a tap of SAVE keeps the dice that are on their way to the next bar (NEW's, or the other one's under KEEP),
+    and waits for a VARY on its way (A/B AFTER THE BAR, or AFTER KEEP), which used to land on the one that came
+    back. NEW and VARY wait for a scene on its way. The unsaved mark stays through a switch.
+  - Idle: a MIDI note could bring the idle ghost in at once instead of keeping it out, and PLAIN keeps it out now.
+  - RESAMPLE: a take that starts ends a kit transfer from the computer that is under way (both write the same
+    place); it waits for a tape layer to finish (AFTER THE LAYER); REC does nothing to the loop while a take reads
+    it; the warning before a computer's kit goes says HOLD AGAIN: and the kit's name, which fits the screen.
+  - A kit from the computer: STRETCH's SPRAY stays inside a section shorter than its reach, and a section that
+    names a top the engine does not have, or marks outside the kit, is refused. A refused erase leaves the kit the
+    flash still holds in force.
+  - A scene that names kit 10 goes on naming it while there is none (a SAVE used to write kit 9 into every such
+    scene); SECTION's light and letter follow a kit 10 that has fewer grooves than before.
+  - The kit page refuses a tempo outside 30 to 330 BPM, which the FM-1 would refuse only after the old kit was gone,
+    and brings loops to the kit's rate band-limited (the top of a loop used to fold back into it).
 
 ## Changes in 4.3
 
@@ -595,8 +616,8 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   (E to D sharp, 41 to 78 Hz), LENGTH runs from a thump to a boom of a second, DROP from a plain sine to a long dive;
   leaning on the key makes it louder. It goes in under the colours, the echo and the room. On headphones or speakers:
   the FM-1's own speaker plays nothing that low.
-- **Idle.** A minute with no touch while it plays (and no MIDI clock leading it), the ghost comes in, at 60 at least;
-  any key, button, knob or MIDI note gives it back. Stopped, it waits: it never starts a sound by itself.
+- **Idle.** A minute with no touch while it plays (and no MIDI clock leading it, and not under PLAIN), the ghost comes
+  in, at 60 at least; any key, button, knob or MIDI note gives it back. Stopped, it waits: it never starts a sound by itself.
 - The speaker's voice takes less time (the same sound, bit for bit, as FMLOOP 2.2.1's).
 
 ## Changes in 4.2.1

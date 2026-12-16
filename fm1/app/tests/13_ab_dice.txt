@@ -63,6 +63,10 @@ press LFO
 wait 700
 release LFO
 said VARY AFTER KEEP
+# a tap of SAVE waits for it too: the VARY on its way would land on A
+tap SAVE
+said A/B AFTER KEEP
+expect ab 2
 wait 3000
 expect dv 2
 tap SEQ
