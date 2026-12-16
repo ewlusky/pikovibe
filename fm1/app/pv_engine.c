@@ -580,6 +580,7 @@ typedef struct {
 } pstep_t;
 #define PA_REST 0x80u                    /* nothing started */
 #define PA_AMP 0x08u                     /* its level was its key's depth */
+#define PA_OUT 0x40u                     /* its section is another kit's (ROULETTE, SWAP): KEEP plays it from there */
 #define PA_WHO(a) ((int)(((a) >> 4) & 3u) - 1)   /* how the slice started (trig_slice_at's who), -1: the ghost's own way */
 #define PA_RAT(a) ((a) & 7u)             /* the step played this many times, 0: once */
 #define KEEP_MAX 64u                     /* KEEP's longest: eight bars */
@@ -699,9 +700,21 @@ static void head_speeds(head_t *h)
  * the block in which it was marked, so it lands with the kick to the sample. */
 static float sb_ph, sb_a, sb_at, sb_pe, sb_amp;  /* phase (turns), level, the level it goes after, the drop, the kick's */
 static uint8_t sb_go;
+static int lock_now(int k);
+/* An effect that acts at the step (SUB, ACCENT) asks the keys as they are at this step, as rule_pick does: fx_on is
+ * keys_update's, which hears of a part lock's beat, the ghost's press and a kept pattern's a block later, so the first
+ * step of a locked beat would be missed and the first after it taken. */
+static __attribute__((noinline)) int fx_step(int fx)       /* (one copy: it is asked from three places, and flash is short) */
+{
+    int k;
+    for (k = 0; k < PV_NKEYS; k++)
+        if (key_fx[k] == fx && (key_held[k] || lock_now(k) || key_gh[k]))
+            return 1;
+    return 0;
+}
 static inline void sb_kick(const pv_brk_t *b, int s, float amp)
 {
-    if (b->kind[s & (PV_NSL - 1)] == PV_KIND_KICK && !rev_now && (fx_on[FX_SUB] || fx_xs[FX_SUB] > 0.002f)) {
+    if (b->kind[s & (PV_NSL - 1)] == PV_KIND_KICK && !rev_now && fx_step(FX_SUB)) {
         sb_go = 1;
         sb_amp = amp;
     }
@@ -711,7 +724,7 @@ static void sub_run(float *l, float *r, int n)
     float ph = sb_ph, a = sb_a, at = sb_at, pe = sb_pe, f0, fd, kd, kp, ka, len, drop;
     int i;
     if (sb_go) {
-        float d = fx_on[FX_SUB] ? fx_x[FX_SUB] : fx_xs[FX_SUB];
+        float d = fx_on[FX_SUB] ? fx_x[FX_SUB] : (float)pv_fx[FX_SUB].x0 * 0.01f;   /* (a lock's first step: all of it) */
         sb_go = 0;
         if (a < 1e-4f)
             ph = 0.0f;                                     /* from silence: from the sine's zero, no click */
@@ -1018,7 +1031,6 @@ static uint8_t mk_t[4][4];               /* ... and how often drum b follows dru
 static uint8_t rat_n, rat_k;             /* a ratchet: the step's slice rat_n times in the step; the next is the rat_k-th */
 static int8_t rat_s, rat_bi;
 static uint8_t ui_dice;                  /* what a rule did at this step, for the screen */
-static int lock_now(int k);
 
 /* The dice's memory. What plays by chance (the ghost, the rules, the part locks) is a pattern: PHRASE long, in parts
  * of two bars (a groove's length), and each part is the same every time it comes round, because its dice are asked by
@@ -1033,7 +1045,7 @@ static uint32_t dp_at;                   /* the step of the last edge */
 static pv_dice_t dice_pend;
 static volatile uint8_t dice_due;        /* 1: dice_pend lands at the next bar */
 static volatile int16_t dice_pat;        /* ... and PATTERN with it (-1: PATTERN is left as it is) */
-static uint8_t vary_due;                 /* VARY lands at the next bar */
+static volatile uint8_t vary_due;        /* VARY lands at the next bar */
 static void rules_clear(void)                              /* PLAY and RESET: every rule from its beginning */
 {
     memset(&RS, 0, sizeof RS);
@@ -1201,7 +1213,7 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
         const pv_kit_t *ok = kit_at(kk);
         lane = rule_lane(0x53574150u);
         *who = 1;
-        if (fill_run || b->kind[s] != want || kk == cur_kit || !dice_hit(lane, 1u, now, rule_p(x)))
+        if (fill_run || b->kind[s] != want || kk == cur_kit || !dice_hit(lane, 1u, ph, rule_p(x)))
             break;
         g = g ? g - 1 : cur_sect;
         ob = ok->sec[g < ok->nsec ? g : ok->nsec - 1];
@@ -1664,7 +1676,8 @@ static void ghost_step(void)
             g_left[p] = 0;
         }
         g_cut_slice = q->slice;
-        g_cut_brk = (int8_t)(in_kit(q->brk) ? q->brk : -1);   /* a tunnel kept from another kit is this kit's own slice */
+        /* a tunnel kept from another kit is this kit's own slice; what ROULETTE or SWAP took from one stays there */
+        g_cut_brk = (int8_t)(((q->act & PA_OUT) && q->brk >= 0 && q->brk < NB) || in_kit(q->brk) ? q->brk : -1);
         g_cut_left = q->slice >= 0 ? 1 : 0;
         g_act = q->act;
         g_amp = 1.0f;
@@ -1811,13 +1824,14 @@ static void accent_step(uint32_t st, int slice)
     const pv_brk_t *b = brk_at(cur_brk);
     int which = fint(FX_ACCENT, 1) & 3, hits = fint(FX_ACCENT, 2), n = 0, on = 0;
     uint32_t lane = dice_lane(rng_seed, 0x41434E54u), me = dice_u16(lane, 0u, st & 15u), k, bit = 1u << (st & 15u);
-    if (!fx_on[FX_ACCENT] && fx_xs[FX_ACCENT] < 0.002f) {
+    if (!fx_step(FX_ACCENT)) {
         ac_mask = 0;
         return;
     }
     if (ac_cand(which, b, slice, st)) {                    /* ranked among the steps that may be */
         for (k = 0; k < 16u; k++)
-            if (k != (st & 15u) && ac_cand(which, b, slice - (int)(st & 15u) + (int)k, k) && dice_u16(lane, 0u, k) < me)
+            if (k != (st & 15u) && dice_u16(lane, 0u, k) < me &&
+                ac_cand(which, b, fill_run ? (int)k : loop_start + (base_step + (int)k - (int)(st & 15u) + 16 * loop_len) % loop_len, k))
                 n++;
         on = n < hits;
     }
@@ -1866,13 +1880,13 @@ static void step_tick(void)
     if ((dice_due || vary_due) && !kept && (!run || (gstep & 7u) == 0u))
         dice_land();
     section_step();
-    if (run)
-        accent_step(gstep, base_slice());
-    else
-        ac_mask = 0;
     g_act = 0;
-    if (run)
+    if (run) {
         ghost_step();
+        accent_step(gstep, base_slice());                  /* (after the ghost: its press of this step counts) */
+    } else {
+        ac_mask = 0;
+    }
     if (carry_slice >= 0) {                                /* a key pressed just before the step belongs to it */
         rec.slice = prec.slice = carry_slice;
         prec_any = 1;
@@ -1953,7 +1967,8 @@ static void step_tick(void)
             if (mine) {
                 rec.slice = (int8_t)t;
                 rec.brk = (int8_t)(bi != cur_brk ? bi : -1);
-                rec.act = (uint8_t)((who + 1) << 4 | (amp != 1.0f ? PA_AMP : 0u));
+                rec.act = (uint8_t)((who + 1) << 4 | (amp != 1.0f ? PA_AMP : 0u) |
+                                    (rule == FX_ROULETTE || rule == FX_SWAP ? PA_OUT : 0u));
             }
             ui_dice = PV_DICE_CUT;
             if (rule == FX_EUCLID)
@@ -2478,6 +2493,7 @@ void pv_hand_pad(int key, int down) { ev_put(1, EV_PAD, (uint32_t)key, (uint32_t
 void pv_ev_scene(const int16_t *v, int now)
 {
     scene_ptr = v;
+    dice_pat = -1;                                         /* (dice on their way leave this scene's PATTERN alone) */
     if (now) {
         for (int i = 0; i < P_COUNT; i++)
             pv_val[i] = v[i];
@@ -2488,6 +2504,7 @@ void pv_ev_scene(const int16_t *v, int now)
     }
 }
 int pv_scene_pending(void) { return scene_due != 0; }
+int pv_vary_pending(void) { return vary_due != 0; }
 void pv_ev_reset(const int16_t *v)
 {
     scene_ptr = v;
@@ -2502,6 +2519,15 @@ void pv_dice_get(pv_dice_t *d)                             /* (the main loop: a 
         d->dv[k] = dv[k];
     for (int k = 0; k < PV_NKEYS; k++)
         d->lkv[k] = lkv[k];
+}
+int pv_dice_next(pv_dice_t *d)                             /* (dice_pend is the main loop's own: it alone writes it) */
+{
+    if (!dice_due) {
+        pv_dice_get(d);
+        return -1;
+    }
+    *d = dice_pend;
+    return dice_pat;
 }
 void pv_ev_dice(const pv_dice_t *d, int pattern)
 {
@@ -2552,6 +2578,11 @@ static void do_reset(void)
     nz = 0x9e3779b9u;
     for (i = 0; i < FX_COUNT; i++)
         fx_xs[i] = fx_x[i] = 0.0f;
+    sb_ph = sb_a = sb_at = sb_pe = 0.0f;                   /* SUB's sine and ACCENT's throw end here too */
+    sb_go = 0;
+    ac_g = 1.0f;
+    ac_w = ac_lp[0] = ac_lp[1] = 0.0f;
+    ac_mask = 0;
     for (i = 0; i < PV_NKEYS; i++) {                       /* the keys and their settings as the scene has them */
         int fx = fx_of(pv_val[P_KEY(i)]);
         key_fx[i] = (uint8_t)fx;
@@ -2665,7 +2696,10 @@ static void user_take(void)
         roll_brk = cur_brk;
     if (rat_bi >= NB)
         rat_bi = (int8_t)cur_brk;
-    trp_brk = user_fix(trp_brk);
+    if (trp_brk >= NB) {                                   /* a triplet's cycle on a groove that went ends here: its */
+        trp_brk = (int8_t)cur_brk;                         /* hits to come would be read from no section at all */
+        trp_j = trp_n;
+    }
     g_cut_brk = user_fix(g_cut_brk);
     mk_brk = user_fix(mk_brk);
     for (i = 0; i < (int)HIST_N; i++)
@@ -2842,7 +2876,7 @@ static void heads(float *l, float *r, int i0, int m)
     for (int k = 0; k < NHEAD; k++) {
         head_t *h = &HD[k];
         float rs, as, g, gt, gs, amp, bz;
-        float tg, tz, te, tn1, tn2, ac, ae, q00, q01, q10, q11, q20, q21;
+        float tg, tz, te, tn1, tn2, ac, ae, q00, q01, q10, q11, q20, q21, spray;
         const float(*tf)[5];
         uint32_t seed;
         pan_t p, pt;
@@ -2852,6 +2886,7 @@ static void heads(float *l, float *r, int i0, int m)
         if (!h->on)
             continue;
         len = h->len;
+        spray = grain_spray < (float)(len - 1) ? grain_spray : (float)(len - 1);   /* (pl_move: less than the section) */
         rs = h->rs;
         as = h->as;
         g = h->g;
@@ -2896,11 +2931,11 @@ static void heads(float *l, float *r, int i0, int m)
                     ph -= 1.0f;
                     h->gp[0] = pos;
                     if (grain_spray > 0.0f)
-                        pl_move(&h->gp[0], noise() * grain_spray, len);
+                        pl_move(&h->gp[0], noise() * spray, len);
                 } else if (ph >= 0.5f && ph - grain_inc < 0.5f) {
                     h->gp[1] = pos;
                     if (grain_spray > 0.0f)
-                        pl_move(&h->gp[1], noise() * grain_spray, len);
+                        pl_move(&h->gp[1], noise() * spray, len);
                 }
                 h->gph = ph;
             }
