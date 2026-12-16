@@ -8,7 +8,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 There are two editions with one engine:
 
 - **PIKOVIBE for the VIBE FM, 2.6.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
-  [Playground](https://play.thefirmwarehub.com/). This page.
+  [Playground](https://play.thefirmwarehub.com/?fw=pikovibe-vibe), where this link opens it ready to play. This page.
 - **PIKOVIBE for the FM-1, 4.2.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
