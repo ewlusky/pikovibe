@@ -214,13 +214,15 @@ function pvYours() {
   }
 
   // ---------- a loop at another rate ----------
-  // x: a loop (mono floats); n: the samples it is to be -> Float32Array(n). A windowed sinc over 256 samples of x
-  // (Kaiser, beta 8, as tools/prep_bank.py's lowpass_fir), cut at 0.46 of the lower of the two rates: what would
-  // fold back into the kit comes out some 90 dB down. It reads round the loop's seam, as the loop plays, so the first
-  // and the last sample are filtered like every other. (The same length: the loop as it is.)
+  // x: a loop (mono floats); n: the samples it is to be -> Float32Array(n). A windowed sinc over 256 samples of x, or
+  // 72 of the kit's when that is more (Kaiser, beta 8, as tools/prep_bank.py's lowpass_fir), cut at 0.46 of the lower
+  // of the two rates: what would fold back into the kit comes out 80 dB down or more, and some 90 dB from 1 kHz over
+  // half the kit's rate. It reads round the loop's seam, as the loop plays, so the first and the last sample are
+  // filtered like every other. (The same length: the loop as it is.)
   function resample(x, n) {
-    const HALF = 128, RES = 512, BETA = 8, len = x.length, y = new Float32Array(n)
-    if (!len || n === len) { y.set(x.subarray(0, Math.min(n, len))); return y }
+    const RES = 512, BETA = 8, len = x.length, y = new Float32Array(n)
+    if (!len || !n || n === len) { y.set(x.subarray(0, Math.min(n, len))); return y }
+    const HALF = Math.min(1024, Math.max(128, Math.ceil(36 * len / n)))   // (longer when the kit's rate is far lower: the cut ends under half of it)
     const step = len / n, c = 0.46 * Math.min(1, n / len)
     const i0 = (v) => { let s = 1, t = 1; for (let k = 1; k < 30; k++) { t *= (v / (2 * k)) * (v / (2 * k)); s += t } return s }
     const tab = new Float64Array(HALF * RES + 2), ib = i0(BETA)
@@ -242,7 +244,7 @@ function pvYours() {
     return y
   }
   // the rate a sound file names (WAV, AIFF, FLAC, Ogg, MP3), or 0. The page has the browser decode at that rate, so
-  // the browser's own (shorter) resampler stays out of it. A wrong guess costs only that.
+  // the browser's own (shorter) resampler stays out of it. No guessing: a rate under the file's own would lose its top.
   function fileRate(b) {
     const tag = (o, s) => o + s.length <= b.length && [...s].every((ch, i) => b[o + i] === ch.charCodeAt(0))
     const be32 = (o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0
@@ -269,6 +271,7 @@ function pvYours() {
     for (const end = Math.min(b.length - 3, o + 4096); o < end; o++) {     // an MPEG frame's head: its version and rate
       const ver = (b[o + 1] >> 3) & 3, r = (b[o + 2] >> 2) & 3, br = b[o + 2] >> 4
       if (b[o] === 0xff && (b[o + 1] & 0xe0) === 0xe0 && ver !== 1 && (b[o + 1] & 6) && r < 3 && br && br < 15) return [44100, 48000, 32000][r] >> (ver === 3 ? 0 : ver === 2 ? 1 : 2)
+      if (b[o]) return 0                         // (after zeros only: no frame is looked for inside a file of another kind)
     }
     return 0
   }
@@ -516,6 +519,7 @@ async function addFiles(files) {
         const k = P.readImage(bytes)
         imported = { name: f.name, bytes, kit: k }
         loops.length = 0
+        rebuild()                               // (the rows go now: a row kept later is its own loop's)
         logLine(`${f.name}: kit ${k.name}, ${k.sections.length} sections, ${k.used} pieces`)
       } catch (e) { logLine(`${f.name}: ${e.message}`) }
       continue
@@ -578,9 +582,9 @@ function draw(l) {
   s.slices.hit.slice(0, s.beats === 8 ? 16 : 8).forEach((h, k) => { g.fillStyle = colours[s.slices.kind[k]]; g.fillRect(h / n * W, 0, 2, H) })
 }
 function render(l, rate) {                      // the loop at the kit's rate, its bars (4 bars: the first two)
-  const part = l.bars === 4 ? l.x.subarray(0, Math.round(l.x.length / 2)) : l.x
+  const part = l.bars === 4 ? l.x.subarray(0, l.x.length >> 1) : l.x
   const n = Math.round(part.length / l.rate * rate), key = `${rate} ${part.length}`
-  // band-limited by the page's own resampler (P.resample), so nothing above half the kit's rate folds back into the kit
+  // band-limited by the page's own resampler (P.resample): what is above half the kit's rate does not fold back into it
   if (!l.dec || l.dec.key !== key) l.dec = { key, x: P.resample(part, n) }
   if (n >= P.CK) return l.dec.x
   const x = new Float32Array(P.CK)              // (shorter than one piece: the rest is silence)
@@ -603,7 +607,7 @@ function rebuild(keep) {                        // keep: the rows stay as they a
     return refresh()
   }
   if (!loops.length) { $('kit').className = 'info dim'; $('kit').textContent = 'No loops yet.'; return refresh() }
-  const parts = loops.map((l) => ({ l, seconds: l.seconds * (l.bars === 4 ? 0.5 : 1) }))
+  const parts = loops.map((l) => ({ l, seconds: l.bars === 4 ? (l.x.length >> 1) / l.rate : l.seconds }))   // (as render takes it)
   const rate = P.pickRate(parts)
   if (!rate) { $('kit').innerHTML = '<span class="bad">These loops are too long for the FM-1 together, even at 8 kHz: leave one out.</span>'; return refresh() }
   const order = [...loops.filter((l) => l.as !== 'FILL').sort((a, b) => a.as.localeCompare(b.as)), ...loops.filter((l) => l.as === 'FILL')]

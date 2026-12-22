@@ -180,3 +180,17 @@ turn PRESET -1
 wait 1600
 expect scene 15
 expect ab 0
+# a scene on its way (PRESET turned early in a bar, after a fresh PLAY): LFO held waits for the bar. Nothing is rolled
+# and no A is kept from the scene that goes
+tap PLAY
+wait 200
+expect run 0
+tap PLAY
+wait 300
+expect run 1
+turn PRESET 1
+press LFO
+wait 700
+release LFO
+said DICE AFTER THE BAR
+expect ab 0

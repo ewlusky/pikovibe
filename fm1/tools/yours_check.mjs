@@ -143,6 +143,13 @@ for (const from of [44100, 48000]) for (const to of [22050, 16000, 11025, 8000])
 ok(worstFold < -80, `the resampler: a tone 1 kHz over half the kit's rate comes out at ${worstFold.toFixed(1)} dB at the worst (eight pairs of rates)`)
 ok(worstErr < 1e-4, `the resampler: a tone inside comes through as it was, seam and all (largest error ${worstErr.toExponential(1)})`)
 {
+  // a file at 96,000 Hz brought to 8,000 (a twelfth): the filter is longer there, and a tone 500 Hz over is gone too
+  const x = new Float32Array(96000)
+  for (let i = 0; i < 96000; i++) x[i] = 0.5 * Math.sin(2 * Math.PI * 4500 * i / 96000)
+  const fold = dB(part(P.resample(x, 8000), 3500, 8000) / 0.5)
+  ok(fold < -80, `the resampler, 96,000 down to 8,000 Hz: a tone 500 Hz over half the kit's rate comes out at ${fold.toFixed(1)} dB`)
+}
+{
   // a hit on the loop's seam and one 0.3 s in, 48,000 to 16,000 Hz: each where it was, the one on the seam whole
   const from = 48000, to = 16000, x = new Float32Array(from), at = 0.3 * from + 0.4, w = 0.001 * from
   const bell = (d) => Math.exp(-0.5 * (d / w) * (d / w))
@@ -173,8 +180,9 @@ ok(worstErr < 1e-4, `the resampler: a tone inside comes through as it was, seam 
     P.fileRate(bytes('OggS', new Array(22).fill(0), [1], [30], '\x01vorbis', le(0), [2], le(32000))),
     P.fileRate(bytes('ID3', [4, 0, 0], [0, 0, 0, 5], [0, 0, 0, 0, 0], [0xff, 0xfb, 0x90, 0x00])),
     P.fileRate(bytes([0xff, 0xf3, 0x54, 0x00])), P.fileRate(bytes('not a sound at all')), P.fileRate(new Uint8Array(0)),
+    P.fileRate(bytes([0x1a, 0x45, 0xdf, 0xa3], new Array(40).fill(7), [0xff, 0xfb, 0x90, 0x00])), P.fileRate(bytes([0, 0, 0, 0x20], 'ftypM4A ', new Array(20).fill(0), [0xff, 0xfb, 0x90, 0x00])),
   ]
-  ok(got.join() === '44100,96000,48000,44100,32000,44100,24000,0,0', `the rate a file names (WAV, WAV after a LIST, AIFF, FLAC, Ogg, MP3 after ID3, MPEG 2, none, empty): ${got.join(', ')}`)
+  ok(got.join() === '44100,96000,48000,44100,32000,44100,24000,0,0,0,0', `the rate a file names (WAV, WAV after a LIST, AIFF, FLAC, Ogg, MP3 after ID3, MPEG 2, none, empty, and a WebM and an MP4 with a chance MPEG head inside): ${got.join(', ')}`)
 }
 console.log(fails ? `yours_check: ${fails} failed` : 'yours_check: the kit page makes what the FM-1 takes')
 process.exit(fails ? 1 : 0)

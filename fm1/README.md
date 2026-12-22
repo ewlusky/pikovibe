@@ -463,7 +463,7 @@ stopped) writes a kit over USB-MIDI. Drop WAV loops of one or two bars on it (cu
 bars and the tempo from the length, and either can be set): each becomes a groove (A to D) or a fill, cut on its
 hits, marked kick, snare or hat, brought to the kits' loudness and coded as the bank is, at the highest rate at which
 they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz; the page's own resampler takes them there, with
-nothing folded back). Hear plays each as the FM-1 will. The page says
+what would fold back 80 dB down or more). Hear plays each as the FM-1 will. The page says
 what kit 10 holds, saves the kit as a .pvu file to send again later, and can take it off. A kit of a PIKOVIBE bank
 goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu. Without a browser, `tools/yours_send.mjs` sends
 a .pvu (or erases kit 10) from a command line with the page's own code, over any Web MIDI-style module for Node.
@@ -594,9 +594,9 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
     FX and SAVE (the factory's scenes) end PLAIN as RESET does.
   - The kit page refuses a tempo outside 30 to 330 BPM, in a loop or in a .pvu file, which the FM-1 would refuse
     only after the old kit was gone. It brings loops to the kit's rate with a resampler of its own (a windowed sinc
-    over 256 samples, read round the loop's seam): the top of a loop used to fold back into the kit, and a tone
-    1 kHz over half the kit's rate now comes out 90 dB down. A WAV, FLAC or MP3 is read at its own rate, so the
-    browser's resampler has no part in it.
+    over 256 samples or more, read round the loop's seam): the top of a loop used to fold back into the kit, and a
+    tone 1 kHz over half the kit's rate now comes out 90 dB down. A WAV, FLAC, Ogg or MP3 is read at its own rate,
+    so the browser's resampler has no part in it.
 
 ## Changes in 4.3
 
