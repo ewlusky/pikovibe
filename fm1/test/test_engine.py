@@ -678,6 +678,27 @@ def test_odds():
     say("odds", bool(ok), "; ".join(out))
 
 
+def test_lock_rest():
+    """Stopped is silent: a lock on an effect that sounds by itself (the rolls, NOISE) rests while the break stands and no
+    slice is held. Under a slice played by hand it is there, and PLAY brings it back."""
+    def loud(r, a, b=None):
+        x = r.mono[r.marks[a]:r.marks[b] if b else None]
+        return float(np.abs(x).max()) if len(x) else 0.0
+    out, ok = [], True
+    for fx in ("ROLL", "BOUNCE", "BUILD", "NOISE"):
+        r = Run(start(0, f"set GHOST 0\nfx 1 {fx}\nlock 1\n") + "wait 4b\nstop\nwait 4b\nmark rest\nwait 8b\nkey 5 down\nmark held\n"
+                "wait 4b\nkey 5 up\nwait 4b\nmark let\nwait 4b\nplay\nwait 1b\nmark again\nwait 4b\n", block=64)
+        rest, held, let, again = loud(r, "rest", "held"), loud(r, "held", "let"), loud(r, "let", "again") , loud(r, "again")
+        let = float(np.abs(r.mono[r.marks["let"]:r.marks["let"] + int(3 * RATE * 60 / 165)]).max())
+        on = (r.t["pads_on"] & 1) != 0
+        fr = r.t["frame"]
+        back = bool(on[fr >= r.marks["again"]].all())
+        good = rest < 0.002 and let < 0.002 and held > 0.05 and again > 0.05 and back
+        ok &= good
+        out.append(f"{fx} {rest:.3f}, a slice held {held:.2f}, let go {let:.3f}, PLAY {again:.2f}")
+    say("lock_rest", ok, "stopped with it locked on, the loudest sample: " + "; ".join(out))
+
+
 # ---------------------------------------------------------------- levels
 def db(v):
     return 20 * np.log10(max(v, 1e-9))
@@ -1929,7 +1950,7 @@ def test_fixes_44():
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
-         test_controls, test_library, test_roulette, test_swap, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
+         test_controls, test_library, test_roulette, test_swap, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_lock_rest, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours, test_learn, test_fixes_44]
 

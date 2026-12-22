@@ -39,6 +39,8 @@ a drop, the stage, MIDI out, the DAW's parameters, and GATE, CV and CLK IN for a
 - **VARY.** Hold K3 (or click VARY): only the two bars that play are rolled again. F2 brings the ones before back.
 - **The ghost learns from you**: while no PATTERN is kept it picks up where you jump, when, and which effect keys you
   use, and plays more like you the more you play.
+- **A project comes back as you left it** (2.7.1). In a DAW the song keeps the scene with everything you turned, every
+  key's effect and lock, A and B, and your LIVE take.
 - **A line that explains**: press anything on the stage and the line under the effect keys says what it is and what a
   click, a hold, a drag or the wheel does there. After the first PLAY it says what to try next.
 
@@ -168,6 +170,11 @@ the controls, and the sound is the same whether the stage is shown or not.
   to the DAW, also while the plugin's window is closed. The kit's range follows the bank: a bank of twelve kits gives
   KIT thirteen steps, LIVE the last. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with
   seven buttons: PLAY / STOP, NEW DICE, UNDO DICE, VARY, A / B, KEEP and RESET.
+- **A project comes back as you left it** (2.7.1): the scene and what you turned since it was saved, every key's effect
+  with its settings and lock, A and B with their dice, the LIVE take, SYNC, PLAIN, THRU and what the pads are on. What
+  the tape and KEEP hold is sound that was playing and is not kept. An opened project makes no sound before it is
+  played. (In a browser nothing asks PIKOVIBE to save: there it keeps the scenes you saved with F2, and starts with the
+  last one of them.)
 - **MIDI out**: every slice that starts goes out on channel 10 as the drum it is (kick 36, snare 38, hat 42), as loud
   as the slice, so a drum machine or a DAW track plays along with the cuts; START and STOP with PLAY; a MIDI clock at
   the tempo (silent while a DAW or another clock leads).
@@ -241,7 +248,8 @@ latency the host reports is taken out, and the take becomes the LIVE kit: cut in
 each marked kick, snare or hat for the ghost, brought to the kits' loudness. It plays at its own pitch at the tempo
 it was taken at. Press F3 again for another take; the one before goes on playing until the new one is ready.
 **SHIFT + F3** (OVERDUB) records two more bars on the next bar and lays them over the take that plays, so a riff
-can grow layer by layer; the mix is brought back under its peak.
+can grow layer by layer; the mix is brought back under its peak. The take stays when you drop another bank, and a DAW's
+project keeps it (2.7.1).
 **F6 THRU** sends the input through the effects and the tape: hold a black key and it stutters, filters or
 echoes what you play; REC grabs it with the groove.
 
@@ -314,10 +322,18 @@ bank is not built in).
   fifteen thousand places of the stage are pressed and drawn, on every page, with a key held and without. Twelve of the sixteen scenes sound
   bit for bit as the engine of the FM-1 edition 4.4 plays them; the four with a new effect on a key are within 0.4 LU of
   what they were.
+- `vibe-test/host_test.sh` (2.7.1): a project saved by one start and opened by the next has the scene as it stood, every
+  setting, the keys and locks, A and B, SYNC, PLAIN, THRU and a LIVE take bit for bit, tells the DAW its values and makes
+  no sound until PLAY; saved while a scene waits for the bar it opens on that scene; a kit of a bank that is read after
+  the start comes back with it; damaged files (cut, too long, any numbers) do no harm; a dropped bank leaves what was
+  turned and LIVE's take, and never ends on an empty LIVE; each of the forty-two effects locked on, STOP is silence.
+  2.7.0 fails the project, the bank and the STOP checks. The scripts' sound is bit for bit 2.7.0's, at 48 and 96 kHz.
+- The VIBE FM plugin 0.9.1 (Linux) under a small CLAP host of our own: it loads, plays with the host at 44.1, 48 and
+  96 kHz in blocks of 128, 512 and 1024, and a project saved there and opened in a new instance is the same project.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 
-Not yet tried on a VIBE Box or in a DAW, and the FM-1 screen not yet on an FM-1 (it was checked as the runtime
+Not yet tried on a VIBE Box or in a DAW with its window open, and the FM-1 screen not yet on an FM-1 (it was checked as the runtime
 hands it to the host, drawn into pictures).
 
 ## Version history
@@ -405,6 +421,11 @@ a step were lost). A tap of F2 is A/B: what plays is kept as A while you change 
 pattern stays. Both are buttons on the stage and in the plugin's Editor. The engine is the FM-1 edition 4.4's: SUB,
 ACCENT, ROULETTE and SWAP are new here (RUSH and MASH start with one of them locked on, THINK and SCORPIO have one on a
 key), and the ghost learns from what you play while no PATTERN is kept.
+
+**2.7.1** is for the plugin in a song. A DAW's project now brings back the scene and all you did to it, the keys, the
+locks, A and B and a LIVE take; before, only the thirty values the DAW itself keeps came back, on the first scene. With
+ROLL, BOUNCE, BUILD or NOISE locked on, STOP is silence (the lock went on sounding; it still works under a slice you play
+by hand). A dropped bank no longer takes back what you had turned, nor the LIVE take. The sound is bit for bit 2.7.0's.
 
 ## Licence and credits
 

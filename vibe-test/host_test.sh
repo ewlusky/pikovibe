@@ -20,12 +20,12 @@ n=0
 for c in "rate 48000 128" "rate 44100 127" "rate 96000 128" "rate 96000 127" "rate 96000 1" "rate 88200 33" \
          "rate 192000 255" "clock 127.5" "clock 128" "clock 87.3" "clock 127.5 96000 255" "files" "quiet" \
          "undo" "clkin 100" "clkin 127.5" "clkin 60" "clktap" "gate" "link" "stop" "daw" "bankkits" "xypad" "push" "first screen" \
-         "first stage" "scenes" "arrows" "ab" "mouse free" "mouse held"; do
+         "first stage" "scenes" "arrows" "ab" "project" "mouse free" "mouse held"; do
     n=$((n + 1))
     echo "$n $c"
 done | xargs -P "${NP:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}" -L 1 sh -c '
     n=$(printf %02d "$0")
     { ASAN_OPTIONS=detect_leaks=0 "$OUT" "$@" && : > "$D/$n.ok" || echo "FAILED: host_test $*"; } > "$D/$n.txt" 2>&1'
 cat "$D"/*.txt
-[ "$(ls "$D"/*.txt | wc -l)" = 32 ] && [ "$(ls "$D"/*.ok | wc -l)" = 32 ] || { echo "host_test: FAILED"; exit 1; }
-echo "host_test: all 32 passed"
+[ "$(ls "$D"/*.txt | wc -l)" = 33 ] && [ "$(ls "$D"/*.ok | wc -l)" = 33 ] || { echo "host_test: FAILED"; exit 1; }
+echo "host_test: all 33 passed"

@@ -2358,6 +2358,12 @@ static void to_grains(void)                                /* the slice that sou
         h->gp[0] = h->gp[1] = h->pos;
     }
 }
+/* A lock on an effect that sounds by itself (the rolls and NOISE) rests while the break stands and no slice is held:
+ * STOP is silence. Under a slice played by hand it is there, as every lock. */
+static int lock_rests(int fx)
+{
+    return !run && !nheld && (fx == FX_ROLL || fx == FX_BOUNCE || fx == FX_BUILD || fx == FX_NOISE);
+}
 static void keys_update(void)
 {
     uint16_t on = 0, gh = 0;
@@ -2383,7 +2389,7 @@ static void keys_update(void)
             key_gh[k] = 0;
             g_left[k] = 0;
         }
-        key_lock[k] = (uint8_t)lock_now(k);
+        key_lock[k] = (uint8_t)(lock_now(k) && !lock_rests(fx));
         if (key_held[k]) {
             uint8_t pr = pv_press[k];
             if (pr == PV_NOPRESS || k >= PV_PRESS_KEYS) {
