@@ -131,3 +131,37 @@ release GLO
 said RESAMPLE AFTER THE LAYER
 expect yours_job 0
 expect yours_tapes 5
+# a loop of silence (REC with nothing playing): not kept, or a silent groove would push a good one out
+press REC
+wait 700
+release REC
+wait 40
+expect tape 0
+tap PLAY
+wait 6000
+expect run 0
+tap REC
+wait 300
+expect tape 2
+press GLO
+wait 700
+release GLO
+said RESAMPLE THE LOOP IS SILENT
+expect yours_job 0
+wait 1500
+expect yours_tapes 5
+# and with the break back on it, once round: kept
+tap PLAY
+wait 300
+tap REC
+wait 40
+expect tape 3
+wait 3200
+expect tape 2
+press GLO
+wait 700
+release GLO
+said RESAMPLE TAKING THE LOOP
+wait 1500
+expect yours_job 0
+expect yours_tapes 6

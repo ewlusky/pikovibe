@@ -9,7 +9,8 @@
 #   fm1/build.sh prepare     fetch fm1-base and felucca-bsp into fm1/work/fm1-base (once)
 #   fm1/build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler and Python 3 with
 #                            Pillow. It runs the scripts in fm1/app/tests, and those tools/pvu.py makes (YOURS from
-#                            a computer): the log, the screenshots and the recordings are in fm1/out/host
+#                            a computer): the log, the screenshots and the recordings are in fm1/out/host. Then forty
+#                            random players (test/random_player.py), on the same simulator with the sanitizers in it
 #   fm1/build.sh [package]   prepare, then the FM-1 package: fm1/out/pikovibe-fm1-<version>.fwsc. It needs
 #                            JieLi's toolchain (Linux x86-64): fm1-base's tools/setup_toolchain.sh fetches it, pinned
 #                            by hash; .github/workflows/fm1-build.yml does all of it on GitHub
@@ -60,6 +61,8 @@ prepare)
 host)
     prepare
     bank
+    (cd "$HERE" && CC="$HERE/test/cc-san.sh" "$(py)" "$B/tools/build.py" app --host 2>/dev/null)
+    mv "$HERE/app/build/host/pikovibe_host" "$HERE/app/build/pikovibe_san"
     (cd "$HERE" && "$(py)" "$B/tools/build.py" app --host)
     OUT="$HERE/out/host"
     rm -rf "$OUT"
@@ -80,7 +83,12 @@ host)
         grep '^FAIL' "$OUT/host.log" >&2 || true
         exit 1
     fi
-    echo "fm1/build.sh: $want scripts, every check passed" ;;
+    echo "== random players (test/random_player.py)"
+    rc=0
+    "$(py)" "$HERE/test/random_player.py" "$HERE/app/build/pikovibe_san" "$OUT/random" 0 40 30 > "$OUT/random.log" 2>&1 || rc=$?
+    cat "$OUT/random.log"
+    [ "$rc" = 0 ] || { echo "fm1/build.sh: a random player found something (its script is in $OUT/random)" >&2; exit 1; }
+    echo "fm1/build.sh: $want scripts and 40 random players, every check passed" ;;
 package)
     prepare
     bank

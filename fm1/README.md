@@ -456,7 +456,7 @@ own rate, or half of it when a long loop would take more than half the room; bro
 sixteen slices on the eighth notes, each marked kick, snare or hat as the bank's slices are, so the ghost cuts it as it cuts
 the bank's kits. The room is 147 pieces of 1,024 samples: about 6.8 seconds at 22 kHz (two takes of two bars at 174,
 or four at 11 kHz). A kit that came from a computer goes only on a second hold within four seconds (the first says
-HOLD AGAIN).
+HOLD AGAIN). A loop with nothing on it is not kept (THE LOOP IS SILENT).
 
 **From a computer.** The kit page (`fm1/tools/yours.html`, in Chrome or Edge, with the FM-1 on USB and PIKOVIBE
 stopped) writes a kit over USB-MIDI. Drop WAV loops of one or two bars on it (cut at the bar line; it guesses the
@@ -531,6 +531,11 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   holds the dice themselves to twenty promises.
 - `app/tests/*.txt` press the simulated FM-1's buttons, keys and knobs and check what the firmware did, with
   screenshots and recordings.
+- `test/random_player.py` hands the simulated FM-1 to forty players who press, hold, turn and play anything for half a
+  minute, with a MIDI clock, a computer's kits (damaged ones too), headphones, a flash that refuses and the power gone at any
+  moment. Then the hands are off. It fails when PLAY does not stop what plays, when anything sounds 15 seconds after STOP
+  (whatever is locked), when PLAY is no music afterwards, when a saved scene is not there as it was after a power cut, and
+  on a hang or a sanitizer's finding. A player who found something leaves a script that plays it again.
 - `tools/demos.py OUTDIR` plays the sixteen scenes, every effect and the ghost through the engine by itself and
   writes them as WAV: what it sounds like, before anything is installed.
 - `tools/emu_tap.js`, pasted into the FM-1 emulator's page, measures what any firmware sounds like there (level, tone,
@@ -557,6 +562,17 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+
+## Since 4.4 (in the sources; no package yet)
+
+- **STOP is silence, whatever is locked.** A lock on ROLL, BOUNCE, BUILD or NOISE played on by itself after STOP, at full
+  level, and a slice let go under a locked STOP, SCRATCH, STRETCH or HALF never ended. Such a lock rests now while the
+  break stands and no slice is held. (Of 200 random players 19 left 4.4 sounding; of 2,000 none does now.)
+- **The tape's loop is in step after PLAY and RESET**, whenever REC was pressed: it came back up to 3.7 beats out of step
+  with the break unless REC had been pressed on the bar.
+- **RESAMPLE does not keep a silent loop** (REC with nothing playing): it was kept as a groove, brought up to the kits'
+  loudness, and the oldest groove went for it. It says THE LOOP IS SILENT.
+- SWAP is on the keys of scene 2, ACCENT of scene 4; SUB is locked on in scene 7 and ROULETTE in scene 12.
 
 ## Changes in 4.4
 
