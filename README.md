@@ -222,7 +222,7 @@ them:
 | 7 | FATED | 193 | A to D | yes | a game tune over a break |
 | 8 | KENSHIN | 125 | A B C | yes | a guitar over a jazz break, i, iv and v |
 | 9 | APACHE | 116 | A B | no | the Apache break |
-| 10 | LIVE | | A | | two bars of your input (F3), or a loop you dropped |
+| 10 | LIVE | | A | | two bars of your input (F3), or a loop you dropped (until then it is empty, and says so) |
 
 The sixteen scenes are the FM-1's (see [its table](fm1/README.md#scenes)) and play the same kits: AMEN, THINK, HERO,
 SCORPIO, RJPASIN, BUMP, RUSH, WARP, SWUNG, WIDE, DUB, MASH, TAPE, GLITCH, HALF and BLANK. The effects and their settings
@@ -336,6 +336,11 @@ bank is not built in).
   rate; numbers at the input that are none, under every effect, with THRU, LIVE and the tape on: a sound comes out each time.
   2.7.1 fails every one of these. And a program that plays at random, everything at once, then lets go and presses STOP: 160
   sessions of 48 seconds at three sample rates, and not one that sounded on. The scripts' sound is bit for bit 2.7.1's.
+- `vibe-test/host_test.sh` (2.7.3): each of the 25 keys, the 16 pads and the stage's slices and effects tapped over the
+  groove, pressed and let go between two blocks: down for 100 ms and heard; held for 50 ms, it ends as it is let go; a slide
+  over the slices plays them one at a time. 2.7.2 fails it. KIT on an empty LIVE says what fills it, until a take is in.
+  And the program that plays at random is in the checks now (`vibe-test/random_test.c`): 24 visitors, 20 seconds each, and
+  STOP is silence after every one.
 - The VIBE FM plugin 0.9.1 (Linux) under a small CLAP host of our own: it loads, plays with the host at 44.1, 48 and
   96 kHz in blocks of 128, 512 and 1024, and a project saved there and opened in a new instance is the same project.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
@@ -442,6 +447,13 @@ or REC brings it back. It is still there after another bank is dropped, and in a
 groove stands, with STOP, SCRATCH, STRETCH or HALF held or locked, went on for good when it was let go: it ends. STOP pressed again
 ends an echo that would ring for a minute. And a number that is none, which a host can send at the input, no longer silences
 PIKOVIBE until it is opened again. What you play sounds bit for bit as in 2.7.1.
+
+**2.7.3**: the quickest tap is heard. A tap on a laptop's trackpad lets a key go a millisecond or two after it was pressed.
+Both fell into one block of sound: an effect was never on, and a slice over the running groove was gone before it was
+heard. What a hand lets go sooner than any finger can (30 ms) now lasts 100 ms, on the keys, the pads, the display and the
+stage. MIDI ends where it says, and a drag across the groove plays its slices one after another, as before. And KIT turned
+to LIVE before anything was recorded was a flat line and silence: the wave says now what fills it. The rest sounds bit for
+bit as in 2.7.2.
 
 ## Licence and credits
 

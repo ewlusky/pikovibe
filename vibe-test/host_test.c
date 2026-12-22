@@ -24,6 +24,10 @@
  *                       and with any effect locked on STOP is silence, until a slice is held (2.7.1)
  *   hung                a slice played with the break stopped ends when its key and the effects are let go, whichever of
  *                       them is let go first, and under a lock too (2.7.2: STOP, SCRATCH, STRETCH and HALF held it for good)
+ *   taps                a key, a pad, a slice and an effect on the stage, pressed and let go between two blocks as a tap on
+ *                       a trackpad does it, over the running groove: down for 100 ms and heard (2.7.3: it was gone before
+ *                       a sample of it was made); held longer it ends as it is let go; a slide over the slices plays them
+ *                       one at a time
  *   tape <BARS>         the tape: STOP leaves its loop playing alone, STOP again rests it (and ends the echo), REC or PLAY
  *                       brings it back; PLAY pressed to stop and a host's transport stop both at once; the loop is in step
  *                       with the break after PLAY and RESET as it was before, whenever REC was pressed; another bank leaves
@@ -55,6 +59,8 @@
  *                       forty-two and round, without playing the key; after a click on one the wheel does the same, with
  *                       a notch of any size and with a trackpad's hundredths, and no longer once eight seconds are gone or
  *                       something else was pressed; over a held key it is the lock; between the arrows the key plays
+ *   empty               KIT on LIVE with no take in it: the wave says what fills it, on the stage and the display, until two
+ *                       bars of the input are in (2.7.3)
  *   ab                  SAVE tapped (F2, the stage's A/B, the Editor's): A kept, what is changed is B, and each tap goes
  *                       to the other one on the bar with all its settings and its dice, which UNDO does not count as
  *                       rolls; held, it saves; K3 held is VARY on every page (the DICE page too) and leaves the page as
@@ -805,6 +811,101 @@ static void case_hung(void)
     CHECK(silent <= 6, "and while it is held it sounds (%d of %d do not)", silent, wah);
 }
 
+/* ---- taps ---- */
+static void at_stage(int what, int x, int y) { vibe_wasm_event(VIBE_EV_STAGE, what, what != VIBE_STAGE_UP, (float)(y * 4096 + x), 0); }
+static double keys_ms(double secs, int *most)      /* how long a key is down in so long, and how many at once */
+{
+    long n = (long)(secs * (double)RATE / (double)BLOCK + 0.5), k = 0;
+    while (n-- > 0) {
+        int c = __builtin_popcount(pl_keys);
+        block();
+        c = __builtin_popcount(pl_keys);
+        k += c > 0;
+        if (most && c > *most)
+            *most = c;
+    }
+    return 1000.0 * (double)k * (double)BLOCK / (double)RATE;
+}
+static void tap_at(int type, int id, int d)
+{
+    if (type != VIBE_EV_STAGE)
+        vibe_wasm_event(type, id, d, d ? 0.8f : 0.0f, 0);
+    else                                 /* (0..15 a slice, 16 and on an effect's key: its middle) */
+        at_stage(d ? VIBE_STAGE_DOWN : VIBE_STAGE_UP, S_X0 + (id < 16 ? S_W * (2 * id + 1) / 32 : S_W * (2 * (id - 16) + 1) / (2 * PV_NKEYS)),
+                 id < 16 ? SW_Y + SW_H / 2 : SX_Y + (SX_H - SP_H) / 2);
+}
+static void case_taps(void)
+{
+    static const struct { const char *name; int type, n; } W[3] = {{"the 25 keys", VIBE_EV_KEY, 25}, {"the 16 pads", VIBE_EV_PAD, 16}, {"the stage's slices and effects", VIBE_EV_STAGE, 16 + PV_NKEYS}};
+    const int len = (int)(0.4f * RATE) / BLOCK;
+    float *S = mmap(0, (size_t)(2 * len * BLOCK) * sizeof *S, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    int w, i, t, k, most = 0;
+    double ms;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(2.1);
+    for (w = 0; w < 3; w++) {
+        int bad = 0, deaf = 0;
+        double lo = 1e9, hi = 0.0, faint = 1e9;
+        for (i = 0; i < W[w].n; i++) {
+            double e = 0.0;
+            for (t = 0; t < 2; t++) {    /* the same moment of the groove without the tap and with it */
+                fflush(stdout);
+                if (!fork()) {
+                    if (t) {
+                        tap_at(W[w].type, i, 1);
+                        tap_at(W[w].type, i, 0);
+                    }
+                    for (k = 0; k < len; k++) {
+                        block();
+                        memcpy(S + (t * len + k) * BLOCK, vibe_wasm_io() + VIBE_MAX_BLOCK, (size_t)BLOCK * sizeof *S);
+                    }
+                    _exit(0);
+                }
+                wait(0);
+            }
+            for (k = 0; k < len * BLOCK; k++)
+                e += (double)(S[k] - S[len * BLOCK + k]) * (S[k] - S[len * BLOCK + k]);
+            e = 10.0 * log10(e / (len * BLOCK) + 1e-20);
+            faint = e < faint ? e : faint;
+            deaf += e < -40.0;
+            tap_at(W[w].type, i, 1);
+            tap_at(W[w].type, i, 0);
+            ms = keys_ms(0.3, 0);
+            lo = ms < lo ? ms : lo;
+            hi = ms > hi ? ms : hi;
+            bad += pl_keys != 0;
+            run(0.11);
+        }
+        CHECK(!bad && !deaf && lo > 90.0 && hi < 110.0, "%s tapped over the groove: down for %.0f to %.0f ms, and heard (the faintest changes it by %.1f dB)", W[w].name, lo, hi, faint);
+    }
+    tap_at(VIBE_EV_KEY, 1, 1);
+    run(0.05);
+    tap_at(VIBE_EV_KEY, 1, 0);
+    ms = keys_ms(0.3, 0);
+    CHECK(ms < 3.0, "a key held for 50 ms ends as it is let go (%.1f ms later)", ms);
+    tap_at(VIBE_EV_KEY, 1, 1);
+    tap_at(VIBE_EV_KEY, 1, 0);
+    run(0.04);
+    tap_at(VIBE_EV_KEY, 1, 1);
+    tap_at(VIBE_EV_KEY, 1, 0);
+    ms = keys_ms(0.3, 0);
+    CHECK(ms > 90.0 && ms < 110.0, "tapped twice in 40 ms: the second has its own time (%.0f ms)", ms);
+    tap_at(VIBE_EV_STAGE, 0, 1);
+    for (i = 1; i < 16; i++) {
+        keys_ms(0.008, &most);
+        at_stage(VIBE_STAGE_MOVE, S_X0 + S_W * (2 * i + 1) / 32, SW_Y + SW_H / 2);
+    }
+    tap_at(VIBE_EV_STAGE, 15, 0);
+    ms = keys_ms(0.3, &most);
+    CHECK(most == 1 && ms > 90.0 && ms < 110.0, "a slide over the slices: %d at a time, and the last one has its time (%.0f ms)", most, ms);
+    vibe_wasm_event(VIBE_EV_MIDI, 0, 0, 0, 0x99 | 38 << 8 | 100 << 16);
+    vibe_wasm_event(VIBE_EV_MIDI, 0, 0, 0, 0x89 | 38 << 8);
+    block();
+    CHECK(!tap_wait && !pl_keys, "MIDI ends where it says");
+}
+
 /* ---- tape ---- */
 static float tape_phase(int bars)        /* how many beats the loop is ahead of the break, of its own length or two bars */
 {
@@ -1250,6 +1351,44 @@ static void case_scenes(void)
     vibe_wasm_event(VIBE_EV_ENCODER, VE_B, 0, 1.0f, 0);
     run(0.05);
     CHECK(said("8 WARP", "NEXT BAR"), "encoder B says the name too (\"%s %s\")", pk_ui.msg[0], pk_ui.msg[1]);
+}
+/* KIT stood on LIVE with no take in it: silence, a flat line, and not a word (2.7.3) */
+static int amber(const uint16_t *d, int w, int y0, int y1)
+{
+    const uint16_t c = (uint16_t)((AMBER >> 19 & 31) << 11 | (AMBER >> 10 & 63) << 5 | (AMBER >> 3 & 31));
+    int i, n = 0;
+    for (i = y0 * w; i < y1 * w; i++)
+        n += d[i] == c;
+    return n;
+}
+static void case_empty(void)
+{
+    int k, i, on_stage, on_display;
+    vibe_wasm_init(RATE);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+    run(0.3);
+    for (k = 0; k < 20 && pv_val[P_KIT] != live_kit[bank_cur & 1u]; k++) {
+        vibe_wasm_event(VIBE_EV_ENCODER, VE_A, 0, 1.0f, 0);
+        run(0.02);
+    }
+    run(3.0);
+    i = live_empty();                    /* (the big PLAY stands there until the first PLAY) */
+    press(VB_PLAY, 0);
+    run(3.0);
+    on_stage = amber(vibe_wasm_stage_draw(), 960, SW_Y, SW_Y + SW_H);
+    on_display = amber(vibe_wasm_draw(), 480, WAVE_Y, WAVE_Y + WAVE_H);
+    CHECK(!i && live_empty() && on_stage > 300 && on_display > 300,
+          "KIT on LIVE and no take: the wave says what fills it, on the stage and the display (%d and %d amber dots)", on_stage, on_display);
+    IN_ON = 1;
+    press(VB_F3, 0);
+    run(12.0);
+    IN_ON = 0;
+    vibe_wasm_draw();                    /* (a picture makes the kit of it) */
+    run(3.0);
+    on_stage = amber(vibe_wasm_stage_draw(), 960, SW_Y, SW_Y + SW_H);
+    on_display = amber(vibe_wasm_draw(), 480, WAVE_Y, WAVE_Y + WAVE_H);
+    CHECK(live_have && pv_val[P_KIT] == live_kit[bank_cur & 1u] && !on_stage && !on_display,
+          "two bars recorded: there is a take, and the words are gone (%d and %d)", on_stage, on_display);
 }
 static void case_arrows(void)
 {
@@ -2009,6 +2148,8 @@ int main(int argc, char **argv)
         case_stop();
     } else if (!strcmp(c, "hung")) {
         case_hung();
+    } else if (!strcmp(c, "taps")) {
+        case_taps();
     } else if (!strcmp(c, "tape") && argc > 2) {
         case_tape(atoi(argv[2]));
     } else if (!strcmp(c, "input") && argc > 3) {
@@ -2027,6 +2168,8 @@ int main(int argc, char **argv)
         case_scenes();
     } else if (!strcmp(c, "arrows")) {
         case_arrows();
+    } else if (!strcmp(c, "empty")) {
+        case_empty();
     } else if (!strcmp(c, "ab")) {
         case_ab();
     } else if (!strcmp(c, "project")) {
@@ -2037,7 +2180,7 @@ int main(int argc, char **argv)
         first_stage = !strcmp(argv[2], "stage");
         case_first();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | hung | tape <bars> | input <Hz> <block> | daw | bankkits | xypad | push | scenes | arrows | ab | project | mouse <free or held> | first <screen or stage>\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | taps | link | stop | hung | tape <bars> | input <Hz> <block> | daw | bankkits | xypad | push | scenes | arrows | empty | ab | project | mouse <free or held> | first <screen or stage>\n");
         return 2;
     }
     return fails != 0;
