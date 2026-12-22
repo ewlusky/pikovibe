@@ -213,6 +213,69 @@ function pvYours() {
     return { hit, kind, weight, env, g }
   }
 
+  // ---------- a loop at another rate ----------
+  // x: a loop (mono floats); n: the samples it is to be -> Float32Array(n). A windowed sinc over 256 samples of x, or
+  // 72 of the kit's when that is more (Kaiser, beta 8, as tools/prep_bank.py's lowpass_fir), cut at 0.46 of the lower
+  // of the two rates: what would fold back into the kit comes out 80 dB down or more, and some 90 dB from 1 kHz over
+  // half the kit's rate. It reads round the loop's seam, as the loop plays, so the first and the last sample are
+  // filtered like every other. (The same length: the loop as it is.)
+  function resample(x, n) {
+    const RES = 512, BETA = 8, len = x.length, y = new Float32Array(n)
+    if (!len || !n || n === len) { y.set(x.subarray(0, Math.min(n, len))); return y }
+    const HALF = Math.min(1024, Math.max(128, Math.ceil(36 * len / n)))   // (longer when the kit's rate is far lower: the cut ends under half of it)
+    const step = len / n, c = 0.46 * Math.min(1, n / len)
+    const i0 = (v) => { let s = 1, t = 1; for (let k = 1; k < 30; k++) { t *= (v / (2 * k)) * (v / (2 * k)); s += t } return s }
+    const tab = new Float64Array(HALF * RES + 2), ib = i0(BETA)
+    for (let j = 0; j <= HALF * RES; j++) {
+      const u = j / RES, a = 2 * Math.PI * c * u
+      tab[j] = (j ? Math.sin(a) / a : 1) * i0(BETA * Math.sqrt(Math.max(0, 1 - (u / HALF) * (u / HALF)))) / ib
+    }
+    for (let i = 0; i < n; i++) {
+      const t = i * step, k0 = Math.floor(t) - HALF + 1
+      let acc = 0, sum = 0, at = ((k0 % len) + len) % len
+      for (let k = k0; k < k0 + 2 * HALF; k++) {
+        const p = Math.abs(t - k) * RES, j = p | 0, h = tab[j] + (tab[j + 1] - tab[j]) * (p - j)
+        acc += h * x[at]
+        sum += h
+        if (++at === len) at = 0
+      }
+      y[i] = acc / sum
+    }
+    return y
+  }
+  // the rate a sound file names (WAV, AIFF, FLAC, Ogg, MP3), or 0. The page has the browser decode at that rate, so
+  // the browser's own (shorter) resampler stays out of it. No guessing: a rate under the file's own would lose its top.
+  function fileRate(b) {
+    const tag = (o, s) => o + s.length <= b.length && [...s].every((ch, i) => b[o + i] === ch.charCodeAt(0))
+    const be32 = (o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0
+    const le32 = (o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0
+    if (tag(0, 'RIFF') && tag(8, 'WAVE')) {
+      for (let o = 12; o + 16 <= b.length; o += 8 + le32(o + 4) + (le32(o + 4) & 1)) if (tag(o, 'fmt ')) return le32(o + 12)
+      return 0
+    }
+    if (tag(0, 'FORM') && (tag(8, 'AIFF') || tag(8, 'AIFC'))) {
+      for (let o = 12; o + 26 <= b.length; o += 8 + be32(o + 4) + (be32(o + 4) & 1)) {
+        if (!tag(o, 'COMM')) continue
+        const e = (((b[o + 16] & 127) << 8) | b[o + 17]) - 16383    // (an 80-bit float: its exponent and the top of its digits)
+        return e >= 0 && e < 32 ? Math.round(be32(o + 18) / 2 ** (31 - e)) : 0
+      }
+      return 0
+    }
+    if (tag(0, 'fLaC')) return b.length > 20 ? (b[18] << 12) | (b[19] << 4) | (b[20] >> 4) : 0
+    if (tag(0, 'OggS') && b.length > 27) {
+      const o = 27 + b[26]
+      return tag(o, '\x01vorbis') && o + 16 <= b.length ? le32(o + 12) : tag(o, 'OpusHead') ? 48000 : 0
+    }
+    let o = 0
+    if (tag(0, 'ID3') && b.length > 10) o = 10 + ((b[6] & 127) << 21 | (b[7] & 127) << 14 | (b[8] & 127) << 7 | (b[9] & 127)) + (b[5] & 16 ? 10 : 0)
+    for (const end = Math.min(b.length - 3, o + 4096); o < end; o++) {     // an MPEG frame's head: its version and rate
+      const ver = (b[o + 1] >> 3) & 3, r = (b[o + 2] >> 2) & 3, br = b[o + 2] >> 4
+      if (b[o] === 0xff && (b[o + 1] & 0xe0) === 0xe0 && ver !== 1 && (b[o + 1] & 6) && r < 3 && br && br < 15) return [44100, 48000, 32000][r] >> (ver === 3 ? 0 : ver === 2 ? 1 : 2)
+      if (b[o]) return 0                         // (after zeros only: no frame is looked for inside a file of another kind)
+    }
+    return 0
+  }
+
   // the rate for every loop: the highest that fits the ring. loops: [{ seconds }] -> rate, or 0 when none fits
   function pickRate(loops) {
     for (const r of RATES) {
@@ -228,6 +291,8 @@ function pvYours() {
     const grooves = sections.filter((s) => !s.fill).slice(0, 4), fills = sections.filter((s) => s.fill).slice(0, 2)
     const order = [...grooves, ...fills]
     if (!grooves.length) throw new Error('a kit needs a groove (a loop that is not a fill)')
+    // (the FM-1 checks a kit at the very end, after the old one is gone: a tempo it would refuse stops here)
+    if (order.some((s) => !(Math.round(s.bpm * 10) >= 300 && Math.round(s.bpm * 10) <= 3300))) throw new Error('a tempo outside 30 to 330 BPM: mend its Bars or BPM')
     const nb = order.length, hd = 16 + BRK * nb + KIT
     const body = new Uint8Array(USE - HEAD), dv = new DataView(body.buffer)
     const pieces = []
@@ -293,11 +358,14 @@ function pvYours() {
     const len = dv.getUint32(8, true)
     if (len > USE - HEAD || dv.getUint32(12, true) !== crc32(img, HEAD, HEAD + len)) throw new Error('the kit is damaged')
     const nb = dv.getUint16(HEAD + 4, true), txt = (o) => { let s = ''; for (let i = 0; i < 12 && img[o + i]; i++) s += String.fromCharCode(img[o + i]); return s }
-    const sections = []
+    if (HEAD + 16 + BRK * nb + KIT > HEAD + len) throw new Error('the kit is damaged')
+    const sections = [], tempo = (v) => v >= 300 && v <= 3300
     for (let i = 0; i < nb; i++) {
       const o = HEAD + 16 + BRK * i
       sections.push({ name: txt(o), rate: dv.getUint16(o + 24, true), bpm: dv.getUint16(o + 26, true) / 10, beats: img[o + 30], fill: !!(img[o + 31] & 1) })
     }
+    // (the FM-1 checks a kit at the very end, after the old one is gone: a tempo it would refuse stops here)
+    if (!tempo(dv.getUint16(HEAD + 16 + BRK * nb + 20, true)) || sections.some((s) => !tempo(Math.round(s.bpm * 10)))) throw new Error('a tempo outside 30 to 330 BPM: the FM-1 would refuse this kit')
     return { name: txt(HEAD + 16 + BRK * nb), sections, used: dv.getUint16(18, true) }
   }
 
@@ -368,7 +436,7 @@ function pvYours() {
     }
     return { hello, erase, write }
   }
-  return { build, readImage, pickRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, u32, STATUS, PIECES, CK, USE, PIECE, asName }
+  return { build, readImage, pickRate, resample, fileRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, u32, STATUS, PIECES, CK, USE, PIECE, asName }
 }
 // ---- end core ----
 
@@ -376,7 +444,7 @@ const P = pvYours()
 const $ = (id) => document.getElementById(id)
 const logLine = (s) => { $('log').textContent += s + '\n'; $('log').scrollTop = 1e9 }
 let midi = null, out = null, inp = null, fm1 = null, busy = false, image = null, imported = null, ctx = null, playing = null
-const loops = []              // { name, buf (AudioBuffer), seconds, bars, bpm, as ('A'..'D' | 'FILL') }
+const loops = []              // { name, x (mono floats), rate (theirs), seconds, bars, bpm, as ('A'..'D' | 'FILL') }
 const queue = [], waiters = []
 
 // ---------------------------------------------------------------- MIDI ---
@@ -451,20 +519,37 @@ async function addFiles(files) {
         const k = P.readImage(bytes)
         imported = { name: f.name, bytes, kit: k }
         loops.length = 0
+        rebuild()                               // (the rows go now: a row kept later is its own loop's)
         logLine(`${f.name}: kit ${k.name}, ${k.sections.length} sections, ${k.used} pieces`)
       } catch (e) { logLine(`${f.name}: ${e.message}`) }
       continue
     }
     try {
-      const buf = await ctx.decodeAudioData(bytes.buffer.slice(0))
-      const g = guess(buf.duration)
+      const src = await decode(bytes), seconds = src.x.length / src.rate
+      const g = guess(seconds)
       imported = null
       const grooves = loops.filter((l) => l.as !== 'FILL').length
-      loops.push({ name: f.name, buf, seconds: buf.duration, bars: g.bars, bpm: Math.round(g.bpm * 10) / 10,
+      loops.push({ name: f.name, x: src.x, rate: src.rate, seconds, bars: g.bars, bpm: Math.round(g.bpm * 10) / 10,
         as: grooves < 4 ? 'ABCD'[grooves] : 'FILL' })
     } catch (e) { logLine(`${f.name}: not a sound this browser can read (${e.message})`) }
   }
-  await rebuild()
+  rebuild()
+}
+async function decode(bytes) {                  // the file's sound, mono, at the rate the file names (48,000 Hz when it
+  const fr = P.fileRate(bytes)                  // names none): the page brings it to the kit's rate itself, in render
+  let b
+  try {
+    b = await new OfflineAudioContext(1, 1, fr >= 8000 && fr <= 192000 ? fr : 48000).decodeAudioData(bytes.buffer.slice(0))
+  } catch (e) {
+    b = await ctx.decodeAudioData(bytes.buffer.slice(0))
+  }
+  if (!b.length) throw new Error('it is empty')
+  const x = new Float32Array(b.length)
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const ch = b.getChannelData(c)
+    for (let i = 0; i < x.length; i++) x[i] += ch[i] / b.numberOfChannels
+  }
+  return { x, rate: b.sampleRate }
 }
 function row(l, i) {
   const tr = document.createElement('tr')
@@ -472,10 +557,10 @@ function row(l, i) {
   const td = (el) => { const c = document.createElement('td'); if (typeof el === 'string') c.textContent = el; else if (el) c.appendChild(el); tr.appendChild(c); return c }
   td(P.asName(l.name))
   td(sel(['A', 'B', 'C', 'D', 'FILL'], l.as, (v) => { l.as = v; rebuild() }))
-  td(sel(['1', '2', '4'], String(l.bars), (v) => { l.bars = +v; l.bpm = Math.round(2400 * l.bars / l.seconds) / 10; rebuild() }))
+  td(sel(['1', '2', '4'], String(l.bars), (v) => { l.bars = +v; l.bpm = Math.max(30, Math.min(330, Math.round(2400 * l.bars / l.seconds) / 10)); rebuild() }))
   const bpm = document.createElement('input')
   bpm.type = 'number'; bpm.min = 30; bpm.max = 330; bpm.step = 0.1; bpm.value = l.bpm
-  bpm.onchange = () => { l.bpm = Math.max(30, Math.min(330, +bpm.value || l.bpm)); rebuild() }
+  bpm.onchange = () => { l.bpm = Math.max(30, Math.min(330, +bpm.value || l.bpm)); bpm.value = l.bpm; rebuild(true) }
   td(bpm)
   const cv = document.createElement('canvas'); cv.className = 'env'; cv.width = 240; cv.height = 56; l.canvas = cv
   const play = document.createElement('button'); play.textContent = 'Hear'; play.title = 'as the FM-1 will play it'
@@ -488,7 +573,7 @@ function row(l, i) {
 }
 function draw(l) {
   const cv = l.canvas, s = l.section
-  if (!cv || !s) return
+  if (!cv || !s || !s.slices) return
   const g = cv.getContext('2d'), W = cv.width, H = cv.height
   g.clearRect(0, 0, W, H)
   g.fillStyle = '#5fe0e8'
@@ -496,19 +581,22 @@ function draw(l) {
   const n = s.x.length, colours = ['#555', '#ff6096', '#f3ecef', '#5fe0e8']
   s.slices.hit.slice(0, s.beats === 8 ? 16 : 8).forEach((h, k) => { g.fillStyle = colours[s.slices.kind[k]]; g.fillRect(h / n * W, 0, 2, H) })
 }
-async function render(l, rate) {                // the loop at the kit's rate, mono, its bars (4 bars: the first two)
-  const take = l.bars === 4 ? 0.5 : 1, secs = l.seconds * take, n = Math.max(P.CK, Math.round(secs * rate))
-  const oc = new OfflineAudioContext(1, n, rate), src = oc.createBufferSource()
-  src.buffer = l.buf
-  src.connect(oc.destination)
-  src.start(0, 0, secs)
-  const r = await oc.startRendering()
-  return r.getChannelData(0).slice(0, n)
+function render(l, rate) {                      // the loop at the kit's rate, its bars (4 bars: the first two)
+  const part = l.bars === 4 ? l.x.subarray(0, l.x.length >> 1) : l.x
+  const n = Math.round(part.length / l.rate * rate), key = `${rate} ${part.length}`
+  // band-limited by the page's own resampler (P.resample): what is above half the kit's rate does not fold back into it
+  if (!l.dec || l.dec.key !== key) l.dec = { key, x: P.resample(part, n) }
+  if (n >= P.CK) return l.dec.x
+  const x = new Float32Array(P.CK)              // (shorter than one piece: the rest is silence)
+  x.set(l.dec.x)
+  return x
 }
-async function rebuild() {
+function rebuild(keep) {                        // keep: the rows stay as they are (a field of theirs was just edited)
   const tb = $('loops').tBodies[0]
-  tb.innerHTML = ''
-  loops.forEach((l, i) => tb.appendChild(row(l, i)))
+  if (keep !== true || tb.rows.length !== loops.length) {
+    tb.innerHTML = ''
+    loops.forEach((l, i) => tb.appendChild(row(l, i)))
+  }
   $('loops').hidden = !loops.length
   image = null
   if (imported) {
@@ -519,7 +607,7 @@ async function rebuild() {
     return refresh()
   }
   if (!loops.length) { $('kit').className = 'info dim'; $('kit').textContent = 'No loops yet.'; return refresh() }
-  const parts = loops.map((l) => ({ l, seconds: l.seconds * (l.bars === 4 ? 0.5 : 1) }))
+  const parts = loops.map((l) => ({ l, seconds: l.bars === 4 ? (l.x.length >> 1) / l.rate : l.seconds }))   // (as render takes it)
   const rate = P.pickRate(parts)
   if (!rate) { $('kit').innerHTML = '<span class="bad">These loops are too long for the FM-1 together, even at 8 kHz: leave one out.</span>'; return refresh() }
   const order = [...loops.filter((l) => l.as !== 'FILL').sort((a, b) => a.as.localeCompare(b.as)), ...loops.filter((l) => l.as === 'FILL')]
@@ -527,7 +615,7 @@ async function rebuild() {
     const sections = []
     for (const l of order) {
       const beats = l.as === 'FILL' ? (l.bars === 1 ? 4 : 8) : l.bars === 1 ? 4 : 8
-      const s = { name: l.name, x: await render(l, rate), rate, beats, bpm: l.bpm, fill: l.as === 'FILL' }
+      const s = { name: l.name, x: render(l, rate), rate, beats, bpm: l.bpm, fill: l.as === 'FILL' }
       l.section = s
       sections.push(s)
     }
@@ -566,7 +654,7 @@ function refresh() {
   $('erase').disabled = busy || !fm1 || !fm1.sections
 }
 $('file').onchange = () => { addFiles([...$('file').files]); $('file').value = '' }
-$('kitname').onchange = rebuild
+$('kitname').onchange = () => rebuild(true)
 const drop = $('drop')
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over') }
 drop.ondragleave = () => drop.classList.remove('over')

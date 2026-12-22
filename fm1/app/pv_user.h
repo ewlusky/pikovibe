@@ -126,11 +126,12 @@ static inline int pvu_check(const uint8_t *d, const pv_bank_hdr_t **bank)
         uint32_t q = r->adpcm_off / PVU_PIECE, from = (q + PVU_PIECES - h.first) % PVU_PIECES, top;
         if (r->len < PV_CK || r->len > PVU_PIECES * PV_CK || r->nck != (r->len + PV_CK - 1u) >> PV_CK_SHIFT ||
             (r->beats != 8 && r->beats != 4) || r->rate < 4000u || r->rate > 48000u || r->bpm10 < 300u ||
-            r->bpm10 > 3300u || !pvu_ends(r->name, sizeof r->name))
+            r->bpm10 > 3300u || !pvu_ends(r->name, sizeof r->name) || ((r->flags >> PV_TOP_SHIFT) & 3u) > PV_TOP_FULL)
             return 5;
         if ((r->adpcm_off % PVU_PIECE) || q >= PVU_PIECES || from + r->nck > h.used)   /* its pieces: in use */
             return 6;
-        if ((r->ck_off & 3u) || r->ck_off < hd || r->ck_off + r->nck * (uint32_t)sizeof *ck > h.len)
+        if ((r->ck_off & 3u) || r->ck_off < hd || r->ck_off > h.len ||
+            r->nck * (uint32_t)sizeof *ck > h.len - r->ck_off)
             return 7;
         for (s = 0; s < r->nck; s++)
             if (ck[s].index > 88u)

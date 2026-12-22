@@ -63,6 +63,10 @@ press LFO
 wait 700
 release LFO
 said VARY AFTER KEEP
+# a tap of SAVE waits for it too: the VARY on its way would land on A
+tap SAVE
+said A/B AFTER KEEP
+expect ab 2
 wait 3000
 expect dv 2
 tap SEQ
@@ -175,4 +179,18 @@ expect ab 1
 turn PRESET -1
 wait 1600
 expect scene 15
+expect ab 0
+# a scene on its way (PRESET turned early in a bar, after a fresh PLAY): LFO held waits for the bar. Nothing is rolled
+# and no A is kept from the scene that goes
+tap PLAY
+wait 200
+expect run 0
+tap PLAY
+wait 300
+expect run 1
+turn PRESET 1
+press LFO
+wait 700
+release LFO
+said DICE AFTER THE BAR
 expect ab 0

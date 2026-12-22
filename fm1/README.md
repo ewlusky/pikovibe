@@ -462,7 +462,8 @@ HOLD AGAIN).
 stopped) writes a kit over USB-MIDI. Drop WAV loops of one or two bars on it (cut at the bar line; it guesses the
 bars and the tempo from the length, and either can be set): each becomes a groove (A to D) or a fill, cut on its
 hits, marked kick, snare or hat, brought to the kits' loudness and coded as the bank is, at the highest rate at which
-they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz). Hear plays each as the FM-1 will. The page says
+they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz; the page's own resampler takes them there, with
+what would fold back 80 dB down or more). Hear plays each as the FM-1 will. The page says
 what kit 10 holds, saves the kit as a .pvu file to send again later, and can take it off. A kit of a PIKOVIBE bank
 goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu. Without a browser, `tools/yours_send.mjs` sends
 a .pvu (or erases kit 10) from a command line with the page's own code, over any Web MIDI-style module for Node.
@@ -570,6 +571,32 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   picks which of its grooves (SAME: the one with this groove's letter). Leaning lighter swaps fewer, by the dice.
 - Every flash erase is now done in windows of about a millisecond with the sound on between them (fm1-base's sliced
   erase), so neither RESAMPLE nor SAVE stops the sound.
+- Put right before release, from a review of 4.3 and 4.4:
+  - Kit 10 taken away or made smaller while TRIPLET sounded: the triplet's next hits were read from no groove at all.
+    Its cycle ends there now.
+  - KEEP keeps what ROULETTE and SWAP took from other kits (it played this kit's own slices in their place).
+  - SUB and ACCENT under a part lock, the ghost or KEEP act on the first step of the beat, not from the one after;
+    ACCENT's HITS counts the right steps for KICKS and SNARES when LENGTH is under 16; SWAP's lighter swaps come
+    round with the PHRASE; RESET ends SUB's tone and ACCENT's throw with every other tail.
+  - A/B: a tap of SAVE keeps the dice that are on their way to the next bar (NEW's, or the other one's under KEEP),
+    and waits for a VARY on its way (A/B AFTER THE BAR, or AFTER KEEP), which used to land on the one that came
+    back. NEW and VARY are refused while a scene is on its way (DICE AFTER THE BAR). The unsaved mark stays
+    through a switch.
+  - Idle: a MIDI note could bring the idle ghost in at once instead of keeping it out, and PLAIN keeps it out now.
+  - RESAMPLE: a take that starts ends a kit transfer from the computer that is under way (both write the same
+    place); it is refused while a tape layer is being added (AFTER THE LAYER); REC does nothing to the loop while
+    a take reads it; the warning before a computer's kit goes says HOLD AGAIN: and the kit's name.
+  - A kit from the computer: STRETCH's SPRAY stays inside a section shorter than its reach, and a section that
+    names a top the engine does not have, or marks outside the kit, is refused. A refused erase leaves the kit the
+    flash still holds in force.
+  - A scene that names kit 10 goes on naming it while there is none (a SAVE used to write kit 9 into every such
+    scene); SECTION's light, its letter and the screen reader follow a kit 10 that has fewer grooves than before.
+    FX and SAVE (the factory's scenes) end PLAIN as RESET does.
+  - The kit page refuses a tempo outside 30 to 330 BPM, in a loop or in a .pvu file, which the FM-1 would refuse
+    only after the old kit was gone. It brings loops to the kit's rate with a resampler of its own (a windowed sinc
+    over 256 samples or more, read round the loop's seam): the top of a loop used to fold back into the kit, and a
+    tone 1 kHz over half the kit's rate now comes out 90 dB down. A WAV, FLAC, Ogg or MP3 is read at its own rate,
+    so the browser's resampler has no part in it.
 
 ## Changes in 4.3
 
@@ -595,8 +622,8 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   (E to D sharp, 41 to 78 Hz), LENGTH runs from a thump to a boom of a second, DROP from a plain sine to a long dive;
   leaning on the key makes it louder. It goes in under the colours, the echo and the room. On headphones or speakers:
   the FM-1's own speaker plays nothing that low.
-- **Idle.** A minute with no touch while it plays (and no MIDI clock leading it), the ghost comes in, at 60 at least;
-  any key, button, knob or MIDI note gives it back. Stopped, it waits: it never starts a sound by itself.
+- **Idle.** A minute with no touch while it plays (and no MIDI clock leading it, and not under PLAIN), the ghost comes
+  in, at 60 at least; any key, button, knob or MIDI note gives it back. Stopped, it waits: it never starts a sound by itself.
 - The speaker's voice takes less time (the same sound, bit for bit, as FMLOOP 2.2.1's).
 
 ## Changes in 4.2.1
