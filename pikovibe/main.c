@@ -263,7 +263,7 @@ static volatile uint32_t cap_state, cap_pos, cap_len, cap_done, cap_done_len, ca
 static volatile uint32_t live_arm_req, live_arm_ack, thru_on, in_seen;
 static volatile uint32_t live_dub_req, cap_dub;   /* OVERDUB (SHIFT + LIVE): the take goes over the one that plays */
 static float live_prev[KITS_LIVE_LEN];   /* the take that plays, as made: what an overdub goes over */
-static int live_have;
+static int live_have, live_new;          /* there is a take; it is not in the store yet (now_save) */
 static volatile int32_t lat_frames;      /* the input's and the output's latency, for where a bar begins on the input */
 static uint32_t cap_seen, cap_skip, cap_step_was = 99u, cap_armed_t;
 static pv_brk_t live_stage;              /* the next take, made by the control flow */
@@ -470,13 +470,47 @@ static void clk_watch(void)              /* (each block) */
     }
 }
 
-static void vb_restart(uint32_t bk)      /* the engine on bank bk, the scene as it was (a bank swapped: from the top) */
+static const int16_t *coming(void)       /* the settings on their way to the next bar (a scene, or A or B back); 0: none are */
 {
-    int i, was = pk_ui.run;
-    pv_init(bank_mem[bk], eng_sr);
+    return !pv_scene_pending() ? 0 : pk_ab.on ? pk_ab.v[pk_ab.cur] : pk_s.scn[pk_s.cur];
+}
+static int as_saved(void)                /* are the settings the scene's, as this bank can play it? */
+{
+    int16_t v[P_COUNT];
+    int i;
+    memcpy(v, pk_s.scn[pk_s.cur], sizeof v);
+    pv_fix(v);
     for (i = 0; i < P_COUNT; i++)
-        pv_val[i] = pk_s.scn[pk_s.cur][i];
-    pv_fix((int16_t *)pv_val);
+        if (pv_val[i] != v[i])
+            return 0;
+    return 1;
+}
+static void kit_here(int16_t *v)         /* a kit this bank does not have, or LIVE with no take in it, would be silence: */
+{                                        /* the scene's own kit and groove instead, or the bank's first */
+    const int16_t *s = pk_s.scn[pk_s.cur];
+    int last = pv_nkits() - 1 - !live_have;
+    if (v[P_KIT] <= last)
+        return;
+    v[P_SECT] = s[P_KIT] <= last ? s[P_SECT] : 0;
+    v[P_KIT] = s[P_KIT] <= last ? s[P_KIT] : 0;
+}
+static int16_t now_v[P_COUNT];           /* the settings a project came back with, KIT too where the bank in hand has fewer: */
+static volatile uint32_t now_wait;       /* its own bank may be read after the start. Until something is touched: 1 */
+static void vb_restart(uint32_t bk)      /* the engine on bank bk, the settings as they were (a bank swapped: from the top) */
+{
+    const int16_t *c = coming();
+    int16_t v[P_COUNT];
+    int i, was = pk_ui.run;
+    for (i = 0; i < P_COUNT; i++)
+        v[i] = now_wait ? now_v[i] : c ? c[i] : pv_val[i];
+    now_wait = 0;
+    pv_init(bank_mem[bk], eng_sr);
+    kit_here(v);
+    pv_fix(v);
+    for (i = 0; i < P_COUNT; i++)
+        pv_val[i] = v[i];
+    pk_ui.scene_gen = pv_ui.scene_gen;   /* (no scene landed: pk_watch need not look) */
+    pk_dirty = (uint8_t)!as_saved();
     pk_ui.run = 0;
     pk_ui.touch = 0;
     pk_k.keys = 0;
@@ -791,11 +825,14 @@ static void host_clock(void)
 /* what a knob (or the engine: a clock's tempo, a kit's grooves) changed goes to the DAW, which records it. Once a block,
  * here in the audio flow as the SDK asks: the host may never draw (the plugin with its window closed). A DAW's own move
  * comes through the ring (Q_PARAM) and is not echoed: daw_seen already has it */
+static volatile uint32_t daw_bank;       /* the bank (bank_ack) the KIT parameter's range and names are of (daw_kits) */
 static void daw_report(void)
 {
     int i;
     for (i = 0; i < NDAW; i++) {
         int v = pv_val[DAW[i].p];
+        if (DAW[i].p == P_KIT && daw_bank != bank_ack)   /* (another bank: told once KIT has its range, or the host */
+            continue;                                    /* would cut the number to the old one's) */
         if (v != daw_seen[i]) {
             daw_seen[i] = (int16_t)v;
             if (!(DAW[i].p == P_TEMPO && v == hc_tempo))
@@ -1230,6 +1267,7 @@ static int bank_put(uint32_t to, const uint8_t *src, uint32_t n, const char *nam
 }
 
 /* the bank in file_buf (n bytes) into the bank that does not play, and played; 0 = not a bank */
+static void live_carry(uint32_t bk);
 static int bank_from_file(uint32_t n, const char *name)
 {
     uint32_t to;
@@ -1238,6 +1276,7 @@ static int bank_from_file(uint32_t n, const char *name)
     to = bank_cur ^ 1u;
     if (!bank_put(to, file_buf, n, name))
         return 0;
+    live_carry(to);
     bank_next = to;
     VIBE_RELEASE();
     bank_req = bank_req + 1u;
@@ -1334,6 +1373,22 @@ static int wav_to_live(uint32_t n)
     return 1;
 }
 
+/* pcm (two bars at LIVE's rate) into one of the two places bank bk has for a take, and into e what LIVE's section says */
+static void live_code(uint32_t bk, uint32_t take, const float *pcm, pv_brk_t *e)
+{
+    uint32_t i;
+    kits_encode(bank_mem[bk], live_base[bk] + take * kits_live_take(), pcm, KITS_LIVE_LEN, e);
+    for (i = 0; i < 16u; i++)
+        e->hit[i] = KITS_LIVE_LEN * i / 16u;
+    kits_marks(pcm, KITS_LIVE_LEN, e);
+}
+/* the take there is (live_prev) into bank bk, which does not play yet: another bank keeps it, and a project brings it */
+static void live_carry(uint32_t bk)
+{
+    if (live_have)
+        live_code(bk, live_take[bk], live_prev, (pv_brk_t *)(void *)(bank_mem[bk] + sizeof(pv_bank_hdr_t)) + live_brk[bk]);
+}
+
 /* a take (pcm at 22,050 or the engine's rate, n samples of two bars at bpm) fitted to LIVE's two bars at 120 */
 static void take_to_live(const float *pcm, uint32_t n, float bpm)
 {
@@ -1341,7 +1396,6 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
     pv_brk_t *cur = (pv_brk_t *)(void *)(bank_mem[bk] + sizeof(pv_bank_hdr_t)) + live_brk[bk];
     pv_brk_t e;
     float peak = 0.0f, ms = 0.0f, g, ratio = (float)n / (float)KITS_LIVE_LEN;
-    uint32_t base;
     (void)bpm;
     if (n < 2u)
         return;
@@ -1403,13 +1457,9 @@ static void take_to_live(const float *pcm, uint32_t n, float bpm)
                 live_pcm[i] *= 0.85f / pk2;
     }
     memcpy(live_prev, live_pcm, sizeof live_prev);
-    live_have = 1;
+    live_have = live_new = 1;
     memcpy(&e, cur, sizeof e);
-    base = live_base[bk];                /* (not from the header: the audio flow may not have taken the last take yet) */
-    kits_encode(bank_mem[bk], base + take * kits_live_take(), live_pcm, KITS_LIVE_LEN, &e);
-    for (i = 0; i < 16u; i++)
-        e.hit[i] = KITS_LIVE_LEN * i / 16u;
-    kits_marks(live_pcm, KITS_LIVE_LEN, &e);
+    live_code(bk, take, live_pcm, &e);   /* (its place by live_base: the audio flow may not have taken the last take yet) */
     memcpy(&live_stage, &e, sizeof e);
     live_take[bk] = take;
     VIBE_RELEASE();
@@ -1699,13 +1749,123 @@ static void store_job(void)
         say_ui("SAVE FAILED");
 }
 
+/* ---- 2.7.1: a project ----
+ * A host that keeps our state (a DAW's project or preset) says so right before it does (VIBE_EV_SAVE; no block runs
+ * meanwhile). Then everything as it stands goes into the store: the scene and what was turned since it was saved, the
+ * keys and their locks, A and B, what the buttons have set, and the LIVE take. The project opened again starts there.
+ * (The host brings its thirty parameters back by itself; the scene they belong to and the rest it does not know.) A
+ * browser never asks, so there PIKOVIBE starts as it always did. */
+#define NOW_MAGIC (0x504E3100u + (uint32_t)P_COUNT)   /* (another count of settings is another version's: not read) */
+typedef struct {
+    uint32_t magic;
+    uint8_t cur;                         /* the scene */
+    uint8_t ab, ab_cur, ab_pat[2];       /* A/B, as pk_ab has it */
+    uint8_t pat, pat_kept;               /* the pattern PLAY rolled last; the next PLAY plays the dice d */
+    uint8_t ck_off, plain, pads_fx, thru, rsv;
+    pv_dice_t d, ab_d[2];
+    int16_t v[P_COUNT], ab_v[2][P_COUNT];
+} now_t;
+#define TAKE_MAGIC 0x314C5650u           /* "PVL1" */
+static struct { uint32_t magic, len; int16_t s[KITS_LIVE_LEN]; } take_io;
+static now_t now_io;
+static void now_save(void)
+{
+    const int16_t *c = coming();
+    uint32_t i;
+    int p, bad;
+    memset(&now_io, 0, sizeof now_io);
+    now_io.magic = NOW_MAGIC;
+    now_io.cur = pk_s.cur;
+    for (i = 0; i < P_COUNT; i++)
+        now_io.v[i] = c ? c[i] : pv_val[i];
+    p = pv_dice_next(&now_io.d);
+    if (p >= 0)                          /* (dice on their way that PATTERN names) */
+        now_io.v[P_PATTERN] = (int16_t)p;
+    now_io.pat = pk_ui.pat;
+    now_io.pat_kept = pk_ui.pat_kept;
+    if (pk_ab.on) {
+        now_io.ab = 1;
+        now_io.ab_cur = pk_ab.cur;
+        memcpy(now_io.ab_pat, pk_ab.pat, sizeof now_io.ab_pat);
+        memcpy(now_io.ab_d, pk_ab.d, sizeof now_io.ab_d);
+        memcpy(now_io.ab_v, pk_ab.v, sizeof now_io.ab_v);
+    }
+    now_io.ck_off = pk_ui.ck_off;
+    now_io.plain = pk_ui.plain;
+    now_io.pads_fx = (uint8_t)(pads_fx != 0);
+    now_io.thru = (uint8_t)(thru_on != 0u);
+    bad = vibe_store_write("now.bin", &now_io, (int)sizeof now_io);
+    if (live_have && live_new) {
+        take_io.magic = TAKE_MAGIC;
+        take_io.len = KITS_LIVE_LEN;
+        for (i = 0; i < KITS_LIVE_LEN; i++) {   /* (the whole numbers kits_encode takes them as) */
+            int x = (int)(live_prev[i] * 32767.0f);
+            take_io.s[i] = (int16_t)clamp(x, -32767, 32767);
+        }
+        if (vibe_store_write("live.bin", &take_io, (int)sizeof take_io) != 0)
+            bad = 1;
+        else
+            live_new = 0;
+    }
+    if (bad)
+        say_ui("SAVE FAILED");
+}
+static void now_load(void)               /* at the start, after pk_load: no block has run */
+{
+    uint32_t i, j;
+    if (vibe_store_read("live.bin", &take_io, (int)sizeof take_io) == (int)sizeof take_io
+        && take_io.magic == TAKE_MAGIC && take_io.len == KITS_LIVE_LEN) {
+        for (i = 0; i < KITS_LIVE_LEN; i++) {   /* (half a step out, so that kits_encode finds the same whole number: */
+            int x = take_io.s[i];               /* the take is the one that was saved, bit for bit) */
+            live_prev[i] = ((float)x + (x > 0 ? 0.5f : x < 0 ? -0.5f : 0.0f)) * (1.0f / 32767.0f);
+        }
+        live_have = 1;
+        live_carry(0);
+    }
+    if (vibe_store_read("now.bin", &now_io, (int)sizeof now_io) != (int)sizeof now_io
+        || now_io.magic != NOW_MAGIC || now_io.cur >= PV_SCENES)
+        return;
+    pk_s.cur = now_io.cur;
+    memcpy(now_v, now_io.v, sizeof now_v);
+    now_wait = 1;
+    kit_here(now_io.v);                  /* (its bank may be read later, or be gone) */
+    pv_fix(now_io.v);                    /* (a file's numbers: none trusted) */
+    for (i = 0; i < P_COUNT; i++)
+        pv_val[i] = now_io.v[i];
+    pk_dirty = (uint8_t)!as_saved();
+    pk_ui.pat = now_io.pat > 99u ? 0 : now_io.pat;
+    if (now_io.pat_kept && pk_ui.pat) {
+        pk_ui.pat_kept = 1;
+        pv_ev_dice(&now_io.d, -1);
+    }
+    if (now_io.ab) {
+        pk_ab.on = 1;
+        pk_ab.cur = now_io.ab_cur & 1u;
+        for (j = 0; j < 2u; j++) {
+            pv_fix(now_io.ab_v[j]);
+            memcpy(pk_ab.v[j], now_io.ab_v[j], sizeof pk_ab.v[j]);
+            pk_ab.pat[j] = now_io.ab_pat[j] > 99u ? 0 : now_io.ab_pat[j];
+            pk_ab.d[j] = now_io.ab_d[j];
+        }
+    }
+    pk_ui.ck_off = now_io.ck_off != 0u;
+    if (now_io.plain) {
+        pk_ui.plain = 1;
+        pv_ev_plain(1);
+    }
+    pads_fx = now_io.pads_fx != 0u;
+    if (now_io.thru) {
+        vibe_request(VIBE_REQ_AUDIO_INPUT);
+        thru_on = 1;
+    }
+}
+
 /* the DAW's parameters and the Editor's cards (SDK 8, 9, 15) */
 static vibe_param daw_p[NDAW];
 static const char *daw_grp[NDAW];
 static char daw_txt[NDAW][64], kit_txt[32][13];
 static const char *daw_ch[NDAW][32];
 static int daw_ki;                       /* which of them is KIT */
-static uint32_t daw_bank;                /* the bank (bank_ack) the KIT parameter's range and names are of */
 static const vibe_card DAW_CARDS[] = {
     {"KIT", 3, 0}, {"PLAY", 3, 0}, {"GHOST", 3, "how often the ghost reaches for what"}, {"DICE", 3, "the pattern the dice make"},
     {"FILL", 3, "a fill by itself"}, {"FEEL", 3, 0}, {"SLICE", 3, 0}, {"TAPE", 3, "REC grabs the last bars"},
@@ -1846,6 +2006,7 @@ void vibe_on_init(float sample_rate)
     pk_load();
     for (i = 0; i < P_COUNT; i++)
         pv_val[i] = pk_s.scn[pk_s.cur][i];
+    now_load();
     pk_k.pad = -1;
     pk_ui.page = PG_PLAY;
     pk_quiet = 0;
@@ -1974,10 +2135,14 @@ void vibe_on_event(const vibe_event *e)
         file_job();
         return;
     }
-    if (e->type == VIBE_EV_SAVE) {       /* the host keeps our state now: the scenes as saved are in the store */
+    if (e->type == VIBE_EV_SAVE) {       /* the host keeps our state now: the scenes as saved, and all as it stands */
         store_job();
+        now_save();
         return;
     }
+    if ((e->type >= VIBE_EV_PAD && e->type <= VIBE_EV_ENCODER) || e->type == VIBE_EV_TOUCH || e->type == VIBE_EV_EDITOR
+        || (e->type == VIBE_EV_STAGE && (e->id == VIBE_STAGE_DOWN || e->id == VIBE_STAGE_WHEEL)))
+        now_wait = 0;                    /* (a hand on it: what it sets is meant for the bank that plays) */
     if (help && e->type == VIBE_EV_BUTTON && e->down && (e->id == VB_HOME || e->id == VB_RETURN)) {
         help = 0;
         return;

@@ -20,12 +20,14 @@
  *   link                the FM-1's screen for VIBE FM Link: drawn, sent, every band there, and a message too long for
  *                       it stays inside the picture
  *   stop                STOP twice before a block stays stopped; STOP when stopped lets every key go (a pad let go
- *                       later brings nothing back); STOP before a clock's next pulse calls off the start waiting for it
+ *                       later brings nothing back); STOP before a clock's next pulse calls off the start waiting for it;
+ *                       and with any effect locked on STOP is silence, until a slice is held (2.7.1)
  *   daw                 no frame drawn at all (the plugin with its window closed): a knob's change still reaches the
  *                       DAW, the DAW's own move is not sent back, the host's tempo is not recorded as a move, and a LIVE
  *                       take becomes the LIVE kit at the next control
  *   bankkits            banks with more and with fewer kits dropped: the DAW's KIT parameter has their range and names,
- *                       and the DAW is told the kit LIVE is in the bigger one
+ *                       the DAW is told the kit LIVE is in the bigger one, and a kit the next bank does not have gives way
+ *                       to the scene's (2.7.1), not to an empty LIVE
  *   xypad               the stage's effect keys as an XY pad: a key only held (a hand that shakes a little) turns
  *                       nothing; dragged, sideways turns its first setting and up its second, as encoders 1 and 2 with
  *                       the key held; with a second key held the drag turns that one's, the last pressed, as the
@@ -49,6 +51,11 @@
  *                       to the other one on the bar with all its settings and its dice, which UNDO does not count as
  *                       rolls; held, it saves; K3 held is VARY on every page (the DICE page too) and leaves the page as
  *                       it was; the stage's RESET wants a hold and says so
+ *   project             a DAW's project: what stands when the host says it saves (the scene and what was turned since,
+ *                       the keys and locks, A and B, SYNC, PLAIN, the pads, THRU, a LIVE take) is there when it is
+ *                       opened again; a scene on its way to the bar is the one kept; a kit of a bank that is read after
+ *                       the start comes back with it, unless something was turned meanwhile; LIVE's take survives
+ *                       another bank; and with damaged files it starts and plays
  *   mouse <free|held>   the mouse pressed on every place of the stage, on every page, with nothing else held or an
  *                       effect key held on the keyboard, and the picture drawn each time; everything is let go at the end
  *   first <where>       (screen or stage) the first screen: PLAY's light breathes, before the first click too, when a
@@ -65,6 +72,8 @@
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
 #include "../pikovibe/main.c"
 
 float *vibe_wasm_io(void);
@@ -81,7 +90,48 @@ void *vibe_wasm_leds(void);
 void *vibe_wasm_link_screen(void);
 int vibe_wasm_extras(void);
 
-/* ---- the host: no store; one media source, "usb", whose files are made here ---- */
+/* ---- the host: a store for the case that asks for one (in memory its processes share: a firmware starts once a
+ * process); one media source, "usb", whose files are made here ---- */
+typedef struct {
+    int n;
+    struct { char name[32]; int len; uint8_t d[180000]; } f[4];
+    int16_t v[P_COUNT], a[P_COUNT];      /* what the firmware had when it was saved: B's settings, A's */
+    int pat_a, kit;
+    uint8_t take[48000];                 /* LIVE's take, as the bank has it */
+} store_t;
+static store_t *ST;
+static int st_find(const char *name, int nl)
+{
+    int i;
+    for (i = 0; i < ST->n; i++)
+        if ((int)strlen(ST->f[i].name) == nl && !memcmp(ST->f[i].name, name, (size_t)nl))
+            return i;
+    return -1;
+}
+static int st_op(int op, const char *name, int nl, void *data, int len)   /* 0 read, 1 write */
+{
+    int i = st_find(name, nl);
+    if (op == 0) {
+        if (i < 0)
+            return -1;
+        if (len > ST->f[i].len)
+            len = ST->f[i].len;
+        memcpy(data, ST->f[i].d, (size_t)len);
+        return len;
+    }
+    if (i < 0) {
+        if (ST->n == 4 || nl > 31)
+            return -1;
+        i = ST->n++;
+        memcpy(ST->f[i].name, name, (size_t)nl);
+        ST->f[i].name[nl] = 0;
+    }
+    if (len > (int)sizeof ST->f[i].d)
+        return -1;
+    memcpy(ST->f[i].d, data, (size_t)len);
+    ST->f[i].len = len;
+    return 0;
+}
 typedef struct { const char *name; uint8_t *d; uint32_t n; } hfile;
 static hfile HF[8];
 static int nhf;
@@ -99,6 +149,8 @@ void vibe_host_request(int what) { (void)what; }
 int vibe_host_store(int op, const char *name, int nl, void *data, int len)
 {
     hfile *f;
+    if (ST && (op == 0 || op == 1))
+        return st_op(op, name, nl, data, len);
     if (op == 6) {                       /* the sources */
         const char *s = "usb\t\tUSB\n";
         int l = (int)strlen(s);
@@ -175,6 +227,21 @@ static void run(double secs)
     long n = (long)(secs * (double)RATE / (double)BLOCK + 0.5);
     while (n-- > 0)
         block();
+}
+static float out_peak(double secs)       /* the loudest sample of so long */
+{
+    long n = (long)(secs * (double)RATE / (double)BLOCK + 0.5);
+    float pk = 0.0f;
+    while (n-- > 0) {
+        const float *o;
+        int i;
+        block();
+        o = vibe_wasm_io() + VIBE_MAX_BLOCK;     /* (IN 1, OUT L, OUT R, one after the other) */
+        for (i = 0; i < 2 * VIBE_MAX_BLOCK; i++)
+            if (i % VIBE_MAX_BLOCK < BLOCK && fabsf(o[i]) > pk)
+                pk = fabsf(o[i]);
+    }
+    return pk;
 }
 #define CHECK(c, ...) do { printf((c) ? "ok   " : "FAIL "); printf(__VA_ARGS__); printf("\n"); if (!(c)) fails++; } while (0)
 
@@ -620,7 +687,7 @@ static void case_link(void)
 static void case_stop(void)
 {
     double per = 0.125;
-    int i, held, armed;
+    int i, held, armed, loud, quiet_n;
     vibe_wasm_init(RATE);
     run(0.3);
     press(VB_PLAY, 0);
@@ -658,6 +725,30 @@ static void case_stop(void)
         run(per);
     }
     CHECK(armed && ci_on && !pv_ui.run, "a clock at CLK IN: PLAY waits for its pulse (%d), STOP before it calls the start off", armed);
+    /* 2.7.1: every effect locked on in turn; stopped, a locked roll went on for ever */
+    loud = 0;
+    quiet_n = 0;
+    for (i = 0; i < FX_COUNT; i++) {
+        float a, b;
+        pk_pick(0, 1);
+        pk_lock(0, 1, 1);
+        press(VB_PLAY, 0);
+        run(0.8);
+        press(VB_STOP, 0);
+        run(5.0);                        /* (tails, ECHO's the longest) */
+        a = out_peak(0.5);
+        if (a > 0.02f)
+            printf("FAIL %s locked on: STOP leaves %.3f\n", pv_fx[pk_key_fx(0)].name, a), loud++;
+        vibe_wasm_event(VIBE_EV_PAD, 0, 1, 0.9f, 0);
+        b = out_peak(0.6);
+        vibe_wasm_event(VIBE_EV_PAD, 0, 0, 0.0f, 0);
+        run(0.1);
+        if (b < 0.02f)
+            printf("     %s locked on: a slice held is silent\n", pv_fx[pk_key_fx(0)].name), quiet_n++;
+        pk_lock(0, -1, 1);
+    }
+    CHECK(!loud && quiet_n == 2, "each of the %d effects locked on: STOP is silence (%d go on), and a slice held plays through all but two (%d: the tape stopped, and KILL)",
+          FX_COUNT, loud, quiet_n);
 }
 
 /* ---- daw: never a frame drawn ---- */
@@ -769,9 +860,11 @@ static void case_bankkits(void)
     m = drop("five.pvb");
     run(0.3);
     vibe_wasm_draw();                    /* (or a frame drawn) */
+    run(0.1);
     CHECK(!strcmp(m, "KITS LOADING") && pv_nkits() == 6 && daw_p[daw_ki].max == 5.0f && daw_p[daw_ki].steps == 6
-          && !strcmp(daw_p[daw_ki].choices[5], "LIVE IN") && pv_val[P_KIT] <= 5 && vibe_param_get(daw_ki) == (float)pv_val[P_KIT],
-          "a bank of five: KIT 0..%g, the kit %d and the DAW's %g", daw_p[daw_ki].max, pv_val[P_KIT], vibe_param_get(daw_ki));
+          && !strcmp(daw_p[daw_ki].choices[5], "LIVE IN") && pv_val[P_KIT] == 0 && vibe_param_get(daw_ki) == 0.0f,
+          "a bank of five, which has no kit 11: KIT 0..%g, the scene's own (%d) and not LIVE, which is empty; the DAW is told %g",
+          daw_p[daw_ki].max, pv_val[P_KIT] + 1, vibe_param_get(daw_ki));
 }
 
 /* ---- xypad: the effect keys dragged ---- */
@@ -1354,6 +1447,242 @@ static void case_first(void)
     CHECK(a && b && !pv_ui.run && !offer(), "%s: a DAW's start takes it away too", w);
 }
 
+/* ---- project: saved by one process, opened by the next ---- */
+static void apart(void (*f)(void))
+{
+    int st = 0;
+    pid_t p;
+    fflush(stdout);
+    p = fork();
+    if (p == 0) {
+        alarm(60);
+        fails = 0;
+        f();
+        fflush(stdout);
+        _exit(fails ? 1 : 0);
+    }
+    if (p < 0 || waitpid(p, &st, 0) != p || !WIFEXITED(st) || WEXITSTATUS(st))
+        fails++;
+}
+static const pv_brk_t *live_sec(void)    /* LIVE's section in the bank that plays */
+{
+    return (const pv_brk_t *)(const void *)(bank_mem[bank_cur] + sizeof(pv_bank_hdr_t)) + live_brk[bank_cur];
+}
+static void take_in(void)                /* two bars of IN 1 into LIVE */
+{
+    int k;
+    IN_ON = 1;
+    press(VB_F3, 0);
+    for (k = 0; k < 150 && cap_done == cap_seen; k++)
+        run(0.1);
+    vibe_wasm_draw();
+    run(0.1);
+    IN_ON = 0;
+}
+static void hold_btn(int b)
+{
+    vibe_wasm_event(VIBE_EV_BUTTON, b, 1, 0, 0);
+    run(0.8);
+    vibe_wasm_event(VIBE_EV_BUTTON, b, 0, 0, 0);
+    run(0.1);
+}
+static void begin(void)
+{
+    vibe_wasm_init(RATE);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+}
+static void pj_save(void)
+{
+    begin();
+    run(0.3);
+    click(SCN_X(6), SC_Y + 10, 0);       /* RUSH, its ghost at 40, saved by hand */
+    pk_set(P_GHOST, 40);
+    hold_btn(VB_F2);
+    vibe_wasm_draw();
+    CHECK(ST->n == 1 && !strcmp(ST->f[0].name, "scenes.bin") && !pk_dirty, "a scene saved by hand: scenes.bin and nothing else (%d file)", ST->n);
+    pk_set(P_TEMPO, 120);
+    take_in();
+    pk_ui.pat = 37;
+    press(VB_F2, 0);                     /* A kept; the rest is B's */
+    ST->pat_a = pk_ab.pat[0];
+    memcpy(ST->a, pk_ab.v[0], sizeof ST->a);
+    pk_set(P_GHOST, 77);
+    pk_set(P_KIT, 3);
+    pk_set(P_SECT, 2);
+    pk_set(P_TEMPO, 101);
+    pk_pick(2, 5);
+    pk_set(P_KEYP(2, 1), 33);
+    pk_lock(0, 1, 1);
+    pk_lock(3, 1, 0);
+    press(VB_ENTER, 1);                  /* SYNC off */
+    hold_btn(VB_K5);                     /* PLAIN */
+    press(VB_F4, 0);                     /* the pads on the effects */
+    press(VB_F6, 0);                     /* THRU */
+    CHECK(pk_ui.ck_off && pk_ui.plain && pads_fx && thru_on && live_have && pv_val[P_LOCKS] && pv_val[P_ODDS],
+          "RUSH changed: B plays, a LIVE take, SYNC off, PLAIN, the pads on FX, THRU, locks %d %d %d", pv_val[P_LOCKS], pv_val[P_ODDS], pv_val[P_ODDS + 1]);
+    vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
+    memcpy(ST->v, (const int16_t *)pv_val, sizeof ST->v);
+    memcpy(ST->take, bank_mem[bank_cur] + live_sec()->ck_off, kits_live_take());
+    CHECK(ST->n == 3, "the host saves: %d files, %d bytes", ST->n, ST->f[0].len + ST->f[1].len + ST->f[2].len);
+    ST->f[2].len--;                      /* (a second save with no new take does not write the take again) */
+    vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
+    CHECK(ST->f[2].len == (int)sizeof take_io - 1, "saved again: the take, which is there, is not written again");
+    ST->f[2].len++;
+}
+static void pj_open(void)
+{
+    uint32_t i, off = 0, s0;
+    float pk;
+    int ok;
+    begin();
+    ok = same(ST->v);
+    pk = out_peak(1.0);
+    CHECK(pk < 0.001f, "opened: not a sound before it is played, a roll and SUB locked on (%.3f)", pk);
+    CHECK(ok && same(ST->v) && pk_s.cur == 6 && pk_dirty, "opened: RUSH (%d) as it stood, every setting, the keys and the locks, its changes marked unsaved", pk_s.cur + 1);
+    CHECK((int)vibe_param_get(daw_index("tempo")) == 101 && (int)vibe_param_get(daw_ki) == 3, "and the DAW is told (tempo %g, kit %g)",
+          vibe_param_get(daw_index("tempo")), vibe_param_get(daw_ki));
+    CHECK(pk_ui.ck_off && pk_ui.plain && pv_ui.plain && pads_fx && thru_on && pk_ui.pat == 37, "SYNC off, PLAIN, the pads on FX, THRU, the dice's number (%d)", pk_ui.pat);
+    for (i = 0; i < kits_live_take(); i++)
+        off += bank_mem[bank_cur][live_sec()->ck_off + i] != ST->take[i];
+    CHECK(live_have && !off && live_sec()->ck_off == live_base[0], "the LIVE take, bit for bit (%u of %u bytes not the same)", off, kits_live_take());
+    press(VB_F2, 0);
+    CHECK(pk_ab.cur == 0 && same(ST->a) && pk_ui.pat == ST->pat_a && pv_val[P_KIT] == live_kit[0], "F2: A back, on LIVE, with its dice (%d)", pk_ui.pat);
+    press(VB_F2, 0);
+    CHECK(pk_ab.cur == 1 && same(ST->v), "and B again");
+    s0 = pv_ui.steps;
+    press(VB_PLAY, 0);
+    run(4.0);
+    CHECK(pv_ui.run && pv_ui.steps - s0 >= 12u && pv_ui.peak > 0u, "PLAY: it plays (%u steps)", pv_ui.steps - s0);
+    hold_btn(VB_RETURN);
+    run(0.1);
+    CHECK(pv_val[P_GHOST] == 40 && !pk_dirty, "RESET: RUSH as it was saved by hand (GHOST %d)", pv_val[P_GHOST]);
+}
+static void pj_save_coming(void)
+{
+    begin();
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(0.6);
+    pk_set(P_GHOST, 91);
+    click(SCN_X(10), SC_Y + 10, 0);
+    CHECK(pv_scene_pending() && pv_val[P_GHOST] == 91, "saved while DUB waits for the bar");
+    vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
+}
+static void pj_open_coming(void)
+{
+    begin();
+    run(0.1);
+    CHECK(pk_s.cur == 10 && pv_val[P_TEMPO] == 125 && !pk_dirty && !pk_ui.run && !pk_ab.on, "opened: DUB, as it is, stopped (scene %d, %d BPM)", pk_s.cur + 1, pv_val[P_TEMPO]);
+}
+static uint32_t live_loud(void)          /* how many of LIVE's codes are not silence */
+{
+    uint32_t i, n = 0;
+    for (i = 0; i < KITS_LIVE_LEN / 2u; i++)
+        n += (bank_mem[bank_cur][live_sec()->adpcm_off + i] & 0x77) != 0;
+    return n;
+}
+static void pj_save_bank(void)
+{
+    begin();
+    run(0.3);
+    take_in();
+    pk_set(P_KIT, 1);
+    pk_set(P_GHOST, 66);
+    drop("more.pvb");
+    run(0.3);
+    CHECK(pv_nkits() == 13 && pv_val[P_KIT] == 1 && pv_val[P_GHOST] == 66 && pk_dirty && live_loud() > 10000u,
+          "another bank, twelve kits: what was turned stays (KIT %d, GHOST %d), and so does LIVE's take (%u bytes of sound)",
+          pv_val[P_KIT], pv_val[P_GHOST], live_loud());
+    pk_set(P_KIT, 10);
+    vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
+}
+static void pj_open_bank(void)
+{
+    int k;
+    begin();
+    run(0.3);
+    k = pv_val[P_KIT];
+    drop("more.pvb");                    /* (its folder is read after the start) */
+    run(0.3);
+    vibe_wasm_draw();
+    run(0.1);
+    CHECK(k == 0 && pv_val[P_KIT] == 10 && pv_val[P_GHOST] == 66 && vibe_param_get(daw_ki) == 10.0f && live_loud() > 10000u,
+          "opened: the scene's kit (%d) until the bank is read, then kit 11 of it (%d; the DAW is told %g)", k + 1, pv_val[P_KIT] + 1, vibe_param_get(daw_ki));
+}
+static void pj_open_bank_late(void)
+{
+    begin();
+    run(0.3);
+    vibe_wasm_event(VIBE_EV_ENCODER, VE_A, 0, 2.0f, 0);
+    run(0.1);
+    drop("more.pvb");
+    run(0.3);
+    CHECK(pv_val[P_KIT] == 2 && pv_val[P_GHOST] == 66, "a kit turned before the bank is read: it stays (%d)", pv_val[P_KIT] + 1);
+}
+static uint32_t wild_at;
+static void pj_open_wild(void)
+{
+    uint32_t r = wild_at * 2654435761u + 1u, i, ok = 1;
+    int16_t v[P_COUNT];
+    for (i = 0; i < (uint32_t)ST->n; i++) {
+        uint32_t k, from = strcmp(ST->f[i].name, "live.bin") ? 4u : 8u;
+        if (wild_at < 4u) {              /* cut short, empty, too long */
+            ST->f[i].len = wild_at == 0u ? 0 : wild_at == 1u ? 3 : wild_at == 2u ? ST->f[i].len - 2 : ST->f[i].len + 2;
+            continue;
+        }
+        for (k = from; k < (uint32_t)ST->f[i].len; k++) {   /* any numbers after the mark that says whose they are */
+            r = r * 1664525u + 1013904223u;
+            if (wild_at < 12u || (r >> 24) < 16u)
+                ST->f[i].d[k] = wild_at == 4u ? 0xFF : wild_at == 5u ? 0x7F : wild_at == 6u ? 0x80 : (uint8_t)(r >> 13);
+        }
+    }
+    begin();
+    memcpy(v, (const int16_t *)pv_val, sizeof v);
+    pv_fix(v);
+    ok = (uint32_t)(same(v) && pk_s.cur < PV_SCENES);
+    run(0.1);
+    press(VB_F2, 0);
+    press(VB_F2, 0);
+    press(VB_PLAY, 0);
+    run(2.0);
+    vibe_wasm_draw();
+    vibe_wasm_stage_draw();
+    if (!ok || !pv_ui.run || !(pv_ui.steps > 0u))
+        CHECK(0, "damaged files %u: scene %d, run %d, %u steps", wild_at, pk_s.cur + 1, pv_ui.run, pv_ui.steps);
+}
+static void case_project(void)
+{
+    static store_t keep;
+    uint32_t n;
+    uint8_t *more = bank_more(&n);
+    int was;
+    add("more.pvb", more, n);
+    ST = mmap(0, sizeof *ST, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (ST == MAP_FAILED) {
+        ST = 0;
+        CHECK(0, "no memory to share");
+        return;
+    }
+    apart(pj_save);
+    apart(pj_open);
+    keep = *ST;
+    was = fails;
+    for (wild_at = 0; wild_at < 24u; wild_at++) {
+        *ST = keep;
+        apart(pj_open_wild);
+    }
+    CHECK(fails == was, "twenty-four times damaged files (cut, too long, any numbers): it starts, plays, and every setting is in its range");
+    memset(ST, 0, sizeof *ST);
+    apart(pj_save_coming);
+    apart(pj_open_coming);
+    memset(ST, 0, sizeof *ST);
+    apart(pj_save_bank);
+    keep = *ST;
+    apart(pj_open_bank);
+    *ST = keep;
+    apart(pj_open_bank_late);
+}
+
 int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -1397,13 +1726,15 @@ int main(int argc, char **argv)
         case_arrows();
     } else if (!strcmp(c, "ab")) {
         case_ab();
+    } else if (!strcmp(c, "project")) {
+        case_project();
     } else if (!strcmp(c, "mouse") && argc > 2) {
         case_mouse(!strcmp(argv[2], "held"));
     } else if (!strcmp(c, "first") && argc > 2) {
         first_stage = !strcmp(argv[2], "stage");
         case_first();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push | scenes | arrows | ab | mouse <free or held> | first <screen or stage>\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push | scenes | arrows | ab | project | mouse <free or held> | first <screen or stage>\n");
         return 2;
     }
     return fails != 0;
