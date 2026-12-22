@@ -31,6 +31,11 @@
  *                       the key held; with a second key held the drag turns that one's, the last pressed, as the
  *                       encoders do (its own hand turns nothing); let go, the key is let go and the settings stay; the
  *                       stage hidden mid-drag lets everything go
+ *   push                encoders 1-4 pushed, as a host sends it (a click on a knob of the web player): the setting as the
+ *                       scene has it, pushed again yours; a double click is one push, a step that slips in with it moves
+ *                       nothing; a key held: its effect's setting, and 4 its lock, on and off; a key with another effect
+ *                       than the scene's: as that effect starts; A, B and a push under the controls' page do nothing; no
+ *                       slice is hit
  *
  * One case a process (a firmware starts once). Built with the address and undefined sanitizers and run by
  * vibe-test/host_test.sh, which the vibe-build workflow calls.
@@ -53,6 +58,7 @@ void vibe_wasm_param_set(int i, float v);
 void *vibe_wasm_transport(void);
 void *vibe_wasm_rear(void);
 void *vibe_wasm_link_screen(void);
+int vibe_wasm_extras(void);
 
 /* ---- the host: no store; one media source, "usb", whose files are made here ---- */
 typedef struct { const char *name; uint8_t *d; uint32_t n; } hfile;
@@ -821,6 +827,134 @@ static void case_xypad(void)
     CHECK(xy_p < 0 && pl_keys == 0u, "the stage hidden mid-drag: everything let go");
 }
 
+/* ---- push: encoders 1-4 as buttons ---- */
+static void push(int k)                  /* as the hosts send it: down and up at once; not taken by the firmware
+                                          * (vibe_extras_own), 1-4 are pads 1-4 and A and B nothing */
+{
+    int down;
+    for (down = 1; down >= 0; down--) {
+        if (vibe_wasm_extras())
+            vibe_wasm_event(VIBE_EV_BUTTON, VB_X1 + k, down, 0, 0);
+        else if (k < 4)
+            vibe_wasm_event(VIBE_EV_PAD, k, down, down ? 0.9f : 0.0f, 0);
+    }
+    run(0.03);
+}
+static void turn(int enc, int n)         /* n steps, one at a time */
+{
+    int i;
+    for (i = 0; i < (n < 0 ? -n : n); i++) {
+        vibe_wasm_event(VIBE_EV_ENCODER, enc, 0, n < 0 ? -1.0f : 1.0f, 0);
+        run(0.08);
+    }
+}
+static float loudest;
+static void hush(double secs)            /* run, and how loud it got */
+{
+    long n = (long)(secs * (double)RATE / (double)BLOCK + 0.5), i;
+    while (n-- > 0) {
+        const float *o = vibe_wasm_io();
+        block();
+        for (i = 0; i < BLOCK; i++)
+            if (fabsf(o[256 + i]) > loudest)
+                loudest = fabsf(o[256 + i]);
+    }
+}
+static void case_push(void)
+{
+    int k = 4, id, a, b, c, d, fx, kit, scn, i;
+    vibe_wasm_init(RATE);
+    run(0.6);
+    loudest = 0.0f;
+    for (i = 0; i < 6; i++) {            /* stopped: six pushes, not a sound */
+        push(i);
+        hush(0.5);
+    }
+    CHECK(loudest < 1e-4f && pv_ui.slice < 0, "every encoder pushed while stopped: no slice is hit (peak %.4f)", (double)loudest);
+    id = pk_slot_id(-1, 0);              /* PLAY, encoder 1 */
+    a = pv_val[id];
+    turn(VE_1, 7);
+    b = pv_val[id];
+    push(0);
+    c = pv_val[id];
+    run(0.5);
+    push(0);
+    CHECK(b == a + 7 && c == a && pv_val[id] == b, "%s %d, turned to %d: pushed %d, pushed again %d", pv_info(id)->name, a, b, c,
+          pv_val[id]);
+    run(0.5);
+    push(0);
+    run(0.1);
+    push(0);
+    c = pv_val[id];
+    run(0.5);
+    push(0);
+    CHECK(c == a && pv_val[id] == b, "a double click is one push (%d), the next brings yours (%d)", c, pv_val[id]);
+    run(0.5);
+    push(0);
+    vibe_wasm_event(VIBE_EV_ENCODER, VE_1, 0, 1.0f, 0);
+    run(0.3);
+    c = pv_val[id];
+    turn(VE_1, 3);
+    CHECK(c == a && pv_val[id] == a + 3, "a step that slips in with the push moves nothing (%d), later ones do (%d)", c, pv_val[id]);
+    /* a black key held on the pads' second half (F4), or by SHIFT + a pad: its effect's settings and its lock */
+    vibe_wasm_event(VIBE_EV_KEY, PAD_BK[k], 1, 0.8f, 0);
+    run(0.1);
+    fx = pk_key_fx(k);
+    id = P_KEYP(k, 0);
+    a = pv_val[id];
+    turn(VE_1, 9);
+    b = pv_val[id];
+    push(0);
+    c = pv_val[id];
+    run(0.5);
+    push(0);
+    CHECK(pk_k.pad == k && b != a && c == a && pv_val[id] == b, "%s held: %s %d, turned to %d: pushed %d, pushed again %d",
+          pv_fx[fx].name, pv_info(id)->name, a, b, c, pv_val[id]);
+    a = pv_lock_get(pv_val, k);
+    push(3);
+    b = pv_lock_get(pv_val, k);
+    run(0.5);
+    push(3);
+    CHECK(a == 0 && b == PV_LOCK_ON && pv_lock_get(pv_val, k) == 0, "encoder 4 with the key held: locked on, and off again");
+    turn(VE_DATA, 1);                    /* another effect on the key than the scene's */
+    d = pv_fxp[pk_key_fx(k)][0].def;
+    turn(VE_1, pv_info(id)->hi > d + 2 ? 3 : -3);
+    b = pv_val[id];
+    push(0);
+    CHECK(pk_key_fx(k) != fx && b != d && pv_val[id] == d, "%s put on it: %s turned to %d, pushed: where it starts, %d",
+          pv_fx[pk_key_fx(k)].name, pv_info(id)->name, b, pv_val[id]);
+    vibe_wasm_event(VIBE_EV_KEY, PAD_BK[k], 0, 0, 0);
+    run(0.5);
+    kit = pv_val[P_KIT];
+    scn = pk_s.cur;
+    push(4);
+    push(5);
+    id = pk_slot_id(-1, 1);
+    turn(VE_2, 5);
+    a = pv_val[id];
+    press(VB_HOME, 0);
+    push(1);
+    press(VB_HOME, 0);
+    CHECK(pv_val[P_KIT] == kit && pk_s.cur == scn && pv_val[id] == a, "A and B pushed: the kit and the scene stay; under the controls' page: nothing");
+    press(VB_HOME, 0);                   /* a tap on the controls' page closes it, and plays nothing that lies under it */
+    run(0.1);
+    loudest = 0.0f;
+    b = pk_ui.page;
+    for (i = 0; i < 4; i++) {            /* (down on a slice, dragged on over the slices, the effects and a value) */
+        static const int16_t AT[4][2] = {{250, 140}, {340, 140}, {340, 220}, {340, 262}};
+        vibe_wasm_event(VIBE_EV_TOUCH, i ? VIBE_TOUCH_MOVE : VIBE_TOUCH_DOWN, 1, (float)(AT[i][1] * 512 + AT[i][0]), 0);
+        hush(0.15);
+    }
+    vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_UP, 0, (float)(262 * 512 + 340), 0);
+    hush(0.2);
+    c = loudest < 1e-4f && pk_ui.page == b && pv_val[id] == a;
+    vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_DOWN, 1, (float)(140 * 512 + 250), 0);
+    hush(0.3);
+    vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_UP, 0, (float)(140 * 512 + 250), 0);
+    CHECK(c && loudest > 0.01f, "a tap on the controls' page closes it and plays nothing under it; the next tap plays (peak %.2f)", (double)loudest);
+    vibe_wasm_draw();
+}
+
 int main(int argc, char **argv)
 {
     const char *c = argc > 1 ? argv[1] : "";
@@ -856,8 +990,10 @@ int main(int argc, char **argv)
         case_bankkits();
     } else if (!strcmp(c, "xypad")) {
         case_xypad();
+    } else if (!strcmp(c, "push")) {
+        case_push();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push\n");
         return 2;
     }
     return fails != 0;

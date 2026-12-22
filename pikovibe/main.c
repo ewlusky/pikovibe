@@ -232,7 +232,7 @@ static int live_kit[2], live_brk[2];     /* LIVE's kit and section in each bank 
 static char bank_name[2][24];
 
 /* ---- control -> audio: one ring ---- */
-enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_STOP, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET, Q_UNDO, Q_CLK };
+enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_STOP, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET, Q_UNDO, Q_CLK, Q_PUSH };
 typedef struct {
     uint8_t t, id, down, pad;
     int32_t v;
@@ -432,9 +432,62 @@ static void vb_restart(uint32_t bk)      /* the engine on bank bk, the scene as 
         pk_act(A_PLAY, 1, pl_now);
 }
 
+/* 2.6.1: encoders 1-4 pushed (they are buttons on a VIBE; on the web player a click on a knob, on the iPad page a tap).
+ * The setting goes back to what the scene has saved (a key that holds another effect than the scene's: to where that
+ * effect starts), and pushed again to what you had. With a black key held the fourth is its lock: on, and off again.
+ * Here, in the audio flow, as a turn is. Two pushes close together (a double click) are one, and a step that comes with
+ * a push is the push's own. (Not taken by the firmware, a host plays pads 1-4 for them, vibe_extras_own: a click on a
+ * knob hit a slice.) */
+static uint32_t kp_ms[4];                /* when each was last pushed (pl_now + 1; 0: never) */
+static int kp_just(int slot, uint32_t ms) { return kp_ms[slot] && pl_now + 1u - kp_ms[slot] < ms; }
+static void knob_push(int slot)
+{
+    static struct { int id, at, v; } had[4] = {{-1, 0, 0}, {-1, 0, 0}, {-1, 0, 0}, {-1, 0, 0}};   /* what a push put back */
+    const int16_t *scn = pk_s.scn[pk_s.cur];
+    const char *say = "AS SAVED";
+    int key = pk_k.pad, id = pk_slot_id(key, slot), to, at;
+    pk_txt t;
+    if (id < 0 || kp_just(slot, 350u))
+        return;
+    kp_ms[slot] = pl_now + 1u;
+    pk_ui.lit_t[slot] = pl_now | 1u;
+    if (id == P_LOCKS) {
+        pk_lock(key, pv_lock_get(pv_val, key) == PV_LOCK_ON ? -1 : 1, 1);
+        return;
+    }
+    to = scn[id];
+    at = (int)pk_s.cur << 8;             /* (what was put back is this scene's, and this effect's) */
+    if (key >= 0) {
+        at |= 1 + pk_key_fx(key);
+        if (scn[P_KEY(key)] != pv_val[P_KEY(key)]) {
+            to = pv_info(id)->def;
+            say = "AS IT STARTS";
+        }
+    }
+    to = pv_clamp(id, to);
+    if (pv_val[id] != to) {
+        had[slot].id = id;
+        had[slot].at = at;
+        had[slot].v = pv_val[id];
+    } else if (had[slot].id == id && had[slot].at == at) {
+        to = had[slot].v;
+        had[slot].id = -1;
+        say = "YOURS AGAIN";
+    }
+    pk_set(id, to);
+    pk_t0(&t);
+    pk_ts(&t, pv_info(id)->name);
+    pk_ts(&t, " ");
+    pk_val_text_add(&t, id);
+    app_say(t.t, say);
+}
+
 static void q_apply(const qev_t *e)
 {
     switch (e->t) {
+    case Q_PUSH:
+        knob_push(e->id & 3);
+        break;
     case Q_BTN:
         if (e->id == B_PLAY && ci_on && !pk_ui.run) {   /* a clock at CLK IN: PLAY starts on its next pulse */
             if (e->down)
@@ -457,7 +510,7 @@ static void q_apply(const qev_t *e)
         app_tick();
         break;
     case Q_ENC:
-        if (e->id < NE)
+        if (e->id < NE && !(e->id >= EN_K1 && kp_just(e->id - EN_K1, 150u)))
             pl_enc[e->id] += e->v;
         break;
     case Q_MIDI:
@@ -1671,6 +1724,7 @@ void vibe_on_init(float sample_rate)
         }
     }
     vibe_play_keys(0);
+    vibe_extras_own(1);                  /* the encoders' pushes come here (knob_push), not as pads 1-4 */
     vibe_label(VB_K1, "SLICE");
     vibe_label(VB_K2, "FEEL");
     vibe_label(VB_K3, "GHOST");
@@ -1683,6 +1737,11 @@ void vibe_on_init(float sample_rate)
 static void vb_button(int b, int down)
 {
     int fid;
+    if (b >= VB_X1) {                    /* the encoders' pushes: 1-4 (A's and B's have no job) */
+        if (down && !help && b < VB_X1 + 4)
+            put(Q_PUSH, b - VB_X1, 1, 0);
+        return;
+    }
     if (down)
         held_vb |= 1u << (b & 31);
     else
@@ -1829,6 +1888,11 @@ void vibe_on_event(const vibe_event *e)
             put(Q_BTN, B_ARP, e->down, 0);
         return;
     case VIBE_EV_TOUCH:
+        if (help && e->id != VIBE_TOUCH_UP) {   /* 2.6.1: a tap closes the controls (it played what lies under them) */
+            if (e->id == VIBE_TOUCH_DOWN)
+                help = 0, touch_kind = 9;
+            return;
+        }
         touch_at(VIBE_TOUCH_X(e), VIBE_TOUCH_Y(e), e->id != VIBE_TOUCH_UP);
         return;
     case VIBE_EV_STAGE:
@@ -2289,7 +2353,7 @@ static const char *const HELP_ROWS[] = {   /* two columns of 11 (vg_controls sho
     "SHIFT+PADS", "fx 1-11, FILL, A-D",
     "KEYS", "white slice, black fx",
     "SCREEN", "tap slices, fx, tabs",
-    "ENC 1-4", "the values shown",
+    "ENC 1-4", "values; push: reset",
     "fx + ENC", "its settings, 4 LOCK",
     "DATA", "tempo; fx held: pick",
     "A / B", "kit / scene",
