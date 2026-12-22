@@ -16,8 +16,8 @@ There are two editions with one engine:
 ![PIKOVIBE 2.7 on the VIBE FM: the stage. RUSH plays with its SUB locked on, the ghost holds ROLL and CHOP, and the line under the scenes says what MASH is](docs/stage.png)
 
 Watch: [docs/pikovibe-in-60-seconds.mp4](docs/pikovibe-in-60-seconds.mp4) (58 s, sound and picture straight from the
-firmware, VIBE 2.6.0, no pads touched: PLAY, the ghost turned up, the effect keys, the stage's XY pad, a fill and the
-grooves, three kits, a LIVE take of a synthesised guitar on the input, the dice with UNDO, and KEEP).
+firmware, VIBE 2.7.3, played with the mouse: PLAY, the ghost turned up, the scenes by name, an effect key dragged as an
+XY pad, the arrows through all forty-two effects, A/B, a LIVE take of a synthesised guitar on the input, VARY and KEEP).
 
 Inside: forty-two punch-in effects, any of them on any key, each with three settings you can hear from one end
 to the other and a lock of its own; nine recorded kits with grooves A to D and a fill the band plays into; sixteen
