@@ -576,6 +576,27 @@ static void knob_push(int slot)
     app_say(t.t, say);
 }
 
+/* 2.7.3: a tap on a laptop's trackpad lets a key go a millisecond or two after it was pressed. Both fell into one block:
+ * an effect was never on, and a slice over the running groove was over before it was heard. No finger is that quick: what
+ * a hand lets go (Q_KEY, up, v = 1) within 30 ms of pressing it stays until it has been down for 100. It waits here, in
+ * the audio flow, so it needs no picture. MIDI (Q_MIDI) ends where it says, and so does a slice the pointer slid off */
+#define TAP_QUICK 30u
+#define TAP_LEN 100u
+static uint32_t tap_t0[32], tap_wait;    /* when each key went down (pl_now), and whose end waits (a bit a key) */
+static void tap_end(int k)
+{
+    tap_wait &= ~(1u << k);
+    pl_keys &= ~(1u << k);
+    app_tick();
+}
+static void tap_ends(void)
+{
+    int k;
+    for (k = 0; tap_wait && k < 32; k++)
+        if ((tap_wait >> k & 1u) && pl_now - tap_t0[k] >= TAP_LEN)
+            tap_end(k);
+}
+
 static void q_apply(const qev_t *e)
 {
     switch (e->t) {
@@ -602,7 +623,14 @@ static void q_apply(const qev_t *e)
         }
         break; }
     case Q_KEY:
+        if (!e->down && e->v && pl_now - tap_t0[e->id & 31] < TAP_QUICK) {
+            tap_wait |= 1u << e->id;
+            break;
+        }
+        if (tap_wait >> e->id & 1u)      /* (down again before that: the first one ends here) */
+            tap_end(e->id);
         if (e->down) {
+            tap_t0[e->id & 31] = pl_now;
             pl_keys |= 1u << e->id;
             pl_vel[e->id] = (uint8_t)clamp(e->v, 1, 127);
         } else {
@@ -882,6 +910,7 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
     int done = 0;
     pl_now = (uint32_t)(f0 * 1000u / (uint64_t)(g_sr > 1.0f ? g_sr : 48000.0f));
     VIBE_ACQUIRE();
+    tap_ends();
     while (q_r != w) {                   /* the controls, in the order they moved */
         qev_t e = qq[q_r & (QN - 1u)];
         q_apply(&e);
@@ -1020,8 +1049,8 @@ static int vel127(float v) { int x = (int)(v * 127.0f + 0.5f); return x < 1 ? 1 
 static void hold(int8_t *slot, int what, int down, float vel)   /* what: FM-1 key k + 1, or -(section) - 2 */
 {
     if (down) {
-        if (*slot)
-            hold(slot, *slot, 0, 0.0f);
+        if (*slot)                       /* (slid on to the next one: this one ends here) */
+            hold(slot, *slot, 0, -1.0f);
         *slot = (int8_t)what;
         if (what > 0)
             put(Q_KEY, what - 1, 1, vel127(vel));
@@ -1031,7 +1060,7 @@ static void hold(int8_t *slot, int what, int down, float vel)   /* what: FM-1 ke
             put(Q_SECT, 0, 1, -what - 2);
     } else if (*slot) {
         if (*slot > 0)
-            put(Q_KEY, *slot - 1, 0, 0);
+            put(Q_KEY, *slot - 1, 0, vel >= 0.0f);       /* (1: a hand let go; TAP_QUICK) */
         else if (*slot == -6)
             put(Q_BTN, B_ARP, 0, 0);
         *slot = 0;
@@ -2371,6 +2400,8 @@ static void draw_tabs(int pg, int key)
     }
 }
 
+/* (2.7.3) KIT stands on LIVE and there is no take: a flat line and silence, so the wave says what fills it */
+static int live_empty(void) { return !live_have && cap_state == LV_IDLE && pv_val[P_KIT] == live_kit[bank_cur & 1u] && !offer(); }
 static void draw_wave(void)
 {
     const pv_brk_t *b = pv_break(pv_ui.brk);
@@ -2402,6 +2433,11 @@ static void draw_wave(void)
     if (head >= 0) {
         vg_rect(head - 1, WAVE_Y, 4, WAVE_H, 0x000000);
         vg_rect(head, WAVE_Y, 2, WAVE_H, 0xFFFFFF);
+    }
+    if (live_empty()) {
+        vg_rect_a(60, mid - 26, 360, 52, 0x000000, 0.8f);
+        vg_text("NOTHING IN IT YET", 240, mid - 23, VG_MED, TEXT, VG_CENTER);
+        vg_text("F3 RECORDS TWO BARS OF IN 1", 240, mid + 2, VG_MED, AMBER, VG_CENTER);
     }
 }
 
@@ -3207,6 +3243,11 @@ static void stage_wave(uint32_t now)
     s_cap("SLICES - PADS 1-16, THE WHITE KEYS: CLICK, HOLD OR DRAG ACROSS", S_X0 + 8, SW_Y + SW_H - 18, VG_LEFT);
     if (offer())
         draw_offer(SO_X, SO_Y, SO_W, SO_H, 1);
+    if (live_empty()) {
+        vg_rect_a(S_X0 + S_W / 2 - 260, mid - 12, 520, 72, 0x000000, 0.8f);
+        vg_text("NOTHING IN IT YET", S_X0 + S_W / 2, mid - 8, VG_MED | VG_X2, TEXT, VG_CENTER);
+        vg_text("LIVE (F3) RECORDS TWO BARS OF IN 1. OR DROP A LOOP HERE", S_X0 + S_W / 2, mid + 32, VG_MED, AMBER, VG_CENTER);
+    }
     if (msg) {                           /* what the last press did, as the display says it */
         int tw = vg_text_width(pk_ui.msg[0], VG_MED | VG_X2) + 24 + vg_text_width(pk_ui.msg[1], VG_MED | VG_X2) + 24;
         vg_rect_a(S_X0 + 12, SW_Y + 24, tw, 48, 0x000000, 0.8f);
