@@ -462,7 +462,8 @@ HOLD AGAIN).
 stopped) writes a kit over USB-MIDI. Drop WAV loops of one or two bars on it (cut at the bar line; it guesses the
 bars and the tempo from the length, and either can be set): each becomes a groove (A to D) or a fill, cut on its
 hits, marked kick, snare or hat, brought to the kits' loudness and coded as the bank is, at the highest rate at which
-they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz). Hear plays each as the FM-1 will. The page says
+they all fit the 147 pieces (22,050, 16,000, 11,025 or 8,000 Hz; the page's own resampler takes them there, with
+nothing folded back). Hear plays each as the FM-1 will. The page says
 what kit 10 holds, saves the kit as a .pvu file to send again later, and can take it off. A kit of a PIKOVIBE bank
 goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu. Without a browser, `tools/yours_send.mjs` sends
 a .pvu (or erases kit 10) from a command line with the page's own code, over any Web MIDI-style module for Node.
@@ -579,18 +580,23 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
     round with the PHRASE; RESET ends SUB's tone and ACCENT's throw with every other tail.
   - A/B: a tap of SAVE keeps the dice that are on their way to the next bar (NEW's, or the other one's under KEEP),
     and waits for a VARY on its way (A/B AFTER THE BAR, or AFTER KEEP), which used to land on the one that came
-    back. NEW and VARY wait for a scene on its way. The unsaved mark stays through a switch.
+    back. NEW and VARY are refused while a scene is on its way (DICE AFTER THE BAR). The unsaved mark stays
+    through a switch.
   - Idle: a MIDI note could bring the idle ghost in at once instead of keeping it out, and PLAIN keeps it out now.
   - RESAMPLE: a take that starts ends a kit transfer from the computer that is under way (both write the same
-    place); it waits for a tape layer to finish (AFTER THE LAYER); REC does nothing to the loop while a take reads
-    it; the warning before a computer's kit goes says HOLD AGAIN: and the kit's name, which fits the screen.
+    place); it is refused while a tape layer is being added (AFTER THE LAYER); REC does nothing to the loop while
+    a take reads it; the warning before a computer's kit goes says HOLD AGAIN: and the kit's name.
   - A kit from the computer: STRETCH's SPRAY stays inside a section shorter than its reach, and a section that
     names a top the engine does not have, or marks outside the kit, is refused. A refused erase leaves the kit the
     flash still holds in force.
   - A scene that names kit 10 goes on naming it while there is none (a SAVE used to write kit 9 into every such
-    scene); SECTION's light and letter follow a kit 10 that has fewer grooves than before.
-  - The kit page refuses a tempo outside 30 to 330 BPM, which the FM-1 would refuse only after the old kit was gone,
-    and brings loops to the kit's rate band-limited (the top of a loop used to fold back into it).
+    scene); SECTION's light, its letter and the screen reader follow a kit 10 that has fewer grooves than before.
+    FX and SAVE (the factory's scenes) end PLAIN as RESET does.
+  - The kit page refuses a tempo outside 30 to 330 BPM, in a loop or in a .pvu file, which the FM-1 would refuse
+    only after the old kit was gone. It brings loops to the kit's rate with a resampler of its own (a windowed sinc
+    over 256 samples, read round the loop's seam): the top of a loop used to fold back into the kit, and a tone
+    1 kHz over half the kit's rate now comes out 90 dB down. A WAV, FLAC or MP3 is read at its own rate, so the
+    browser's resampler has no part in it.
 
 ## Changes in 4.3
 

@@ -2537,7 +2537,7 @@ void pv_ev_reset(const int16_t *v)
 }
 void pv_seed(uint32_t s) { seed_rolled = rng = rng_seed = s ? s : 1u; }
 uint32_t pv_pattern_seed(int n) { return dice_lane(0x50415454u, (uint32_t)n); }
-void pv_dice_get(pv_dice_t *d)                             /* (the main loop: a byte the audio side writes is read whole) */
+__attribute__((noinline)) void pv_dice_get(pv_dice_t *d)   /* (the main loop: a byte the audio side writes is read whole) */
 {
     d->rolled = seed_rolled;
     for (int k = 0; k < 8; k++)
@@ -2603,8 +2603,8 @@ static void do_reset(void)
     nz = 0x9e3779b9u;
     for (i = 0; i < FX_COUNT; i++)
         fx_xs[i] = fx_x[i] = 0.0f;
-    sb_ph = sb_a = sb_at = sb_pe = 0.0f;                   /* SUB's sine and ACCENT's throw end here too */
-    sb_go = 0;
+    sb_a = sb_at = 0.0f;                                   /* SUB's sine and ACCENT's throw end here too (sub_run */
+    sb_go = 0;                                             /* sets the sine's phase and its drop for the next kick) */
     ac_g = 1.0f;
     ac_w = ac_lp[0] = ac_lp[1] = 0.0f;
     ac_mask = 0;

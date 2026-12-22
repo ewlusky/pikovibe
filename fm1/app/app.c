@@ -618,7 +618,7 @@ static void pk_say_val(int id)                       /* a setting's name and its
 static void pk_val_text_add(pk_txt *o, int id)   /* the setting's value, added to what o holds */
 {
     pk_txt v;
-    pk_val_text(&v, id, pv_val[id]);
+    pk_val_text(&v, id, pv_clamp(id, pv_val[id]));   /* (a SECT kit 10 no longer has reads as the one that plays) */
     pk_ts(o, v.t);
 }
 
@@ -827,6 +827,7 @@ static void pk_restore(void)
         app_say("SAVE", "FAILED");
         return;
     }
+    pk_ui.plain = 0;                                 /* (the reset ends PLAIN, as RESET's own does) */
     pv_ev_reset(pk_s.scn[cur]);
     app_say("FACTORY", "SCENES");
 }
@@ -865,13 +866,12 @@ static void pk_tap(uint32_t now)         /* tap tempo: the mean of the last gaps
 #ifndef PK_HOST_CLOCK                    /* (the FM-1's: the VIBE's SAVE and LFO are as in its 2.6) */
 static void pk_ab_take(int slot)         /* what plays now, kept as A (0) or B (1) */
 {
-    int i;
-    for (i = 0; i < P_COUNT; i++)
-        pk_ab.v[slot][i] = pv_val[i];
+    int i, p = pv_dice_next(&pk_ab.d[slot]);         /* (dice on their way, NEW's or the other one's under KEEP, are */
+    for (i = 0; i < P_COUNT; i++)                    /* what plays from the bar: they are kept, and their PATTERN. */
+        pk_ab.v[slot][i] = pv_val[i];                /* Asked first: dice that land meanwhile are then the same ones) */
     pk_ab.pat[slot] = pk_ui.pat;
-    i = pv_dice_next(&pk_ab.d[slot]);                /* (dice on their way, NEW's or the other one's under KEEP, are */
-    if (i >= 0)                                      /* what plays from the bar: they are kept, and their PATTERN) */
-        pk_ab.v[slot][P_PATTERN] = (int16_t)i;
+    if (p >= 0)
+        pk_ab.v[slot][P_PATTERN] = (int16_t)p;
 }
 
 static int pk_ab_first(void)             /* A kept, if it was not yet (1): what plays from here on is B */
