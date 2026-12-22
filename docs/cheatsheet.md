@@ -7,7 +7,7 @@ A break machine you play with a ghost (after the Pikocore XL). Version 2.7 for t
 
 | | |
 |---|---|
-| PLAY / STOP | start (new dice) / stop; STOP again lets go of everything |
+| PLAY / STOP | start (new dice), and stop with the tape / stop, the tape plays on alone; STOP again: it rests, everything let go |
 | Pads, white keys | the sixteen slices |
 | SHIFT + pads 1-11, black keys | the effect keys, while held |
 | SHIFT + pad 12, K4, a pedal | FILL while held |
@@ -38,7 +38,7 @@ A break machine you play with a ghost (after the Pikocore XL). Version 2.7 for t
 
 | | |
 |---|---|
-| REC | the tape: grab the last bars; again: a layer; hold: wipe |
+| REC | the tape: grab the last bars; again: a layer (at rest: play it); hold: wipe |
 | K5 | let every lock go |
 | K5 held | PLAIN: the ghost rests, your hands alone; again: back |
 | K6 | KEEP: the last two bars go round, the ghost's and the rules' hits with them |

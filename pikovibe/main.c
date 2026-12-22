@@ -496,6 +496,8 @@ static void kit_here(int16_t *v)         /* a kit this bank does not have, or LI
 }
 static int16_t now_v[P_COUNT];           /* the settings a project came back with, KIT too where the bank in hand has fewer: */
 static volatile uint32_t now_wait;       /* its own bank may be read after the start. Until something is touched: 1 */
+static struct { uint32_t magic; pv_loop_t h; uint8_t d[PV_TAPE_MAX]; } tape_io;   /* the tape's loop on its way: in a
+                                          * project's file (no block runs then), or over a bank's change (the audio flow) */
 static void vb_restart(uint32_t bk)      /* the engine on bank bk, the settings as they were (a bank swapped: from the top) */
 {
     const int16_t *c = coming();
@@ -504,7 +506,9 @@ static void vb_restart(uint32_t bk)      /* the engine on bank bk, the settings 
     for (i = 0; i < P_COUNT; i++)
         v[i] = now_wait ? now_v[i] : c ? c[i] : pv_val[i];
     now_wait = 0;
+    pv_tape_keep(&tape_io.h, tape_io.d, PV_TAPE_MAX);
     pv_init(bank_mem[bk], eng_sr);
+    pv_tape_bring(&tape_io.h, tape_io.d);                  /* (the loop comes over, and in with PLAY) */
     kit_here(v);
     pv_fix(v);
     for (i = 0; i < P_COUNT; i++)
@@ -578,7 +582,8 @@ static void q_apply(const qev_t *e)
     case Q_PUSH:
         knob_push(e->id & 3);
         break;
-    case Q_BTN:
+    case Q_BTN: {
+        int ran = pk_ui.run;
         if (e->id == B_PLAY && ci_on && !pk_ui.run) {   /* a clock at CLK IN: PLAY starts on its next pulse */
             if (e->down)
                 ci_arm = 1;
@@ -589,7 +594,13 @@ static void q_apply(const qev_t *e)
         else
             pl_btn &= ~(1u << e->id);
         pk_buttons(pl_btn, pl_now);
-        break;
+        if (e->id == B_PLAY && ran && !pk_ui.run) {     /* PLAY pressed to stop: the tape's loop with it (STOP leaves it
+                                          * playing alone, and the stage has no STOP: a mouse could not end it) */
+            if (pv_ui.tape >= PV_TAPE_PLAY)
+                app_say("STOP", "THE TAPE TOO");
+            pv_ev_rest(0);
+        }
+        break; }
     case Q_KEY:
         if (e->down) {
             pl_keys |= 1u << e->id;
@@ -628,10 +639,13 @@ static void q_apply(const qev_t *e)
         }
         break;
     case Q_STOP:                         /* the VIBE's STOP: stopped, and a start waiting for CLK IN called off; pressed
-                                          * when stopped: every key and button let go (a panic). Decided here, where the
-                                          * run is known: two STOPs before a block no longer start it again */
+                                          * when stopped: every key and button let go (a panic), the tape's loop, which
+                                          * plays on alone after the first, rests, and the echo ends. Decided here, where
+                                          * the run is known: two STOPs before a block no longer start it again */
         if (pk_ui.run) {
             pk_act(A_PLAY, 1, pl_now);
+            if (pv_ui.tape >= PV_TAPE_PLAY)
+                app_say("THE TAPE PLAYS ON", "STOP AGAIN: IT RESTS");
         } else if (ci_arm) {
             ci_arm = 0;
             app_say("STOP", "");
@@ -640,6 +654,9 @@ static void q_apply(const qev_t *e)
             pk_buttons(0, pl_now);
             pl_keys = 0;
             app_tick();
+            if (pv_ui.tape >= PV_TAPE_PLAY && !pv_ui.tape_rest)
+                app_say("THE TAPE RESTS", "PLAY OR REC: BACK");
+            pv_ev_rest(1);
         }
         break;
     case Q_SYNC:                         /* SHIFT+ENTER: follow the host's tempo and transport, or not (the FM-1's SEL
@@ -687,9 +704,14 @@ static void q_apply(const qev_t *e)
     case Q_CLK:                          /* a pulse at CLK IN, so long after the one before (microseconds) */
         clk_in((uint32_t)e->v);
         break;
-    case Q_RUN:                          /* the host's transport (the DAW, a MIDI clock): start and stop with it */
-        if (!pk_ui.ck_off && (e->v != 0) != (pk_ui.run != 0))
+    case Q_RUN:                          /* the host's transport (the DAW, a MIDI clock): start and stop with it, the tape's
+                                          * loop too */
+        if (pk_ui.ck_off)
+            break;
+        if ((e->v != 0) != (pk_ui.run != 0))
             pk_act(A_PLAY, 1, pl_now);
+        if (e->v == 0)
+            pv_ev_rest(0);
         break;
     default:
         break;
@@ -841,6 +863,18 @@ static void daw_report(void)
     }
 }
 
+/* what comes in, and nothing that is not a sound: 4 and up, an infinity or no number at all is 0. By its bits: built with
+ * -ffast-math, a compiler may take it for granted that there are no such numbers. (One of them in the effects' memories
+ * or on the tape, and PIKOVIBE was silent until it was opened again) */
+static inline float in_clean(float v)
+{
+    union { float f; uint32_t u; } x;
+    x.f = v;
+    if ((x.u >> 23 & 255u) >= 129u)
+        x.u = 0;
+    return x.f;
+}
+
 void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
 {
     uint64_t f0 = vibe_frames();
@@ -884,7 +918,7 @@ void vibe_on_audio(const float *in, float *out_l, float *out_r, int frames)
         m = up_div == 1 ? n : n > (up_div - up_ph) % up_div ? (n - (up_div - up_ph) % up_div + up_div - 1) / up_div : 0;
         if (in) {                        /* the input for LIVE, at the engine's rate; its level */
             for (i = 0; i < n; i++) {
-                float x = in[done + i], a = x < 0.0f ? -x : x;
+                float x = in_clean(in[done + i]), a = x < 0.0f ? -x : x;
                 if (a > in_peak)
                     in_peak = a;
                 if (up_div == 1) {
@@ -1752,7 +1786,8 @@ static void store_job(void)
 /* ---- 2.7.1: a project ----
  * A host that keeps our state (a DAW's project or preset) says so right before it does (VIBE_EV_SAVE; no block runs
  * meanwhile). Then everything as it stands goes into the store: the scene and what was turned since it was saved, the
- * keys and their locks, A and B, what the buttons have set, and the LIVE take. The project opened again starts there.
+ * keys and their locks, A and B, what the buttons have set, the LIVE take and the tape's loop (2.7.2: at rest until PLAY
+ * or REC). The project opened again starts there.
  * (The host brings its thirty parameters back by itself; the scene they belong to and the rest it does not know.) A
  * browser never asks, so there PIKOVIBE starts as it always did. */
 #define NOW_MAGIC (0x504E3100u + (uint32_t)P_COUNT)   /* (another count of settings is another version's: not read) */
@@ -1766,6 +1801,9 @@ typedef struct {
     int16_t v[P_COUNT], ab_v[2][P_COUNT];
 } now_t;
 #define TAKE_MAGIC 0x314C5650u           /* "PVL1" */
+#define TAPE_MAGIC 0x31545650u           /* "PVT1" */
+#define TAPE_HEAD ((int)sizeof tape_io - PV_TAPE_MAX)
+static int tape_kept;                    /* the store has a loop: one wiped since is wiped there too */
 static struct { uint32_t magic, len; int16_t s[KITS_LIVE_LEN]; } take_io;
 static now_t now_io;
 static void now_save(void)
@@ -1807,12 +1845,25 @@ static void now_save(void)
         else
             live_new = 0;
     }
+    {
+        int n = pv_tape_keep(&tape_io.h, tape_io.d, PV_TAPE_MAX);
+        tape_io.magic = TAPE_MAGIC;
+        if (n || tape_kept) {
+            if (vibe_store_write("tape.bin", &tape_io, TAPE_HEAD + n) != 0)
+                bad = 1;
+            else
+                tape_kept = n != 0;
+        }
+    }
     if (bad)
         say_ui("SAVE FAILED");
 }
 static void now_load(void)               /* at the start, after pk_load: no block has run */
 {
     uint32_t i, j;
+    int n = vibe_store_read("tape.bin", &tape_io, (int)sizeof tape_io);
+    if (n > TAPE_HEAD && tape_io.magic == TAPE_MAGIC && tape_io.h.len == n - TAPE_HEAD)
+        tape_kept = pv_tape_bring(&tape_io.h, tape_io.d) == 0;
     if (vibe_store_read("live.bin", &take_io, (int)sizeof take_io) == (int)sizeof take_io
         && take_io.magic == TAKE_MAGIC && take_io.len == KITS_LIVE_LEN) {
         for (i = 0; i < KITS_LIVE_LEN; i++) {   /* (half a step out, so that kits_encode finds the same whole number: */
@@ -2510,7 +2561,8 @@ static void draw_caps(void)
     int tape = pv_ui.tape;
     /* what each soft key says under its name */
     {
-        const char *t = tape == PV_TAPE_EMPTY ? "PAGE" : tape == PV_TAPE_WAIT ? "ARMED" : tape == PV_TAPE_ADD ? "LAYER" : "LOOP";
+        const char *t = tape == PV_TAPE_EMPTY ? "PAGE" : tape == PV_TAPE_WAIT ? "ARMED" : tape == PV_TAPE_ADD ? "LAYER"
+                      : pv_ui.tape_rest ? "AT REST" : "LOOP";
         for (i = 0; t[i]; i++) sub[0][i] = t[i];
     }
     {
@@ -2558,12 +2610,13 @@ static void draw_caps(void)
     }
 }
 
+#define TAPE_DIM 0x8A7430               /* the tape's yellow, at rest */
 static void draw_tape_line(void)
 {
     int st = pv_ui.tape;
     if (st >= PV_TAPE_PLAY) {
         int pos = (int)((uint32_t)pv_ui.tape_pos * 480u >> 16);
-        vg_rect(0, HEAD_H - 3, pos, 3, st == PV_TAPE_ADD ? RED : 0xFFD23F);
+        vg_rect(0, HEAD_H - 3, pos, 3, st == PV_TAPE_ADD ? RED : pv_ui.tape_rest ? TAPE_DIM : 0xFFD23F);
     }
 }
 
@@ -3162,7 +3215,7 @@ static void stage_wave(uint32_t now)
     }
     if (pv_ui.tape >= PV_TAPE_PLAY)      /* the tape's loop, under the groove */
         vg_rect(S_X0, SW_Y + SW_H + 1, (int)((uint32_t)pv_ui.tape_pos * (uint32_t)S_W >> 16), 3,
-                pv_ui.tape == PV_TAPE_ADD ? RED : 0xFFD23F);
+                pv_ui.tape == PV_TAPE_ADD ? RED : pv_ui.tape_rest ? TAPE_DIM : 0xFFD23F);
 }
 
 static void stage_steps(void)
@@ -3381,7 +3434,9 @@ static void stage_buttons(void)
         const char *cap = CAPN[i], *nm = SBT_NAME[i];
         switch (i) {
         case SB_PLAY: on = pv_ui.run; c = GREEN; if (on && !pv_ui.beat) c = 0x2E8A44; break;
-        case SB_TAPE: on = pv_ui.tape != PV_TAPE_EMPTY; c = pv_ui.tape == PV_TAPE_ADD ? RED : 0xFFD23F; break;
+        case SB_TAPE: on = pv_ui.tape != PV_TAPE_EMPTY; c = pv_ui.tape == PV_TAPE_ADD ? RED : pv_ui.tape_rest ? TAPE_DIM : 0xFFD23F;
+            if (pv_ui.tape_rest) cap = "REC: AT REST";
+            break;
         case SB_KEEP: on = pv_ui.keep; c = GREEN; break;
         case SB_DICE: on = pv_val[P_PATTERN] != 0; if (on) cap = "F5: KEPT"; break;
         case SB_VARY: on = pv_vary_pending(); c = PINK; break;       /* (it waits for the bar, or for KEEP to let go) */

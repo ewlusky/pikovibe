@@ -22,6 +22,14 @@
  *   stop                STOP twice before a block stays stopped; STOP when stopped lets every key go (a pad let go
  *                       later brings nothing back); STOP before a clock's next pulse calls off the start waiting for it;
  *                       and with any effect locked on STOP is silence, until a slice is held (2.7.1)
+ *   hung                a slice played with the break stopped ends when its key and the effects are let go, whichever of
+ *                       them is let go first, and under a lock too (2.7.2: STOP, SCRATCH, STRETCH and HALF held it for good)
+ *   tape <BARS>         the tape: STOP leaves its loop playing alone, STOP again rests it (and ends the echo), REC or PLAY
+ *                       brings it back; PLAY pressed to stop and a host's transport stop both at once; the loop is in step
+ *                       with the break after PLAY and RESET as it was before, whenever REC was pressed; another bank leaves
+ *                       it there
+ *   input <Hz> <block>  numbers at IN 1 that are none, or far too big, with THRU and LIVE on, the tape and every effect in
+ *                       turn: what comes out is always a sound, and is there after them
  *   daw                 no frame drawn at all (the plugin with its window closed): a knob's change still reaches the
  *                       DAW, the DAW's own move is not sent back, the host's tempo is not recorded as a move, and a LIVE
  *                       take becomes the LIVE kit at the next control
@@ -55,7 +63,8 @@
  *                       the keys and locks, A and B, SYNC, PLAIN, the pads, THRU, a LIVE take) is there when it is
  *                       opened again; a scene on its way to the bar is the one kept; a kit of a bank that is read after
  *                       the start comes back with it, unless something was turned meanwhile; LIVE's take survives
- *                       another bank; and with damaged files it starts and plays
+ *                       another bank; the tape's loop is there, bit for bit, silent until PLAY, in step then, and a
+ *                       loop wiped stays wiped (2.7.2); and with damaged files it starts and plays
  *   mouse <free|held>   the mouse pressed on every place of the stage, on every page, with nothing else held or an
  *                       effect key held on the keyboard, and the picture drawn each time; everything is let go at the end
  *   first <where>       (screen or stage) the first screen: PLAY's light breathes, before the first click too, when a
@@ -98,6 +107,9 @@ typedef struct {
     int16_t v[P_COUNT], a[P_COUNT];      /* what the firmware had when it was saved: B's settings, A's */
     int pat_a, kit;
     uint8_t take[48000];                 /* LIVE's take, as the bank has it */
+    uint8_t loop[PV_TAPE_MAX];           /* the tape's */
+    pv_loop_t lh;
+    float phase;
 } store_t;
 static store_t *ST;
 static int st_find(const char *name, int nl)
@@ -747,8 +759,228 @@ static void case_stop(void)
             printf("     %s locked on: a slice held is silent\n", pv_fx[pk_key_fx(0)].name), quiet_n++;
         pk_lock(0, -1, 1);
     }
-    CHECK(!loud && quiet_n == 2, "each of the %d effects locked on: STOP is silence (%d go on), and a slice held plays through all but two (%d: the tape stopped, and KILL)",
+    CHECK(!loud && quiet_n == 1, "each of the %d effects locked on: STOP is silence (%d go on), and a slice held plays through all but one (%d: KILL)",
           FX_COUNT, loud, quiet_n);
+}
+
+static uint8_t *bank_more(uint32_t *n);
+/* ---- hung: nothing goes on by itself with the break stopped ---- */
+static void fx_on_key(int fx)            /* effect fx on the first black key, with its own settings */
+{
+    int k;
+    for (k = 0; k < FX_COUNT && pk_key_fx(0) != fx; k++)
+        pk_pick(0, 1);
+}
+static void case_hung(void)
+{
+    static const int KEY_LAST[3] = {0, 1, 2};    /* the slice's key let go first, the effect's first, or a tap under a lock */
+    int fx, o, hung = 0, silent = 0, wah = 0;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    for (fx = 0; fx < FX_COUNT; fx++) {
+        fx_on_key(fx);
+        for (o = 0; o < 3; o++) {
+            float a = 0.0f, b;
+            if (KEY_LAST[o] == 2)
+                pk_lock(0, 1, 1);
+            else
+                vibe_wasm_event(VIBE_EV_KEY, 1, 1, 0.9f, 0);         /* the effect */
+            vibe_wasm_event(VIBE_EV_PAD, 4, 1, 0.9f, 0);             /* the slice */
+            a = out_peak(0.5);
+            vibe_wasm_event(o == 1 ? VIBE_EV_KEY : VIBE_EV_PAD, o == 1 ? 1 : 4, 0, 0.0f, 0);
+            run(0.3);
+            if (o < 2)
+                vibe_wasm_event(o == 1 ? VIBE_EV_PAD : VIBE_EV_KEY, o == 1 ? 4 : 1, 0, 0.0f, 0);
+            run(fx == FX_ECHO || fx == FX_VERB || fx == FX_ACCENT || fx == FX_COMB ? 6.0 : 0.7);
+            b = out_peak(0.3);
+            if (b > 0.004f)
+                printf("FAIL %s, %s: %.3f goes on\n", pv_fx[fx].name, o == 0 ? "the slice let go first" : o == 1 ? "the effect let go first" : "locked", b), hung++;
+            silent += a < 0.02f;
+            wah++;
+            if (KEY_LAST[o] == 2)
+                pk_lock(0, -1, 1);
+        }
+    }
+    CHECK(!hung && wah == 3 * FX_COUNT, "a slice played stopped, under each of the %d effects, held or locked: it ends (%d go on)", FX_COUNT, hung);
+    CHECK(silent <= 6, "and while it is held it sounds (%d of %d do not)", silent, wah);
+}
+
+/* ---- tape ---- */
+static float tape_phase(int bars)        /* how many beats the loop is ahead of the break, of its own length or two bars */
+{
+    float len = (float)(bars * 4), m = len < 8.0f ? len : 8.0f;
+    float d = (float)pv_ui.tape_pos / 65536.0f * len - (float)pv_ui.base / 65536.0f * 8.0f;
+    d = fmodf(d, m);
+    return d < 0.0f ? d + m : d;
+}
+static float apart_by(float a, float b, float m)   /* two places on a circle m round */
+{
+    float d = fmodf(fabsf(a - b), m);
+    return d > m * 0.5f ? m - d : d;
+}
+static void stop_btn(void) { press(VB_STOP, 0); }
+static void case_tape(int bars)
+{
+    int k, z = bars == 4 ? 2 : bars == 2 ? 1 : 0;
+    float a, b, c, worst = 0.0f, worst_r = 0.0f, m = bars == 1 ? 4.0f : 8.0f;
+    uint32_t n;
+    uint8_t *more = bank_more(&n);
+    add("more.pvb", more, n);
+    vibe_wasm_init(RATE);
+    run(0.3);
+    pk_set(P_GHOST, 0);
+    pk_set(P_BARS, z);
+    pk_set(P_TLEVEL, 100);
+    press(VB_PLAY, 0);
+    run(bars * 2.0 + 1.0);
+    for (k = 0; k < 6; k++) {            /* REC at six places in the bars, none of them on a line */
+        press(VB_PLAY, 0);
+        press(VB_PLAY, 0);
+        run(bars * 2.0 + 0.33 + 0.41 * k);
+        press(VB_REC, 0);
+        run(1.0);
+        a = tape_phase(bars);
+        press(k & 1 ? VB_STOP : VB_PLAY, 0);   /* (the loop plays on alone, or rests) */
+        run(0.7);
+        if (pk_ui.run || pv_ui.tape_rest == (k & 1))
+            CHECK(0, "%s: the loop %s", k & 1 ? "STOP" : "PLAY", k & 1 ? "rests" : "plays on");
+        press(VB_PLAY, 0);
+        run(2.0);
+        b = tape_phase(bars);
+        if (apart_by(a, b, m) > worst)
+            worst = apart_by(a, b, m);
+        pk_act(A_RESET, 1, pl_now);
+        run(2.0);
+        c = tape_phase(bars);
+        if (apart_by(a, c, m) > worst_r)
+            worst_r = apart_by(a, c, m);
+        if (pv_ui.tape != PV_TAPE_PLAY)
+            CHECK(0, "REC %d: no loop (%d)", k, pv_ui.tape);
+        pk_act(A_WIPE, 1, pl_now);
+        run(0.05);
+        pk_set(P_BARS, z);               /* (RESET: the scene's own again) */
+        pk_set(P_GHOST, 0);
+        pk_set(P_TLEVEL, 100);
+    }
+    CHECK(worst < 0.03f && worst_r < 0.03f, "%d bar%s grabbed at six odd moments: after PLAY the loop is with the break as it was (%.3f of a beat off, after RESET %.3f)",
+          bars, bars > 1 ? "s" : "", worst, worst_r);
+    run(bars * 2.0 + 1.0);
+    press(VB_REC, 0);
+    run(0.5);
+    stop_btn();
+    run(0.5);
+    a = out_peak(2.0);
+    CHECK(!pv_ui.run && pv_ui.tape == PV_TAPE_PLAY && a > 0.05f, "STOP: the loop plays on alone (%.2f), and the screen says so (%s)", a, pk_ui.msg[0]);
+    stop_btn();
+    run(0.2);
+    a = out_peak(3.0);
+    CHECK(a < 0.0005f && pv_ui.tape == PV_TAPE_PLAY && pv_ui.tape_rest, "STOP again: it rests (%.4f)", a);
+    k = pv_ui.tape_pos;
+    run(1.0);
+    CHECK(k == pv_ui.tape_pos, "and stands");
+    press(VB_REC, 0);
+    a = out_peak(2.0);
+    CHECK(a > 0.05f && !pv_ui.tape_rest && pv_ui.tape == PV_TAPE_PLAY, "REC: it plays again (%.2f), and takes no layer yet", a);
+    stop_btn();
+    press(VB_PLAY, 0);
+    run(1.0);
+    CHECK(pv_ui.run && !pv_ui.tape_rest, "PLAY after a rest: both");
+    press(VB_PLAY, 0);
+    run(0.3);
+    a = out_peak(2.0);
+    CHECK(!pv_ui.run && pv_ui.tape_rest && pv_ui.tape == PV_TAPE_PLAY && a < 0.0005f, "PLAY pressed to stop: both at once (%.4f; %s, %s)", a, pk_ui.msg[0], pk_ui.msg[1]);
+    press(VB_PLAY, 0);
+    run(1.0);
+    CHECK(pv_ui.run && !pv_ui.tape_rest, "and again: both");
+    drop("more.pvb");
+    run(1.0);
+    CHECK(pv_nkits() == 13 && pv_ui.run && pv_ui.tape == PV_TAPE_PLAY && !pv_ui.tape_rest, "another bank while it plays: the loop is still there");
+    TR.has = TR.playing = 1;
+    TR.bpm = 120.0;
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_PLAY, 1, 0.0f, 0);
+    run(2.0);
+    TR.playing = 0;
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_PLAY, 0, 0.0f, 0);
+    run(0.3);
+    a = out_peak(2.0);
+    CHECK(!pv_ui.run && pv_ui.tape_rest && a < 0.0005f, "the host stops: the break and the loop (%.4f)", a);
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_PLAY, 1, 0.0f, 0);
+    TR.playing = 1;
+    run(1.0);
+    CHECK(pv_ui.run && !pv_ui.tape_rest, "and starts: both");
+    TR.playing = 0;
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_PLAY, 0, 0.0f, 0);
+    run(0.1);
+    pk_act(A_WIPE, 1, pl_now);
+    run(0.1);
+    CHECK(pv_ui.tape == PV_TAPE_EMPTY && !pv_ui.tape_rest, "REC held: wiped");
+    TR.has = 0;
+    fx_on_key(FX_ECHO);                  /* the echo at its longest */
+    pk_set(P_KEYP(0, 1), 100);
+    pk_lock(0, 1, 1);
+    press(VB_PLAY, 0);
+    run(3.0);
+    stop_btn();
+    run(3.0);
+    a = out_peak(0.5);
+    stop_btn();
+    run(0.1);
+    b = out_peak(0.5);
+    CHECK(a > 0.01f && b < 0.0005f, "ECHO's REPEATS at 100: it rings on after STOP (%.2f), and STOP again ends it (%.4f)", a, b);
+    run(0.2);
+    press(VB_PLAY, 0);
+    run(2.0);
+    stop_btn();
+    run(0.6);
+    a = out_peak(0.5);
+    CHECK(a > 0.01f, "and it is there the next time (%.2f)", a);
+}
+
+/* ---- input ---- */
+static int bad_bits(float v) { union { float f; uint32_t u; } x; x.f = v; return (x.u >> 23 & 255u) == 255u; }
+static void case_input(void)
+{
+    static const uint32_t BAD[8] = {0x7FC00000u, 0x7F800000u, 0xFF800000u, 0x7F800001u, 0x7F7FFFFFu, 0xFF7FFFFFu, 0x60000000u, 0x41200000u};
+    int fx, i, n = 0, blocks = 0;
+    float pk = 0.0f, after;
+    vibe_wasm_init(RATE);
+    run(0.3);
+    press(VB_F6, 0);                     /* THRU */
+    press(VB_PLAY, 0);
+    press(VB_F3, 0);                     /* LIVE waits for the bar */
+    for (fx = 0; fx < 2 * FX_COUNT; fx++) {
+        fx_on_key(fx % FX_COUNT);
+        pk_lock(0, 1, 1);
+        if (fx == 5 || fx == 40)
+            press(VB_REC, 0);            /* and the tape, a layer later */
+        for (i = 0; i < (int)(0.12f * RATE / (float)BLOCK); i++) {
+            float *io = vibe_wasm_io();
+            int j;
+            IN_ON = 1;
+            in_fill(BLOCK);
+            for (j = 0; j < BLOCK; j += 1 + (i * 7 + fx) % 41) {
+                union { uint32_t u; float f; } x;
+                x.u = BAD[(j + i + fx) & 7];
+                io[j] = x.f;
+            }
+            vibe_wasm_audio(BLOCK, 1);
+            blocks++;
+            for (j = 0; j < 2 * VIBE_MAX_BLOCK; j++)
+                if (j % VIBE_MAX_BLOCK < BLOCK) {
+                    float o = io[VIBE_MAX_BLOCK + j];
+                    n += bad_bits(o);
+                    if (!bad_bits(o) && fabsf(o) > pk)
+                        pk = fabsf(o);
+                }
+        }
+        pk_lock(0, -1, 1);
+    }
+    CHECK(!n && pk <= 1.0f && pk > 0.05f, "%d blocks with no numbers at IN 1, under every effect: a sound came out each time (%d samples were none, the loudest %.2f)", blocks, n, pk);
+    CHECK(!bad_bits(in_peak) && in_level <= 1000000u, "and the meter stands (%u)", in_level);
+    run(0.5);
+    after = out_peak(1.0);
+    CHECK(after > 0.05f && pv_ui.tape >= PV_TAPE_PLAY, "after them it plays on, with its loop (%.2f)", after);
+    IN_ON = 0;
 }
 
 /* ---- daw: never a frame drawn ---- */
@@ -1523,7 +1755,7 @@ static void pj_save(void)
     vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
     memcpy(ST->v, (const int16_t *)pv_val, sizeof ST->v);
     memcpy(ST->take, bank_mem[bank_cur] + live_sec()->ck_off, kits_live_take());
-    CHECK(ST->n == 3, "the host saves: %d files, %d bytes", ST->n, ST->f[0].len + ST->f[1].len + ST->f[2].len);
+    CHECK(ST->n == 3, "the host saves: %d files, %d bytes (no loop on the tape, no file of it)", ST->n, ST->f[0].len + ST->f[1].len + ST->f[2].len);
     ST->f[2].len--;                      /* (a second save with no new take does not write the take again) */
     vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
     CHECK(ST->f[2].len == (int)sizeof take_io - 1, "saved again: the take, which is there, is not written again");
@@ -1556,6 +1788,48 @@ static void pj_open(void)
     hold_btn(VB_RETURN);
     run(0.1);
     CHECK(pv_val[P_GHOST] == 40 && !pk_dirty, "RESET: RUSH as it was saved by hand (GHOST %d)", pv_val[P_GHOST]);
+}
+static void pj_save_tape(void)
+{
+    begin();
+    run(0.3);
+    pk_set(P_GHOST, 0);
+    press(VB_PLAY, 0);
+    run(5.0);
+    press(VB_REC, 0);
+    run(1.5);
+    press(VB_REC, 0);                    /* a layer on its way as the host saves */
+    run(0.3);
+    ST->phase = tape_phase(2);
+    vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
+    CHECK(pv_ui.tape == PV_TAPE_ADD && pv_tape_keep(&ST->lh, ST->loop, PV_TAPE_MAX) > 4096 && st_find("tape.bin", 8) >= 0, "a loop on the tape, saved as a layer goes on it (%d bytes)", ST->lh.len);
+}
+static void pj_open_tape(void)
+{
+    static uint8_t d[PV_TAPE_MAX];
+    pv_loop_t h;
+    float pk, a;
+    int k;
+    begin();
+    pk = out_peak(2.0);
+    CHECK(pk < 0.0005f && pv_ui.tape == PV_TAPE_PLAY && pv_ui.tape_rest, "opened at %.0f Hz: the loop is there, at rest, and not a sound (%.4f)", RATE, pk);
+    k = pv_tape_keep(&h, d, PV_TAPE_MAX);
+    CHECK(k == ST->lh.len && !memcmp(&h, &ST->lh, sizeof h) && !memcmp(d, ST->loop, (size_t)k), "bit for bit (%d bytes)", k);
+    press(VB_PLAY, 0);
+    run(3.0);
+    a = tape_phase(2);
+    CHECK(pv_ui.run && !pv_ui.tape_rest && apart_by(a, ST->phase, 8.0f) < 0.03f, "PLAY: both, in step as they were (%.3f and %.3f beats)", a, ST->phase);
+    if (RATE == 48000.0f) {
+        pk_act(A_WIPE, 1, pl_now);
+        run(0.1);
+        vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
+    }
+}
+static void pj_open_wiped(void)
+{
+    begin();
+    run(0.5);
+    CHECK(pv_ui.tape == PV_TAPE_EMPTY && !pv_ui.tape_rest, "wiped, saved and opened again: no loop");
 }
 static void pj_save_coming(void)
 {
@@ -1619,13 +1893,23 @@ static void pj_open_bank_late(void)
     run(0.3);
     CHECK(pv_val[P_KIT] == 2 && pv_val[P_GHOST] == 66, "a kit turned before the bank is read: it stays (%d)", pv_val[P_KIT] + 1);
 }
+static void pj_add_tape(void)            /* (the damaged files: a loop among them) */
+{
+    begin();
+    press(VB_PLAY, 0);
+    run(8.0);
+    press(VB_REC, 0);
+    run(0.5);
+    vibe_wasm_event(VIBE_EV_SAVE, 0, 0, 0, 0);
+    CHECK(ST->n == 4, "a loop added to it: %d files", ST->n);
+}
 static uint32_t wild_at;
 static void pj_open_wild(void)
 {
     uint32_t r = wild_at * 2654435761u + 1u, i, ok = 1;
     int16_t v[P_COUNT];
     for (i = 0; i < (uint32_t)ST->n; i++) {
-        uint32_t k, from = strcmp(ST->f[i].name, "live.bin") ? 4u : 8u;
+        uint32_t k, from = !strcmp(ST->f[i].name, "tape.bin") ? wild_at < 9u ? 8u : 24u : strcmp(ST->f[i].name, "live.bin") ? 4u : 8u;
         if (wild_at < 4u) {              /* cut short, empty, too long */
             ST->f[i].len = wild_at == 0u ? 0 : wild_at == 1u ? 3 : wild_at == 2u ? ST->f[i].len - 2 : ST->f[i].len + 2;
             continue;
@@ -1663,8 +1947,19 @@ static void case_project(void)
         CHECK(0, "no memory to share");
         return;
     }
+    apart(pj_save_tape);
+    for (RATE = 44100.0f; RATE < 96001.0f; RATE += RATE == 48000.0f ? 48000.0f : 51900.0f) {
+        if (RATE > 95000.0f)
+            RATE = 96000.0f;
+        apart(pj_open_tape);
+    }
+    RATE = 48000.0f;
+    apart(pj_open_tape);
+    apart(pj_open_wiped);
+    memset(ST, 0, sizeof *ST);
     apart(pj_save);
     apart(pj_open);
+    apart(pj_add_tape);
     keep = *ST;
     was = fails;
     for (wild_at = 0; wild_at < 24u; wild_at++) {
@@ -1712,6 +2007,14 @@ int main(int argc, char **argv)
         case_link();
     } else if (!strcmp(c, "stop")) {
         case_stop();
+    } else if (!strcmp(c, "hung")) {
+        case_hung();
+    } else if (!strcmp(c, "tape") && argc > 2) {
+        case_tape(atoi(argv[2]));
+    } else if (!strcmp(c, "input") && argc > 3) {
+        RATE = (float)atof(argv[2]);
+        BLOCK = atoi(argv[3]);
+        case_input();
     } else if (!strcmp(c, "daw")) {
         case_daw();
     } else if (!strcmp(c, "bankkits")) {
@@ -1734,7 +2037,7 @@ int main(int argc, char **argv)
         first_stage = !strcmp(argv[2], "stage");
         case_first();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push | scenes | arrows | ab | project | mouse <free or held> | first <screen or stage>\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | hung | tape <bars> | input <Hz> <block> | daw | bankkits | xypad | push | scenes | arrows | ab | project | mouse <free or held> | first <screen or stage>\n");
         return 2;
     }
     return fails != 0;
