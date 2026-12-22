@@ -114,6 +114,14 @@ static struct {
     uint32_t seq, ckat, len_dir;                 /* the new directory: its seq, where the new section's marks go, its bytes */
     pv_brk_t nb;                                 /* the new section */
 } yw_rs;
+/* a kit on its way from a computer (below). It is here because the two share yw_dir and the ring: a take that starts
+ * ends a transfer under way (its DATA and END are then answered 1, not writing), and BEGIN waits for a take to end */
+static struct {
+    uint8_t writing;
+    uint32_t total, crc;
+    uint32_t erased;                             /* the ring's sectors erased since BEGIN, a bit each */
+    uint8_t buf[PVU_PIECE];
+} yw_up;
 
 static float yw_at(int32_t i)                    /* sample i of the groove, from the tape (0..1 a side) */
 {
@@ -326,6 +334,10 @@ static void yw_resample(uint32_t now)            /* GLO held */
         app_say("RESAMPLE", "NO ROOM HERE");
         return;
     }
+    if (pv_ui.tape == PV_TAPE_ADD) {             /* (the loop is read as it is coded, over a second or two: a layer */
+        app_say("RESAMPLE", "AFTER THE LAYER");  /* still going on would be in part of the groove only) */
+        return;
+    }
     if (pv_tape_get(&yw_rs.t)) {
         app_say("RESAMPLE", "REC A LOOP FIRST");
         return;
@@ -335,7 +347,7 @@ static void yw_resample(uint32_t now)            /* GLO held */
         pk_t0(&t);
         pk_tn(&t, yw_name(), 11);
         pk_ts(&t, " GOES");
-        app_say("RESAMPLE: HOLD AGAIN", t.t);
+        app_say("HOLD AGAIN:", t.t);             /* (short: the name and GOES have to fit beside it) */
         yw_rs.arm = now + 4000u;
         return;
     }
@@ -428,6 +440,7 @@ static void yw_resample(uint32_t now)            /* GLO held */
         for (i = nold - yw_rs.nkeep; i < nold; i++)
             yw_rs.ckat += obr[i].nck * (uint32_t)sizeof(pv_ck_t);
     }
+    yw_up.writing = 0;                           /* (a kit that was coming from the computer: no more of it) */
     yw_rs.step = yw_rs.from_old || yw_rs.fresh ? RS_DROP : RS_CODE;
     app_say("RESAMPLE", "TAKING THE LOOP");
 }
@@ -544,13 +557,6 @@ static void yw_rs_tick(void)                     /* the job, a piece a pass */
 }
 
 /* ------------------------------------------------------------- from a computer --- */
-static struct {
-    uint8_t writing;
-    uint32_t total, crc;
-    uint32_t erased;                             /* the ring's sectors erased since BEGIN, a bit each */
-    uint8_t buf[PVU_PIECE];
-} yw_up;
-
 static uint32_t yw_g32(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 7 | (uint32_t)p[2] << 14 | (uint32_t)p[3] << 21 | (uint32_t)p[4] << 28;
@@ -648,6 +654,7 @@ static int yw_sysex(const uint8_t *p, uint32_t n)
         }
         yw_up.writing = 0;
         if (plat_data_erase(PVU_LO) || plat_data_erase(PVU_LO + 0x1000u)) {   /* YOURS goes from here */
+            yw_attach();                         /* (refused: what the flash still holds, if anything whole) */
             yw_status(0x12, 3);
             break;
         }
@@ -733,6 +740,7 @@ static int yw_sysex(const uint8_t *p, uint32_t n)
         }
         yw_up.writing = 0;
         if (plat_data_erase(PVU_LO) || plat_data_erase(PVU_LO + 0x1000u)) {
+            yw_attach();
             yw_status(0x15, 3);
             break;
         }

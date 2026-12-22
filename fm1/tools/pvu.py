@@ -129,7 +129,7 @@ def check(img):
         q = adpcm_off // PIECE
         frm_ = (q + PIECES - first) % PIECES
         if length < CK or length > PIECES * CK or nck != (length + CK - 1) // CK or beats not in (4, 8) or \
-                not 4000 <= rate <= 48000 or not 300 <= bpm10 <= 3300 or 0 not in r[:12]:
+                not 4000 <= rate <= 48000 or not 300 <= bpm10 <= 3300 or 0 not in r[:12] or ((flags >> 1) & 3) > 2:
             bad.append(f"section {i} ({name}): its numbers")
         if adpcm_off % PIECE or q >= PIECES or frm_ + nck > used:
             bad.append(f"section {i} ({name}): its pieces are not in the ring's pieces in use")
@@ -314,7 +314,7 @@ def hostscript(blob):
     w("press GLO")
     w("wait 700")
     w("release GLO")
-    w("said RESAMPLE: HOLD AGAIN THINK GOES")
+    w("said HOLD AGAIN: THINK GOES")
     w("wait 300")
     w("expect yours_from 0")
     w(f"expect yours {nb}")

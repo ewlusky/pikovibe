@@ -42,3 +42,14 @@ expect run 0
 wait 65000
 expect idle 0
 expect run 0
+# PLAIN (FX held) is the player's word that the ghost is quiet: playing again, a minute untouched and more, and no
+# idle ghost comes in
+tap PLAY
+wait 3000
+expect run 1
+press FX
+wait 700
+release FX
+expect plain 11
+wait 61000
+expect idle 0

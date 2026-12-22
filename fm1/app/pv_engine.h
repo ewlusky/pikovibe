@@ -99,6 +99,7 @@ void pv_ev_tape(void);                   /* REC: grab, or add a layer */
 void pv_ev_wipe(void);
 void pv_ev_scene(const int16_t *v, int now);   /* v[P_COUNT] stays valid; loads on the next bar, or at once */
 int pv_scene_pending(void);                    /* 1 while a scene waits for the bar (pv_val is still the old one's) */
+int pv_vary_pending(void);                     /* 1 while a VARY waits for the bar, or for KEEP to let go */
 void pv_ev_reset(const int16_t *v);      /* back to v at once: the keys, KEEP, the ghost, tails and all */
 /* the same two from the hands: they do what pv_ev_key and pv_ev_pad do */
 void pv_hand_key(int slice, int down, int vel);
@@ -166,6 +167,9 @@ typedef struct {
     uint8_t dv[8], lkv[PV_NKEYS];
 } pv_dice_t;
 void pv_dice_get(pv_dice_t *d);
+/* The same, or the dice on their way to the next bar when there are some: then it gives the PATTERN that comes with
+ * them (-1: none does, or no dice are on their way) */
+int pv_dice_next(pv_dice_t *d);
 /* These dice from the next bar on (at once when stopped), with a scene on its way if there is one; pattern >= 0: and
  * PATTERN at that number with them. The ghost takes them at that bar, as if the two bars had begun with them. */
 void pv_ev_dice(const pv_dice_t *d, int pattern);

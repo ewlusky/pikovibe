@@ -115,3 +115,19 @@ expect yours_tapes 5
 tap PLAY
 wait 300
 expect run 0
+# a layer being added (REC again over the loop): RESAMPLE waits for it and takes nothing. (The loop is read while it
+# is coded: a layer still going on would be in part of the groove only)
+tap PLAY
+wait 3300
+tap REC
+wait 300
+expect tape 2
+tap REC
+wait 40
+expect tape 3
+press GLO
+wait 700
+release GLO
+said RESAMPLE AFTER THE LAYER
+expect yours_job 0
+expect yours_tapes 5
