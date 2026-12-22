@@ -85,9 +85,11 @@ played pads 1 to 4 for them: a click on a knob hit a slice, loud. And a tap on t
 played the slice, or opened the page, that lies under it. The sound is bit for bit 2.6.0's.
 
 **2.6.2** is for whoever opens it for the first time: a big PLAY lies on the groove, on the display and on the stage, until
-the break has run once; a tap or a click starts it. It makes room while a slice sounds. PLAY's light breathes until then,
-also before the first click, when a browser still holds the sound back, and RETURN, whose white light was the brightest
-on the panel, waits. The sound is bit for bit 2.6.1's.
+the break has run once; a tap or a click starts it, and so does the lit PLAY tab. A double click is one: for 0.6 s the
+first PLAY counts once, wherever it is pressed (the second press stopped the break before it had played a bar). The big
+PLAY makes room while a slice sounds. PLAY's light breathes until then, also before the first click, when a browser still
+holds the sound back, and RETURN, whose white light was the brightest on the panel, waits. The sound is bit for bit
+2.6.1's.
 
 ## The first minute
 
@@ -335,7 +337,8 @@ bank is not built in).
   2.6.0 fails it.
 - `vibe-test/host_test.sh` (2.6.2): on the first screen, the display's and the stage's, PLAY's light breathes with no sound
   running and with it; a slice beside the big PLAY plays and starts nothing; the big PLAY starts the groove and is gone,
-  also when stopped again (the same place is a slice then), and a DAW's start takes it away too.
+  also when stopped again (the same place is a slice then), and a DAW's start takes it away too. The big PLAY, PLAY itself
+  and the lit PLAY tab, pressed twice in a hurry, play on; later presses stop and start as ever.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 

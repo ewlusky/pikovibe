@@ -932,24 +932,59 @@ static const uint32_t PG_COL[PG_COUNT] = {0xFF5A1F, 0xFF5A1F, 0xFF3D7F, 0x2EC4B6
 #define OF_X (240 - OF_W / 2)
 #define OF_Y (WAVE_Y + (WAVE_H - OF_H) / 2 + 4)
 static int played;                       /* the groove has run since PIKOVIBE was opened */
-static uint32_t br_ms;                   /* the breathing's clock: the sound's own, and while that waits (a browser holds the
-                                          * sound back until the first click) the pictures' */
+static uint32_t br_ms, br_seen;          /* the breathing's clock: the sound's own, and while that waits (a browser holds the
+                                          * sound back until the first click) the pictures'; the sound's at the last picture */
 static int first_play(void) { return !played && !pv_ui.run; }
 static int offer(void) { return first_play() && pv_ui.slice < 0 && cap_state == LV_IDLE; }
 static void breath_tick(uint32_t ms)     /* once a picture */
 {
-    static uint32_t seen;
     static int still;
-    still = ms == seen ? still + 1 : 0;
-    br_ms += still > 6 ? 33u : ms - seen;
-    seen = ms;
+    still = ms == br_seen ? still + 1 : 0;
+    br_ms += still > 6 ? 33u : ms - br_seen;
+    br_seen = ms;
 }
+static uint32_t br_now(void) { return br_ms + (aud_ms - br_seen); }   /* (it goes on with no picture drawn: a closed window) */
 static float breath(void)                /* 0 to 1 and back, in 1.6 seconds */
 {
     uint32_t t = br_ms % 1600u;
     return (float)(t < 800u ? t : 1600u - t) * (1.0f / 800.0f);
 }
-static void press_play(void) { put(Q_BTN, B_PLAY, 1, 0), put(Q_BTN, B_PLAY, 0, 0); }
+static int in_box(int x, int y, int bx, int by, int bw, int bh) { return x >= bx && x < bx + bw && y >= by && y < by + bh; }
+/* PLAY. The first one since PIKOVIBE was opened counts once however it is pressed: many a hand clicks twice, and the
+ * second click stopped the break before it had played a bar. For 0.6 s it is nothing, on PLAY, on the PLAY tab and on the
+ * big PLAY's place (where it hit the slice under it) */
+static uint32_t first_at;                /* when it was pressed (br_now + 1; 0: not yet) */
+static int first_just(void) { return first_at && br_now() + 1u - first_at < 600u; }
+static void play_btn(int down)
+{
+    static int skip;
+    if (down && first_just())
+        skip = 1;
+    else if (!down && skip)
+        skip = 0;
+    else {
+        if (down && first_play())
+            first_at = br_now() + 1u;
+        put(Q_BTN, B_PLAY, down, 0);
+    }
+}
+static int big_play(int x, int y, int bx, int by, int bw, int bh)     /* a press there is the big PLAY's */
+{
+    if (!in_box(x, y, bx, by, bw, bh) || (!offer() && !first_just()))
+        return 0;
+    play_btn(1);
+    play_btn(0);
+    return 1;
+}
+static void page_tab(int pg)             /* a tab; on the first screen the one that is open says PLAY, and there it plays */
+{
+    if (pg == PG_FILL)
+        put(Q_BTN, B_ARP, 1, 0), put(Q_BTN, B_ARP, 0, 0);
+    else if (pg == PG_PLAY && pk_ui.page == PG_PLAY && (first_play() || first_just()))
+        play_btn(1), play_btn(0);
+    else
+        put(Q_PAGE, 0, 1, pg);
+}
 
 static int touch_kind, touch_on_what;    /* 1 a slice, 2 an effect, 3 a knob drag */
 static int8_t touch_hold;
@@ -966,16 +1001,11 @@ static void touch_at(int x, int y, int down)
     }
     if (touch_kind == 0) {               /* where it went down says what it is */
         if (y >= TAB_Y && y < TAB_Y + TAB_H) {
-            int i = x * 7 / 480;
-            if (TAB_PG[i] == PG_FILL)
-                put(Q_BTN, B_ARP, 1, 0), put(Q_BTN, B_ARP, 0, 0);
-            else
-                put(Q_PAGE, 0, 1, TAB_PG[i]);
+            page_tab(TAB_PG[x * 7 / 480]);
             touch_kind = 9;
             return;
         }
-        if (offer() && x >= OF_X && x < OF_X + OF_W && y >= OF_Y && y < OF_Y + OF_H) {
-            press_play();
+        if (big_play(x, y, OF_X, OF_Y, OF_W, OF_H)) {
             touch_kind = 9;
             return;
         }
@@ -1783,6 +1813,10 @@ static void vb_button(int b, int down)
         shift = down;
         return;
     }
+    if (b == VB_PLAY) {
+        play_btn(down);
+        return;
+    }
     if (b == VB_HOME) {
         if (down)
             help = !help;
@@ -1848,6 +1882,8 @@ static void stage_ev(const vibe_event *e);
 void vibe_on_event(const vibe_event *e)
 {
     int fid = -1;
+    if (pv_ui.run)
+        played = 1;                      /* (here too: no picture is drawn in a closed window) */
     ctl_jobs();
     if (e->type == VIBE_EV_MEDIA) {      /* a source came: look again; something is ready: read on (no draw needed) */
         if (e->id == VIBE_MEDIA_EV_SOURCES && e->down)
@@ -1868,12 +1904,8 @@ void vibe_on_event(const vibe_event *e)
     }
     {
         int r = vf_event(e, &fid);
-        if (r == VF_PRESS && fid >= 100 && fid < 107) {   /* a tab, by FOCUS */
-            if (TAB_PG[fid - 100] == PG_FILL)
-                put(Q_BTN, B_ARP, 1, 0), put(Q_BTN, B_ARP, 0, 0);
-            else
-                put(Q_PAGE, 0, 1, TAB_PG[fid - 100]);
-        }
+        if (r == VF_PRESS && fid >= 100 && fid < 107)     /* a tab, by FOCUS */
+            page_tab(TAB_PG[fid - 100]);
         if (r != VF_NO)
             return;
     }
@@ -2505,8 +2537,6 @@ static int xy_p = -1;                    /* the pointer that plays the pad, -1 n
 static const uint8_t SBT_VB[8] = {VB_PLAY, VB_REC, VB_K6, VB_RETURN, VB_K5, VB_F5, VB_F3, VB_F6};
 static const char *const SBT_NAME[8] = {"PLAY", "TAPE", "KEEP", "RESET", "UNLOCK", "DICE", "LIVE", "THRU"};
 
-static int in_box(int x, int y, int bx, int by, int bw, int bh) { return x >= bx && x < bx + bw && y >= by && y < by + bh; }
-
 static int stage_enc_at(int x, int y)    /* the encoder a wheel or a drag turns there, -1 none */
 {
     if (in_box(x, y, SK_X, SH_Y, SK_W, 56))
@@ -2625,10 +2655,8 @@ static void stage_ev(const vibe_event *e)
         hold(&sp_hold[p], -6, 1, 0.0f);
         return;
     }
-    if (offer() && in_box(x, y, SO_X, SO_Y, SO_W, SO_H)) {   /* the first PLAY */
-        press_play();
+    if (big_play(x, y, SO_X, SO_Y, SO_W, SO_H))        /* the first PLAY */
         return;
-    }
     if (in_box(x, y, S_X0, SW_Y, S_W, SW_H)) {         /* a slice: the pads, the white keys */
         int s = clamp((x - S_X0) * 16 / S_W, 0, 15);
         sp_kind[p] = 1;
@@ -2648,7 +2676,7 @@ static void stage_ev(const vibe_event *e)
         return;
     }
     if (in_box(x, y, S_X0, SB_Y, 6 * 86, SB_H)) {      /* the pages: MENU < > */
-        put(Q_PAGE, 0, 1, TAB_PG[clamp((x - S_X0) / 86, 0, 5)]);
+        page_tab(TAB_PG[clamp((x - S_X0) / 86, 0, 5)]);
         return;
     }
     for (i = 0; i < 8; i++)              /* the buttons: each the VIBE's, held as long as it is */
