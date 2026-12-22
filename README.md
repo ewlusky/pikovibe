@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.6.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.6.2** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/?fw=pikovibe-vibe), where this link opens it ready to play. This page.
 - **PIKOVIBE for the FM-1, 4.2.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -29,13 +29,13 @@ a drop, the stage, MIDI out, the DAW's parameters, and GATE, CV and CLK IN for a
 up and down its second, a square over the groove shows where they stand, and when you let go the effect ends with its
 settings kept. 2.6 also mends three things a review found; the sound is bit for bit 2.5.1's. **2.6.1:** push one of
 encoders 1 to 4 (on the web player: click the knob) and its value goes back to the scene's; push it again and yours is
-back. What changed in every version is in [Version history](#version-history) at the end.
+back. **2.6.2:** opens with a big PLAY on the groove, there until the break has run once. What changed in every version is in [Version history](#version-history) at the end.
 
 **On one page:** every control is in [docs/cheatsheet.md](docs/cheatsheet.md).
 
 ## The first minute
 
-1. **PLAY**. The first kit plays. Every PLAY rolls new dice for the ghost.
+1. **PLAY**, or the big button on the groove (Space on the web player). The first kit plays. Every PLAY rolls new dice for the ghost.
 2. **Pads** (or the white keys) play the sixteen slices. **SHIFT + pads 1 to 11** (or the black keys) hold the
    effects. Or touch a slice or an effect on the screen.
 3. **Encoder 1** is GHOST: turn it up and the ghost joins in.
@@ -277,6 +277,9 @@ bank is not built in).
   a held effect's setting and its lock go back and come again; a double click is one push, a step that slips in with it
   moves nothing; under HOME's page and on A and B nothing happens; a tap on HOME's page closes it and plays nothing.
   2.6.0 fails it.
+- `vibe-test/host_test.sh` (2.6.2): on the first screen, the display's and the stage's, PLAY's light breathes with no sound
+  running and with it; a slice beside the big PLAY plays and starts nothing; the big PLAY starts the groove and is gone,
+  also when stopped again (the same place is a slice then), and a DAW's start takes it away too.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 
@@ -352,6 +355,11 @@ effect key held: its three settings, and 4 its lock, on and off). The web player
 since December 2026, the iPad page for a tap, and the VIBE's own encoders are buttons. PIKOVIBE did not take them, so the host
 played pads 1 to 4 for them: a click on a knob hit a slice, loud. And a tap on the controls' page (HOME) closes it; it
 played the slice, or opened the page, that lies under it. The sound is bit for bit 2.6.0's.
+
+**2.6.2** is for whoever opens it for the first time: a big PLAY lies on the groove, on the display and on the stage, until
+the break has run once; a tap or a click starts it. It makes room while a slice sounds. PLAY's light breathes until then,
+also before the first click, when a browser still holds the sound back, and RETURN, whose white light was the brightest
+on the panel, waits. The sound is bit for bit 2.6.1's.
 
 ## Licence and credits
 

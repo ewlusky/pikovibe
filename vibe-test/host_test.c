@@ -36,6 +36,10 @@
  *                       nothing; a key held: its effect's setting, and 4 its lock, on and off; a key with another effect
  *                       than the scene's: as that effect starts; A, B and a push under the controls' page do nothing; no
  *                       slice is hit
+ *   first <where>       (screen or stage) the first screen: PLAY's light breathes, before the first click too, when a
+ *                       browser runs no sound yet, and RETURN's stays low; a slice beside the big PLAY plays, the button
+ *                       out of its way, and is no PLAY; the big PLAY starts the groove and is gone, stopped too: the same
+ *                       place is a slice then; a DAW's start takes it away as well
  *
  * One case a process (a firmware starts once). Built with the address and undefined sanitizers and run by
  * vibe-test/host_test.sh, which the vibe-build workflow calls.
@@ -57,6 +61,7 @@ uint32_t vibe_wasm_param_changed(int word);
 void vibe_wasm_param_set(int i, float v);
 void *vibe_wasm_transport(void);
 void *vibe_wasm_rear(void);
+void *vibe_wasm_leds(void);
 void *vibe_wasm_link_screen(void);
 int vibe_wasm_extras(void);
 
@@ -948,11 +953,101 @@ static void case_push(void)
     vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_UP, 0, (float)(262 * 512 + 340), 0);
     hush(0.2);
     c = loudest < 1e-4f && pk_ui.page == b && pv_val[id] == a;
-    vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_DOWN, 1, (float)(140 * 512 + 250), 0);
+    vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_DOWN, 1, (float)(140 * 512 + 60), 0);     /* (beside the first PLAY) */
     hush(0.3);
-    vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_UP, 0, (float)(140 * 512 + 250), 0);
-    CHECK(c && loudest > 0.01f, "a tap on the controls' page closes it and plays nothing under it; the next tap plays (peak %.2f)", (double)loudest);
+    vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_UP, 0, (float)(140 * 512 + 60), 0);
+    CHECK(c && loudest > 0.01f && !pv_ui.run, "a tap on the controls' page closes it and plays nothing under it; the next tap plays (peak %.2f)", (double)loudest);
     vibe_wasm_draw();
+}
+
+/* ---- first: the first screen, on the display or on the stage ---- */
+typedef struct {                         /* the lights as the SDK keeps them (vibe_sdk.c vibe_leds) */
+    uint32_t pad_rgb[VIBE_PADS];
+    float pad_lvl[VIBE_PADS];
+    uint32_t btn_rgb[VB_COUNT];
+    float btn_lvl[VB_COUNT];
+} leds;
+static int first_stage;
+static float light(int b) { return ((const leds *)vibe_wasm_leds())->btn_lvl[b]; }
+static void picture(void)
+{
+    vibe_wasm_draw();
+    if (first_stage)
+        vibe_wasm_stage_draw();
+}
+static void touched(int down, int s)     /* a click in the middle of the groove's height, slice s of 16 (from 0) */
+{
+    if (first_stage)
+        vibe_wasm_event(VIBE_EV_STAGE, down ? VIBE_STAGE_DOWN : VIBE_STAGE_UP, down,
+                        (float)((SW_Y + SW_H / 2) * 4096 + S_X0 + s * (S_W / 16) + 20), 0);
+    else
+        vibe_wasm_event(VIBE_EV_TOUCH, down ? VIBE_TOUCH_DOWN : VIBE_TOUCH_UP, down,
+                        (float)((WAVE_Y + WAVE_H / 2) * 512 + s * 30 + 10), 0);
+}
+static void breathes(const char *when, double each)     /* four seconds of pictures, and the lights in them */
+{
+    float lo = 9.0f, hi = -1.0f, back = 0.0f;
+    int i;
+    for (i = 0; i < 120; i++) {
+        float v;
+        run(each);
+        picture();
+        v = light(VB_PLAY);
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+        back = light(VB_RETURN) > back ? light(VB_RETURN) : back;
+    }
+    CHECK(lo < 0.35f && hi > 0.9f && back < 0.1f && offer(), "%s: PLAY's light goes %.2f to %.2f and RETURN's stays low (%.2f)",
+          when, (double)lo, (double)hi, (double)back);
+}
+static void case_first(void)
+{
+    const char *w = first_stage ? "stage" : "screen";
+    int a, b;
+    vibe_wasm_init(RATE);
+    if (first_stage)
+        vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+    breathes("no sound yet", 0.0);
+    breathes("the sound running", 1.0 / 30.0);
+    touched(1, 2);                       /* a slice beside the button */
+    run(0.1);
+    picture();
+    a = pv_ui.key_slice == 2 && !pv_ui.run && !offer();
+    touched(0, 2);
+    run(2.0);
+    picture();
+    CHECK(a && !pv_ui.run && offer(), "%s: slice 3 plays, the big PLAY out of its way and back after it", w);
+    touched(1, 8);                       /* the button */
+    run(0.1);
+    a = pv_ui.run && pv_ui.key_slice < 0 && !offer();
+    touched(0, 8);
+    run(1.0);
+    picture();
+    b = light(VB_PLAY) > 0.4f && light(VB_RETURN) > 0.9f;
+    CHECK(a && pv_ui.run && b, "%s: the big PLAY starts the groove, hits no slice, and is gone (the lights as ever)", w);
+    press(VB_STOP, 0);
+    run(1.0);
+    picture();
+    a = !pv_ui.run && !offer() && light(VB_PLAY) < 0.1f;
+    touched(1, 8);
+    run(0.1);
+    b = pv_ui.key_slice == 8 && !pv_ui.run;
+    touched(0, 8);
+    CHECK(a && b, "%s: stopped it stays away: the same place is slice 9 now", w);
+    played = 0;                          /* (as if opened again) a DAW that starts */
+    run(1.0);
+    a = offer();
+    TR.has = TR.playing = 1;
+    TR.bpm = 120.0;
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_PLAY, 1, 1.0f, 0);
+    run(0.5);
+    picture();
+    b = pv_ui.run && !offer() && played;
+    TR.playing = 0;
+    vibe_wasm_event(VIBE_EV_TRANSPORT, VIBE_TRANSPORT_PLAY, 0, 0.0f, 0);
+    run(0.5);
+    picture();
+    CHECK(a && b && !pv_ui.run && !offer(), "%s: a DAW's start takes it away too", w);
 }
 
 int main(int argc, char **argv)
@@ -992,8 +1087,11 @@ int main(int argc, char **argv)
         case_xypad();
     } else if (!strcmp(c, "push")) {
         case_push();
+    } else if (!strcmp(c, "first") && argc > 2) {
+        first_stage = !strcmp(argv[2], "stage");
+        case_first();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push | first <screen or stage>\n");
         return 2;
     }
     return fails != 0;
