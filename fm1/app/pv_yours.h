@@ -160,8 +160,9 @@ static inline float yw_run(yw_bq_t *q, float v)
 
 /* the slices on the eighth notes (the tape is in time with them), each one's kind and weight as tools/prep_bank.py's
  * classify() gives the bank's (and the kit page's): 60 ms from its start, its low (under 150 Hz), middle (180 to
- * 2,500) and top (over 4 kHz), each read against the loudest it gets in this loop; the outline; the level */
-static void yw_mark(pv_brk_t *b)
+ * 2,500) and top (over 4 kHz), each read against the loudest it gets in this loop; the outline; the level.
+ * -> the loop's peak, as it is on the tape */
+static float yw_mark(pv_brk_t *b)
 {
     int32_t n = yw_rs.n, ns = b->beats == 8 ? 16 : 8, s, i, wl = (int32_t)((float)b->rate * 0.06f);
     float f[16][4], mx = 1e-12f, lmx = 1e-12f, mmx = 1e-12f, pk = 1e-9f, sum = 0.0f;
@@ -230,6 +231,7 @@ static void yw_mark(pv_brk_t *b)
         m *= yw_rs.g * 255.0f;
         b->env[i] = (uint8_t)(m > 255.0f ? 255.0f : m);
     }
+    return pk;
 }
 
 static int yw_ima(int x)                         /* a sample's code, the coder moved as dec_chunk moves */
@@ -426,7 +428,10 @@ static void yw_resample(uint32_t now)            /* GLO held */
         yw_rs.nb.name[5] = yw_rs.nb.name[6];
         yw_rs.nb.name[6] = 0;
     }
-    yw_mark(&yw_rs.nb);
+    if (yw_mark(&yw_rs.nb) < 0.001f) {           /* (REC with nothing playing: silence kept for good, brought up to the */
+        app_say("RESAMPLE", "THE LOOP IS SILENT"); /* kits' loudness, and the oldest groove gone for it) */
+        return;
+    }
     yw_rs.pred = 0;
     yw_rs.idx = 0;
     yw_rs.j = 0;
