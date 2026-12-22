@@ -39,7 +39,8 @@
  *   first <where>       (screen or stage) the first screen: PLAY's light breathes, before the first click too, when a
  *                       browser runs no sound yet, and RETURN's stays low; a slice beside the big PLAY plays, the button
  *                       out of its way, and is no PLAY; the big PLAY starts the groove and is gone, stopped too: the same
- *                       place is a slice then; a DAW's start takes it away as well
+ *                       place is a slice then; the first PLAY (the big one, the button, the lit PLAY tab) pressed twice
+ *                       in a hurry counts once; a DAW's start takes it away as well
  *
  * One case a process (a firmware starts once). Built with the address and undefined sanitizers and run by
  * vibe-test/host_test.sh, which the vibe-build workflow calls.
@@ -1021,10 +1022,16 @@ static void case_first(void)
     run(0.1);
     a = pv_ui.run && pv_ui.key_slice < 0 && !offer();
     touched(0, 8);
+    run(0.1);
+    touched(1, 8);                       /* a double click is one */
+    run(0.1);
+    a = a && pv_ui.run && pv_ui.key_slice < 0;
+    touched(0, 8);
+    press(VB_PLAY, 0);
     run(1.0);
     picture();
     b = light(VB_PLAY) > 0.4f && light(VB_RETURN) > 0.9f;
-    CHECK(a && pv_ui.run && b, "%s: the big PLAY starts the groove, hits no slice, and is gone (the lights as ever)", w);
+    CHECK(a && pv_ui.run && b, "%s: the big PLAY, clicked twice in a hurry, starts the groove, hits no slice, and is gone (the lights as ever)", w);
     press(VB_STOP, 0);
     run(1.0);
     picture();
@@ -1034,7 +1041,46 @@ static void case_first(void)
     b = pv_ui.key_slice == 8 && !pv_ui.run;
     touched(0, 8);
     CHECK(a && b, "%s: stopped it stays away: the same place is slice 9 now", w);
-    played = 0;                          /* (as if opened again) a DAW that starts */
+    played = 0;                          /* (as if opened again) PLAY itself, twice in a hurry; the PLAY tab, which is open */
+    first_at = 0;
+    press(VB_PLAY, 0);
+    press(VB_PLAY, 0);
+    run(1.0);
+    picture();
+    a = pv_ui.run && played;
+    press(VB_PLAY, 0);
+    run(0.3);
+    a = a && !pv_ui.run;
+    press(VB_PLAY, 0);
+    press(VB_PLAY, 0);
+    run(0.3);
+    CHECK(a && !pv_ui.run, "%s: the first PLAY pressed twice in a hurry plays; after that PLAY stops and starts as ever", w);
+    played = 0;
+    first_at = 0;
+    for (b = 0; b < 2; b++) {
+        if (first_stage) {
+            stage(VIBE_STAGE_DOWN, S_X0 + 20, SB_Y + 10, 0);
+            stage(VIBE_STAGE_UP, S_X0 + 20, SB_Y + 10, 0);
+        } else {
+            vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_DOWN, 1, (float)((TAB_Y + 10) * 512 + 20), 0);
+            vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_UP, 0, (float)((TAB_Y + 10) * 512 + 20), 0);
+        }
+        run(0.1);
+    }
+    run(1.0);
+    picture();
+    a = pv_ui.run && pk_ui.page == PG_PLAY;
+    if (first_stage) {
+        stage(VIBE_STAGE_DOWN, S_X0 + 20, SB_Y + 10, 0);
+        stage(VIBE_STAGE_UP, S_X0 + 20, SB_Y + 10, 0);
+    } else {
+        vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_DOWN, 1, (float)((TAB_Y + 10) * 512 + 20), 0);
+        vibe_wasm_event(VIBE_EV_TOUCH, VIBE_TOUCH_UP, 0, (float)((TAB_Y + 10) * 512 + 20), 0);
+    }
+    run(0.3);
+    CHECK(a && pv_ui.run, "%s: the lit PLAY tab plays on the first screen, clicked twice too; after that it is only the page", w);
+    press(VB_STOP, 0);
+    played = 0;                          /* a DAW that starts */
     run(1.0);
     a = offer();
     TR.has = TR.playing = 1;
