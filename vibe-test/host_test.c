@@ -36,6 +36,21 @@
  *                       nothing; a key held: its effect's setting, and 4 its lock, on and off; a key with another effect
  *                       than the scene's: as that effect starts; A, B and a push under the controls' page do nothing; no
  *                       slice is hit
+ *   scenes              the stage's row of scenes: a click goes straight to that one (at once when stopped, on the next
+ *                       bar while it plays), says its name, and a second click on it changes nothing; held and moved along
+ *                       the row it reads them out and goes to the one it is let go on, or nowhere beside the row; the wheel
+ *                       leaves them alone; a scene saved with another kit goes by that kit's name; the factory's names
+ *                       stand by the factory's kits
+ *   arrows              the arrows on the stage's effect keys: the next effect of the library and the one before, all
+ *                       forty-two and round, without playing the key; after a click on one the wheel does the same, with
+ *                       a notch of any size and with a trackpad's hundredths, and no longer once eight seconds are gone or
+ *                       something else was pressed; over a held key it is the lock; between the arrows the key plays
+ *   ab                  SAVE tapped (F2, the stage's A/B, the Editor's): A kept, what is changed is B, and each tap goes
+ *                       to the other one on the bar with all its settings and its dice, which UNDO does not count as
+ *                       rolls; held, it saves; K3 held is VARY on every page (the DICE page too) and leaves the page as
+ *                       it was; the stage's RESET wants a hold and says so
+ *   mouse <free|held>   the mouse pressed on every place of the stage, on every page, with nothing else held or an
+ *                       effect key held on the keyboard, and the picture drawn each time; everything is let go at the end
  *   first <where>       (screen or stage) the first screen: PLAY's light breathes, before the first click too, when a
  *                       browser runs no sound yet, and RETURN's stays low; a slice beside the big PLAY plays, the button
  *                       out of its way, and is no PLAY; the big PLAY starts the groove and is gone, stopped too: the same
@@ -393,7 +408,7 @@ static void case_undo(void)
     run(0.1);
     CHECK(pk_ui.pat == p[3], "the Editor's NEW DICE and UNDO DICE: the same (%d)", pk_ui.pat);
     {                                    /* the stage's DICE: a click rolls, a SHIFT-click takes it back */
-        float at = (float)((SB_Y + SBT_H + 4 + 20) * 4096 + SBT_X + (SBT_W + 6) + 40);
+        float at = (float)((SBT_AY(SB_DICE) + 20) * 4096 + SBT_AX(SB_DICE) + 40);
         vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_DOWN, 1, at, 0);
         vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_UP, 0, at, 0);
         run(0.1);
@@ -833,6 +848,249 @@ static void case_xypad(void)
     CHECK(xy_p < 0 && pl_keys == 0u, "the stage hidden mid-drag: everything let go");
 }
 
+/* ---- 2.7: the scenes by name, the arrows, A/B and VARY, the line under the mouse ---- */
+static void click(int x, int y, int mod)
+{
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_DOWN, 1, (float)(y * 4096 + x), mod << 8);
+    run(0.03);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_UP, 0, (float)(y * 4096 + x), mod << 8);
+    run(0.03);
+}
+static void wheel(float n)               /* (as the hosts send it: with no place) */
+{
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_WHEEL, 0, n, 0);
+    run(0.03);
+}
+static int said(const char *a, const char *b) { return !strcmp(pk_ui.msg[0], a) && !strcmp(pk_ui.msg[1], b); }
+#define SCN_X(n) (S_X0 + (n) * SC_W + 20)    /* scene n + 1's place */
+static void case_scenes(void)
+{
+    static const char *const KIT_OF[PV_SCENES] = {"AMEN", "THINK", "HERO", "SCORPIO", "RJPASIN", "BUMP", "AMEN", "FATED", "BUMP",
+                                                  "SCORPIO", "KENSHIN", "HERO", "SCORPIO", "AMEN", "AMEN", "AMEN"};
+    int i, ok = 1, y = SC_Y + 10, was;
+    vibe_wasm_init(RATE);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+    run(0.3);
+    for (i = 0; i < PV_SCENES; i++)
+        if (scn_yours(i) || strcmp(scn_name(i), SCN[i].name) || strcmp(pv_kit(pk_s.scn[i][P_KIT])->name, KIT_OF[i]))
+            ok = 0;
+    CHECK(ok, "the sixteen as they come: each by its own name, on the kit it is about");
+    click(SCN_X(4), y, 0);
+    CHECK(pk_s.cur == 4 && pv_val[P_TEMPO] == 170 && said("5 RJPASIN", ""), "stopped, a click on RJPASIN: there at once (scene %d, %d BPM, \"%s\")",
+          pk_s.cur + 1, pv_val[P_TEMPO], pk_ui.msg[0]);
+    click(SCN_X(0), y, 0);
+    press(VB_PLAY, 0);
+    run(0.6);
+    click(SCN_X(6), y, 0);
+    ok = pk_s.cur == 6 && pv_scene_pending() && pv_val[P_TEMPO] == 165 && said("7 RUSH", "NEXT BAR");
+    run(3.0);
+    CHECK(ok && !pv_scene_pending() && pv_val[P_TEMPO] == 174 && pv_ui.run && pv_lock_get(pv_val, 6) == PV_LOCK_ON,
+          "playing, RUSH waits for the bar (\"%s %s\") and lands: %d BPM, its sub locked on", "7 RUSH", "NEXT BAR", pv_val[P_TEMPO]);
+    pk_set(P_GHOST, 77);
+    click(SCN_X(6), y, 0);
+    CHECK(pv_val[P_GHOST] == 77 && !pv_scene_pending() && said("7 RUSH", ""), "clicked again it says its name, and what you turned stays (GHOST %d)", pv_val[P_GHOST]);
+    was = pk_s.cur;
+    wheel(3.0f);
+    wheel(-1.0f);
+    CHECK(pk_s.cur == was && pv_val[P_GHOST] == 77 && !pv_scene_pending(), "the wheel leaves the scenes alone (%d)", pk_s.cur + 1);
+    stage(VIBE_STAGE_DOWN, SCN_X(6), y, 0);          /* held and moved along the row: each read out, none taken */
+    ok = 1;
+    for (i = 6; i <= 10; i++) {
+        stage(VIBE_STAGE_MOVE, SCN_X(i), y + i - 8, 0);
+        run(0.1);
+        vibe_wasm_stage_draw();
+        if (sc_at != i || pk_s.cur != was || pv_scene_pending())
+            ok = 0;
+    }
+    stage(VIBE_STAGE_MOVE, SCN_X(10), SW_Y + 60, 0);
+    stage(VIBE_STAGE_UP, SCN_X(10), SW_Y + 60, 0);
+    run(0.1);
+    CHECK(ok && pk_s.cur == was && !pv_scene_pending() && pv_val[P_GHOST] == 77 && pl_keys == 0u,
+          "held and moved along the names: none taken on the way, and let go beside the row nothing happens");
+    stage(VIBE_STAGE_DOWN, SCN_X(6), y, 0);
+    stage(VIBE_STAGE_MOVE, SCN_X(10), y, 0);
+    stage(VIBE_STAGE_UP, SCN_X(10), y, 0);
+    run(0.05);
+    ok = pk_s.cur == 10 && pv_scene_pending() && said("11 DUB", "NEXT BAR");
+    run(3.0);
+    CHECK(ok && pv_val[P_TEMPO] == 125, "let go on DUB: DUB, on the bar (\"%s\", %d BPM)", pk_ui.msg[0], pv_val[P_TEMPO]);
+    click(SCN_X(6), y, 0);
+    run(3.0);
+    pk_set(P_KIT, 5);
+    pk_set(P_TEMPO, 101);
+    pk_save();
+    vibe_wasm_stage_draw();
+    CHECK(scn_yours(6) && !strcmp(scn_name(6), "BUMP") && !scn_yours(5) && !strcmp(scn_name(5), "BUMP"),
+          "RUSH saved with BUMP at 101: it goes by \"%s\", yours; the factory's BUMP is still the factory's", scn_name(6));
+    vibe_wasm_event(VIBE_EV_ENCODER, VE_B, 0, 1.0f, 0);
+    run(0.05);
+    CHECK(said("8 WARP", "NEXT BAR"), "encoder B says the name too (\"%s %s\")", pk_ui.msg[0], pk_ui.msg[1]);
+}
+static void case_arrows(void)
+{
+    int k = 4, i, kw = S_W / PV_NKEYS, y = SX_Y + SX_H - 8, x0 = S_X0 + k * kw, ok = 1, held = 0, fx0, d0;
+    vibe_wasm_init(RATE);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(0.3);
+    fx0 = pk_key_fx(k);
+    d0 = pv_val[P_KEYP(k, 0)];
+    for (i = 1; i <= FX_COUNT; i++) {    /* the right one: through all of them and round */
+        vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_DOWN, 1, (float)(y * 4096 + x0 + kw - 12), 0);
+        run(0.02);
+        held |= pk_k.pads != 0 || pl_keys != 0u;
+        vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_UP, 0, (float)(y * 4096 + x0 + kw - 12), 0);
+        run(0.02);
+        vibe_wasm_stage_draw();
+        if (pk_key_fx(k) != (fx0 + i) % FX_COUNT || strcmp(pk_ui.msg[1], pv_fx[(fx0 + i) % FX_COUNT].name))
+            ok = 0;
+    }
+    CHECK(ok && !held, "the right arrow of %s's key: all %d effects and round to it, each by name, the key never played", pv_fx[fx0].name, FX_COUNT);
+    CHECK(pv_val[P_KEYP(k, 0)] == d0, "and it is back with its setting (%d)", d0);
+    click(x0 + 8, y, 0);
+    CHECK(pk_key_fx(k) == (fx0 + FX_COUNT - 1) % FX_COUNT, "the left arrow: the one before (%s)", pv_fx[pk_key_fx(k)].name);
+    wheel(0.8f);                         /* (a notch on a screen at 125 %) */
+    ok = pk_key_fx(k) == fx0;
+    wheel(-1.0f);
+    ok = ok && pk_key_fx(k) == (fx0 + FX_COUNT - 1) % FX_COUNT;
+    for (i = 0; i < 10; i++)             /* (a trackpad: twelve hundredths at a time, one step in ten of them) */
+        wheel(0.12f);
+    CHECK(ok && pk_key_fx(k) == fx0, "the wheel after it, a notch or a trackpad's swipe: on and back (%s)", pv_fx[pk_key_fx(k)].name);
+    run(8.2);
+    wheel(1.0f);
+    ok = pk_key_fx(k) == fx0;
+    click(x0 + 8, y, 0);
+    click(x0 + kw + kw / 2, SX_Y + 30, 0);
+    wheel(1.0f);
+    CHECK(ok && pk_key_fx(k) == (fx0 + FX_COUNT - 1) % FX_COUNT && pk_key_fx(k + 1) == FX_SWEEP,
+          "eight seconds later, and after a key was played, it moves nothing (%s, %s)", pv_fx[pk_key_fx(k)].name, pv_fx[pk_key_fx(k + 1)].name);
+    click(x0 + kw - 12, y, 0);
+    stage(VIBE_STAGE_DOWN, x0 + kw / 2, y, 0);
+    run(0.05);
+    ok = pk_k.pad == k;
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_WHEEL, 0, 4.0f, 0);
+    run(0.05);
+    CHECK(ok && pk_key_fx(k) == fx0 && pv_lock_get(pv_val, k) == PV_LOCK_ON, "between the arrows the key plays, and the wheel then locks it (%d)",
+          pv_lock_get(pv_val, k));
+    stage(VIBE_STAGE_UP, x0 + kw / 2, y, 0);
+    run(0.05);
+    CHECK(pl_keys == 0u, "let go, it is let go");
+}
+static int same(const int16_t *v)        /* the settings in force are v's */
+{
+    int i;
+    for (i = 0; i < P_COUNT; i++)
+        if (pv_val[i] != v[i])
+            return 0;
+    return 1;
+}
+static void case_ab(void)
+{
+    int16_t va[P_COUNT], vb[P_COUNT];
+    int i, pa, pb, ok;
+    pv_dice_t d;
+    vibe_wasm_init(RATE);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(0.5);
+    press(VB_F2, 0);
+    CHECK(pk_ab.on && pk_ab.cur == 1 && said("A KEPT", "F2: BACK TO A"), "F2 tapped: A kept, B plays (\"%s %s\")", pk_ui.msg[0], pk_ui.msg[1]);
+    for (i = 0; i < P_COUNT; i++)
+        va[i] = pv_val[i];
+    pa = pk_ui.pat;
+    pk_set(P_GHOST, 90);
+    pk_set(P_KIT, 3);
+    pk_pick(2, 5);
+    press(VB_F5, 0);                     /* new dice are B's */
+    pb = pk_ui.pat;
+    for (i = 0; i < P_COUNT; i++)
+        vb[i] = pv_val[i];
+    click(SBT_AX(SB_AB) + 40, SBT_AY(SB_AB) + 20, 0);
+    ok = pv_scene_pending() && !same(va);
+    run(3.2);
+    CHECK(ok && same(va) && pk_ui.pat == pa && pk_ab.cur == 0, "the stage's A/B: A back on the bar, every setting, the keys and its dice (%d)", pk_ui.pat);
+    vibe_wasm_event(VIBE_EV_EDITOR, ED_AB, 1, 0, 0);
+    run(3.2);
+    CHECK(same(vb) && pk_ui.pat == pb && pk_ab.cur == 1, "the Editor's: B as it was left, with its dice (%d)", pk_ui.pat);
+    press(VB_F5, 1);
+    CHECK(pk_ui.pat == pa, "UNDO goes back to the dice before DICE (%d), not to A/B's comings and goings", pk_ui.pat);
+    press(VB_F5, 1);
+    CHECK(said("UNDO", "NO DICE BEFORE THESE"), "and there are none before them (\"%s %s\")", pk_ui.msg[0], pk_ui.msg[1]);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_F2, 1, 0, 0);
+    run(0.8);
+    vibe_wasm_event(VIBE_EV_BUTTON, VB_F2, 0, 0, 0);
+    run(0.05);
+    CHECK(pk_s.scn[0][P_KIT] == 3 && !pk_dirty && pk_ab.cur == 1, "F2 held: the scene saved (\"%s %s\"), and no tap with it", pk_ui.msg[0], pk_ui.msg[1]);
+    /* VARY */
+    for (i = 0; i < 3; i++) {
+        static const uint8_t PGS[3] = {PG_PLAY, PG_GHOST, PG_DICE};
+        int n = 0, m = 0, j;
+        put(Q_PAGE, 0, 1, PGS[i]);
+        run(0.05);
+        pv_dice_get(&d);
+        for (j = 0; j < 8; j++)
+            n += d.dv[j];
+        vibe_wasm_event(VIBE_EV_BUTTON, VB_K3, 1, 0, 0);
+        run(0.8);
+        vibe_wasm_event(VIBE_EV_BUTTON, VB_K3, 0, 0, 0);
+        run(3.2);
+        pv_dice_get(&d);
+        for (j = 0; j < 8; j++)
+            m += d.dv[j];
+        CHECK(m >= n + 1 && pk_ui.page == PGS[i] && pk_ui.pat == pa, "K3 held on the %s page: VARY, two bars rolled again on the bar (%d -> %d), the page as it was, the same pattern",
+              pv_page_name[PGS[i]], n, m);
+    }
+    click(SBT_AX(SB_VARY) + 40, SBT_AY(SB_VARY) + 20, 0);
+    CHECK(pv_vary_pending() && said("VARY", "NEXT BAR"), "the stage's VARY: one click (\"%s %s\")", pk_ui.msg[0], pk_ui.msg[1]);
+    run(3.2);
+    /* RESET wants a hold */
+    pk_set(P_GHOST, 12);
+    click(SBT_AX(SB_RESET) + 40, SBT_AY(SB_RESET) + 20, 0);
+    CHECK(pv_val[P_GHOST] == 12 && said("RESET", "HOLD IT"), "the stage's RESET clicked: nothing lost (\"%s %s\")", pk_ui.msg[0], pk_ui.msg[1]);
+    stage(VIBE_STAGE_DOWN, SBT_AX(SB_RESET) + 40, SBT_AY(SB_RESET) + 20, 0);
+    run(0.8);
+    stage(VIBE_STAGE_UP, SBT_AX(SB_RESET) + 40, SBT_AY(SB_RESET) + 20, 0);
+    run(0.1);
+    CHECK(pv_val[P_GHOST] == 90 && !pk_ab.on && !strcmp(pk_ui.msg[0], "RESET: SCENE 1"), "held: the scene as saved (GHOST %d, \"%s\"), A and B forgotten",
+          pv_val[P_GHOST], pk_ui.msg[0]);
+}
+static void case_mouse(int k)            /* k: a key held from the keyboard, the effects on it in turn */
+{
+    int pg, x, y, n = 0;
+    vibe_wasm_init(RATE);
+    vibe_wasm_event(VIBE_EV_STAGE, VIBE_STAGE_SHOWN, 1, 0, 0);
+    run(0.3);
+    press(VB_PLAY, 0);
+    run(0.3);
+    for (pg = 0; pg < 7; pg++) {
+        put(Q_PAGE, 0, 1, TAB_PG[pg]);
+        if (k)
+            vibe_wasm_event(VIBE_EV_KEY, 1, 1, 0.8f, 0);
+        for (y = 2; y < STG_H; y += 13)
+            for (x = 3 + y % 5; x < STG_W; x += 37) {
+                stage(VIBE_STAGE_DOWN, x, y, 0);
+                if (n % 7 == 0)
+                    block();
+                if (k && n % 11 == 0)
+                    put(Q_PICK, 0, 1, 1);
+                vibe_wasm_stage_draw();
+                if (n % 5 == 0)
+                    wheel(n % 2 ? 1.0f : -1.0f);
+                stage(VIBE_STAGE_UP, x, y, 0);
+                if (n % 7 == 3)
+                    block();
+                n++;
+            }
+        if (k)
+            vibe_wasm_event(VIBE_EV_KEY, 1, 0, 0, 0);
+        run(0.05);
+    }
+    run(0.3);
+    CHECK(pl_keys == 0u && pk_k.pads == 0, "%d places of the stage pressed, on seven pages%s: each picture drawn, all let go", n, k ? ", a key held" : "");
+}
+
 /* ---- push: encoders 1-4 as buttons ---- */
 static void push(int k)                  /* as the hosts send it: down and up at once; not taken by the firmware
                                           * (vibe_extras_own), 1-4 are pads 1-4 and A and B nothing */
@@ -1133,11 +1391,19 @@ int main(int argc, char **argv)
         case_xypad();
     } else if (!strcmp(c, "push")) {
         case_push();
+    } else if (!strcmp(c, "scenes")) {
+        case_scenes();
+    } else if (!strcmp(c, "arrows")) {
+        case_arrows();
+    } else if (!strcmp(c, "ab")) {
+        case_ab();
+    } else if (!strcmp(c, "mouse") && argc > 2) {
+        case_mouse(!strcmp(argv[2], "held"));
     } else if (!strcmp(c, "first") && argc > 2) {
         first_stage = !strcmp(argv[2], "stage");
         case_first();
     } else {
-        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push | first <screen or stage>\n");
+        fprintf(stderr, "usage: host_test rate <Hz> <block> | clock <BPM> [<Hz> <block>] | files | quiet | undo | clkin <BPM> | clktap | gate | link | stop | daw | bankkits | xypad | push | scenes | arrows | ab | mouse <free or held> | first <screen or stage>\n");
         return 2;
     }
     return fails != 0;

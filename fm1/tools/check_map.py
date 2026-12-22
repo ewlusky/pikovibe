@@ -373,6 +373,9 @@ def check(text, app, engine, doc):
                 bad("scene %d: key %d (%s) has no setting %d" % (sc + 1, k + 1, f["name"] if f else "?", slot + 1))
             elif not st[0]["lo"] <= v <= st[0]["hi"]:
                 bad("scene %d: key %d's %s %s at %d is outside %d..%d" % (sc + 1, k + 1, f["name"], st[0]["name"], v, st[0]["lo"], st[0]["hi"]))
+        elif what == "P_LOCKS":                              # the keys locked on from the start, a bit a key
+            if not 0 < v < 1 << nkeys:
+                bad("scene %d locks keys (%d) that are not there" % (sc + 1, v))
         elif what not in by_param:
             bad("scene %d sets %s, which is no setting" % (sc + 1, what))
         elif not by_param[what]["lo"] <= v <= by_param[what]["hi"]:

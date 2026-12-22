@@ -2,8 +2,9 @@
 # wipes it; and the picture for the page (docs/screen.png).
 wait 700
 master 4096
-# scene 7 (RUSH: the Amen's B at 174, the ghost at 50): two bars are 2759 ms
+# scene 7 (RUSH: the Amen's B at 174, the ghost at 50, SUB locked on: 64): two bars are 2759 ms
 turn PRESET 6
+expect v.locks 64
 tap PLAY
 wait 3300
 expect tape 0
@@ -46,7 +47,7 @@ wait 1400
 key w9 down 115
 wait 60
 expect tape 2
-expect v.locks 128
+expect v.locks 192
 expect key_slice 9
 shot screen.png
 key w9 up

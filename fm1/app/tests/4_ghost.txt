@@ -68,6 +68,8 @@ expect scene 12
 wait 4200
 expect v.GHOST 85
 expect v.TEMPO 180
+# (its third key, ROULETTE, is locked on from the start: 4)
+expect v.locks 4
 expect dirty 0
 wav mash.wav
 wait 6000
@@ -90,7 +92,7 @@ wait 40
 tap SEQ
 turn K1 -20
 wait 40
-expect v.locks 32
+expect v.locks 36
 expect v.lock10 2
 expect v.key6 18
 expect keep 1
@@ -102,7 +104,7 @@ expect steps <2
 release HOME
 wait 40
 expect keep 0
-expect v.locks 0
+expect v.locks 4
 expect v.odds 0
 expect v.key6 17
 expect v.GHOST 85

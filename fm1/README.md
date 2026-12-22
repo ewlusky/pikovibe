@@ -334,17 +334,17 @@ Left to right. The first eight keys feel pressure; the last three are switches.
 | Scene | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 1 AMEN | ROLL | BEND | STOP | SCRATCH | STRETCH | SWEEP | CRUSH | COMB | ECHO | VERB | REVERSE |
-| 2 THINK | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | COMB | ECHO | VERB | REVERSE |
+| 2 THINK | ROLL | BOUNCE | BEND | STOP | TRIPLET | SWEEP | PHASE | SWAP | ECHO | VERB | REVERSE |
 | 3 HERO | ROLL | TRIPLET | BEND | STOP | OCTAVE | SWEEP | CRUSH | PUMP | ECHO | VERB | KILL |
-| 4 SCORPIO | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | FUZZ | ECHO | VERB | KILL |
+| 4 SCORPIO | ROLL | TRIPLET | BEND | SCRATCH | WAH | VOWEL | FLANGE | ACCENT | ECHO | VERB | KILL |
 | 5 RJPASIN | ROLL | JAM | CHAOS | STOP | SCRATCH | STRETCH | CRUSH | CHOP | ECHO | VERB | REVERSE |
 | 6 BUMP | ROLL | HALF | BEND | STOP | STRETCH | SWEEP | OCTAVE | NOISE | ECHO | VERB | BUILD |
-| 7 RUSH | ROLL | ROLL | LIFE | TRIPLET | SCRATCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
+| 7 RUSH | ROLL | ROLL | LIFE | TRIPLET | SCRATCH | CRUSH | SUB | CHOP | ECHO | BUILD | REVERSE |
 | 8 WARP | ROLL | CHAOS | STRETCH | SCRATCH | FM | VOWEL | CRUSH | RING | ECHO | VERB | REVERSE |
 | 9 SWUNG | ROLL | EUCLID | BEND | STOP | WAH | SWEEP | UNISON | PUMP | ECHO | VERB | HALF |
 | 10 WIDE | ROLL | HALF | BEND | STOP | WOW | WAH | PHASE | PAN | ECHO | VERB | REVERSE |
 | 11 DUB | ROLL | HALF | BEND | STOP | SWEEP | PHASE | FLANGE | COMB | ECHO | VERB | KILL |
-| 12 MASH | ROLL | JAM | WALK | SCRATCH | STRETCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
+| 12 MASH | ROLL | JAM | ROULETTE | SCRATCH | STRETCH | CRUSH | RING | CHOP | ECHO | BUILD | REVERSE |
 | 13 TAPE | ROLL | HALF | BEND | STOP | SCRATCH | STRETCH | WOW | FLANGE | ECHO | VERB | REVERSE |
 | 14 GLITCH | ROLL | MARKOV | LIFE | SCRATCH | CRUSH | FM | RING | CHOP | ECHO | KILL | REVERSE |
 | 15 HALF | ROLL | TRIPLET | BEND | STOP | STRETCH | SWEEP | FUZZ | OCTAVE | ECHO | VERB | REVERSE |
@@ -391,17 +391,17 @@ throw the changes away.
 | | Scene | What it is |
 |---|---|---|
 | 1 | AMEN | the AMEN kit at 165, a little ghost |
-| 2 | THINK | the Think break at 113, the shouts and the tambourine left in, a little worn; BOUNCE and TRIPLET on the keys; the kit has no fill, so every four bars the ghost goes all in for half a bar |
+| 2 | THINK | the Think break at 113, the shouts and the tambourine left in, a little worn; BOUNCE, TRIPLET and SWAP (one drum from another kit) on the keys; the kit has no fill, so every four bars the ghost goes all in for half a bar |
 | 3 | HERO | the chip song over a live break at 160, driven; TRIPLET, OCTAVE, CRUSH, PUMP and KILL; a fill every four bars and then the next part: left alone it plays the song through |
-| 4 | SCORPIO | the band at 119, worn and warm; WAH, VOWEL, FLANGE, FUZZ, KILL; the ghost's hits as a hand's (HUMAN 40), a fill every four bars |
+| 4 | SCORPIO | the band at 119, worn and warm; WAH, VOWEL, FLANGE, ACCENT, KILL; the ghost's hits as a hand's (HUMAN 40), a fill every four bars |
 | 5 | RJPASIN | RJPasin's guitars over a rolling break at 170, the chords moving from A to D; JAM, CHAOS, STRETCH, CRUSH, CHOP: the ghost in glitches, and a fill every four bars into the next part |
 | 6 | BUMP | late-night jazz on vinyl at 97: upright bass, then the piano, the keys, the trumpet and the guitar over a slowed break; OCTAVE, NOISE and BUILD; every eight bars a fill and then the next part: left alone it plays on as a song |
-| 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), LIFE, RING, CHOP and BUILD; a pattern that moves on fast (DRIFT 60) |
+| 7 | RUSH | the AMEN's B at 174, two ROLL keys (sixteenths, sixteenth triplets), LIFE, CHOP and BUILD, and SUB locked on: a sine under every kick; a pattern that moves on fast (DRIFT 60) |
 | 8 | WARP | FATED's B at 186, the game tune bent in time and coloured by the ghost; CHAOS, FM, VOWEL, RING |
 | 9 | SWUNG | BUMP's C at 100, the trumpet, swung; EUCLID, WAH, UNISON, PUMP, HALF; HUMAN 60, and a fill at the end of six in ten of its four bars |
 | 10 | WIDE | SCORPIO's C at 112, the whole band, wide and worn; WOW, WAH, PHASE, PAN |
 | 11 | DUB | KENSHIN at 125: the jazz guitar and its break in echoes; PHASE, FLANGE, COMB, KILL |
-| 12 | MASH | HERO at 180, the ghost nearly all in; JAM, WALK, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and another part |
+| 12 | MASH | HERO at 180, every other bar another kit's groove (ROULETTE locked on), the ghost nearly all in; JAM, RING, CHOP, BUILD; nothing comes back (DRIFT 100), and every second bar may end in a short fill and another part |
 | 13 | TAPE | SCORPIO's B at 119, the band in bends, brakes and scratches; WOW and FLANGE; a phrase of sixteen bars |
 | 14 | GLITCH | the AMEN's C at 160: grains and crushed rolls; MARKOV, LIFE, FM, RING, CHOP, KILL; PATTERN 14 with DRIFT at 0: two bars the dice wrote once, the same at every PLAY |
 | 15 | HALF | the AMEN at 84, half speed and an octave down; FUZZ and OCTAVE |
