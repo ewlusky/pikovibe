@@ -698,25 +698,46 @@ static void head_speeds(head_t *h)
  * away over LENGTH. It goes in under the break, so the colours, the echo and the room have it too. A kick played
  * backwards (REVERSE) has no hit at its start, so it starts none. sb_kick marks it; sub_run plays it from the piece of
  * the block in which it was marked, so it lands with the kick to the sample. */
-static float sb_ph, sb_a, sb_at, sb_pe, sb_amp;  /* phase (turns), level, the level it goes after, the drop, the kick's */
+static float sb_ph, sb_a, sb_at, sb_pe, sb_amp;  /* phase (turns), level, the level it goes after, the drop, the kick's by SUB's depth */
 static uint8_t sb_go;
 static int lock_now(int k);
-/* An effect that acts at the step (SUB, ACCENT) asks the keys as they are at this step, as rule_pick does: fx_on is
- * keys_update's, which hears of a part lock's beat, the ghost's press and a kept pattern's a block later, so the first
- * step of a locked beat would be missed and the first after it taken. */
-static __attribute__((noinline)) int fx_step(int fx)       /* (one copy: it is asked from three places, and flash is short) */
+/* An effect that acts at the step (SUB, ACCENT) asks the keys as they are at this step, as rule_pick does: fx_on and
+ * fx_x are keys_update's, which hears of a part lock's beat, the ghost's press and a kept pattern's a block later, so
+ * the first step of a locked beat would be missed and the first after it taken. fx_step gives the effect's depth as
+ * keys_update will reckon it (the deepest of its keys), or less than 0 when no key has it on. */
+static __attribute__((noinline)) float fx_step(int fx)     /* (one copy: it is asked from three places, and flash is short) */
 {
+    float best = -1.0f, x0 = (float)pv_fx[fx].x0 * 0.01f;
     int k;
-    for (k = 0; k < PV_NKEYS; k++)
-        if (key_fx[k] == fx && (key_held[k] || lock_now(k) || key_gh[k]))
-            return 1;
-    return 0;
+    for (k = 0; k < PV_NKEYS; k++) {
+        float x = x0;
+        if (key_fx[k] != fx)
+            continue;
+        if (key_held[k]) {
+            uint8_t pr = pv_press[k];
+            if (pr != PV_NOPRESS && k < PV_PRESS_KEYS) {
+                x = (float)(pr > 127 ? 127 : pr) * (1.0f / 127.0f);
+                if (pv_fx[fx].floor)
+                    x = 0.25f + 0.75f * x;
+            }
+        } else if (!lock_now(k)) {
+            if (!key_gh[k])
+                continue;
+            x = 0.0f;                                      /* (the ghost's alone: its own depth, just below) */
+        }
+        if (key_gh[k] && key_ghx[k] > x)
+            x = key_ghx[k];
+        if (x > best)
+            best = x;
+    }
+    return best;
 }
 static inline void sb_kick(const pv_brk_t *b, int s, float amp)
 {
-    if (b->kind[s & (PV_NSL - 1)] == PV_KIND_KICK && !rev_now && fx_step(FX_SUB)) {
+    float d;
+    if (b->kind[s & (PV_NSL - 1)] == PV_KIND_KICK && !rev_now && (d = fx_step(FX_SUB)) >= 0.0f) {
         sb_go = 1;
-        sb_amp = amp;
+        sb_amp = amp * d;                                  /* (the kick's level and SUB's depth at this step) */
     }
 }
 static void sub_run(float *l, float *r, int n)
@@ -724,11 +745,10 @@ static void sub_run(float *l, float *r, int n)
     float ph = sb_ph, a = sb_a, at = sb_at, pe = sb_pe, f0, fd, kd, kp, ka, len, drop;
     int i;
     if (sb_go) {
-        float d = fx_on[FX_SUB] ? fx_x[FX_SUB] : (float)pv_fx[FX_SUB].x0 * 0.01f;   /* (a lock's first step: all of it) */
         sb_go = 0;
         if (a < 1e-4f)
             ph = 0.0f;                                     /* from silence: from the sine's zero, no click */
-        at = d * sb_amp * 0.3f;                           /* (some 4 dB under the break, on the Amen) */
+        at = sb_amp * 0.3f;                                /* (some 4 dB under the break, on the Amen) */
         pe = 1.0f;
     }
     if (at < 1e-5f && a < 1e-5f) {
@@ -1824,9 +1844,14 @@ static void accent_step(uint32_t st, int slice)
     const pv_brk_t *b = brk_at(cur_brk);
     int which = fint(FX_ACCENT, 1) & 3, hits = fint(FX_ACCENT, 2), n = 0, on = 0;
     uint32_t lane = dice_lane(rng_seed, 0x41434E54u), me = dice_u16(lane, 0u, st & 15u), k, bit = 1u << (st & 15u);
-    if (!fx_step(FX_ACCENT)) {
+    float d = fx_step(FX_ACCENT);
+    if (d < 0.0f) {
         ac_mask = 0;
         return;
+    }
+    if (!fx_on[FX_ACCENT]) {                               /* a lock's, the ghost's or a kept pattern's first step: its */
+        fx_on[FX_ACCENT] = 1;                              /* depth is there from the hit on (as keys_update has it a */
+        fx_x[FX_ACCENT] = fx_xs[FX_ACCENT] = d;            /* block later, and would ease it in over the hit) */
     }
     if (ac_cand(which, b, slice, st)) {                    /* ranked among the steps that may be */
         for (k = 0; k < 16u; k++)
