@@ -50,17 +50,17 @@ static struct {
 #define PK_K(a, b, c, d, e, f, g, h, i, j, k) {FX_##a, FX_##b, FX_##c, FX_##d, FX_##e, FX_##f, FX_##g, FX_##h, FX_##i, FX_##j, FX_##k}
 static const uint8_t PK_LAYOUT[PV_SCENES][PV_NKEYS] = {
     /*  1 AMEN    */ PK_K(ROLL, BEND, STOP, SCRATCH, STRETCH, SWEEP, CRUSH, COMB, ECHO, VERB, REVERSE),
-    /*  2 THINK   */ PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET, SWEEP, PHASE, COMB, ECHO, VERB, REVERSE),
+    /*  2 THINK   */ PK_K(ROLL, BOUNCE, BEND, STOP, TRIPLET, SWEEP, PHASE, SWAP, ECHO, VERB, REVERSE),
     /*  3 HERO    */ PK_K(ROLL, TRIPLET, BEND, STOP, OCTAVE, SWEEP, CRUSH, PUMP, ECHO, VERB, KILL),
-    /*  4 SCORPIO */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, FUZZ, ECHO, VERB, KILL),
+    /*  4 SCORPIO */ PK_K(ROLL, TRIPLET, BEND, SCRATCH, WAH, VOWEL, FLANGE, ACCENT, ECHO, VERB, KILL),
     /*  5 RJPASIN */ PK_K(ROLL, JAM, CHAOS, STOP, SCRATCH, STRETCH, CRUSH, CHOP, ECHO, VERB, REVERSE),
     /*  6 BUMP    */ PK_K(ROLL, HALF, BEND, STOP, STRETCH, SWEEP, OCTAVE, NOISE, ECHO, VERB, BUILD),
-    /*  7 RUSH    */ PK_K(ROLL, ROLL, LIFE, TRIPLET, SCRATCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
+    /*  7 RUSH    */ PK_K(ROLL, ROLL, LIFE, TRIPLET, SCRATCH, CRUSH, SUB, CHOP, ECHO, BUILD, REVERSE),
     /*  8 WARP    */ PK_K(ROLL, CHAOS, STRETCH, SCRATCH, FM, VOWEL, CRUSH, RING, ECHO, VERB, REVERSE),
     /*  9 SWUNG   */ PK_K(ROLL, EUCLID, BEND, STOP, WAH, SWEEP, UNISON, PUMP, ECHO, VERB, HALF),
     /* 10 WIDE    */ PK_K(ROLL, HALF, BEND, STOP, WOW, WAH, PHASE, PAN, ECHO, VERB, REVERSE),
     /* 11 DUB     */ PK_K(ROLL, HALF, BEND, STOP, SWEEP, PHASE, FLANGE, COMB, ECHO, VERB, KILL),
-    /* 12 MASH    */ PK_K(ROLL, JAM, WALK, SCRATCH, STRETCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
+    /* 12 MASH    */ PK_K(ROLL, JAM, ROULETTE, SCRATCH, STRETCH, CRUSH, RING, CHOP, ECHO, BUILD, REVERSE),
     /* 13 TAPE    */ PK_K(ROLL, HALF, BEND, STOP, SCRATCH, STRETCH, WOW, FLANGE, ECHO, VERB, REVERSE),
     /* 14 GLITCH  */ PK_K(ROLL, MARKOV, LIFE, SCRATCH, CRUSH, FM, RING, CHOP, ECHO, KILL, REVERSE),
     /* 15 HALF    */ PK_K(ROLL, TRIPLET, BEND, STOP, STRETCH, SWEEP, FUZZ, OCTAVE, ECHO, VERB, REVERSE),
@@ -90,9 +90,10 @@ static const struct {
      * that goes on by itself */
     {5, P_KIT, 5}, {5, P_TEMPO, 97}, {5, P_GHOST, 20}, {5, P_CUTS, 40}, {5, P_COLORS, 45}, {5, P_AGE, 30},
     {5, P_KEYP(9, 0), 80}, {5, P_FEVERY, 3}, {5, P_FTHEN, 1},
-    /* 7 RUSH: the Amen's B, fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second */
+    /* 7 RUSH: the Amen's B, fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second; a
+     * sub under every kick (SUB locked on: a bit a key, 64 the seventh) */
     {6, P_SECT, 1}, {6, P_TEMPO, 174}, {6, P_GHOST, 50}, {6, P_CUTS, 50}, {6, P_ROLLS, 80}, {6, P_COLORS, 45},
-    {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7}, {6, P_DRIFT, 60}, {6, P_HUMAN, 30},
+    {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7}, {6, P_DRIFT, 60}, {6, P_HUMAN, 30}, {6, P_LOCKS, 64},
     /* 8 WARP: FATED's B, the game tune in warps and colours */
     {7, P_KIT, 6}, {7, P_SECT, 1}, {7, P_TEMPO, 186}, {7, P_GHOST, 65}, {7, P_WARPS, 60}, {7, P_COLORS, 55},
     {7, P_KEYP(6, 0), 75}, {7, P_KEYP(2, 0), 70},
@@ -105,11 +106,12 @@ static const struct {
     /* 11 DUB: KENSHIN's jazz guitar in echoes, over its break */
     {10, P_KIT, 7}, {10, P_TEMPO, 125}, {10, P_GHOST, 35}, {10, P_COLORS, 85}, {10, P_WARPS, 15}, {10, P_FILTER, -10},
     {10, P_KEYP(8, 0), 3}, {10, P_KEYP(8, 1), 75}, {10, P_KEYP(8, 2), -30}, {10, P_KEYP(9, 0), 75},
-    /* 12 MASH: HERO's chip song, faster, the ghost nearly all in, its other parts jammed in more often than not;
-     * nothing comes back (DRIFT 100), and every second bar may end in a short fill and another part */
+    /* 12 MASH: HERO's chip song, faster, and every other bar another kit's groove (ROULETTE locked on, 4 the third
+     * key), the ghost nearly all in, the song's other parts jammed in more often than not; nothing comes back (DRIFT
+     * 100), and every second bar may end in a short fill and another part */
     {11, P_KIT, 2}, {11, P_TEMPO, 180}, {11, P_GHOST, 85}, {11, P_CUTS, 90}, {11, P_ROLLS, 70},
     {11, P_WARPS, 50}, {11, P_COLORS, 40}, {11, P_KEYP(1, 0), 60},
-    {11, P_DRIFT, 100}, {11, P_FEVERY, 1}, {11, P_FCHANCE, 50}, {11, P_FSIZE, 0}, {11, P_FTHEN, 2},
+    {11, P_DRIFT, 100}, {11, P_FEVERY, 1}, {11, P_FCHANCE, 50}, {11, P_FSIZE, 0}, {11, P_FTHEN, 2}, {11, P_LOCKS, 4},
     /* 13 TAPE: SCORPIO's B, the band in bends, brakes and scratches */
     {12, P_KIT, 3}, {12, P_SECT, 1}, {12, P_TEMPO, 119}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20},
     {12, P_WARPS, 90}, {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55}, {12, P_PHRASE, 3},
@@ -784,7 +786,11 @@ static void pk_scene(int n)              /* scene n: on the next bar while it pl
     pk_s.cur = (uint8_t)n;
     pk_ab.on = 0;                                    /* (A/B was the last scene's) */
     pv_ev_scene(pk_s.scn[n], !pk_ui.run);
+#ifdef PK_HOST_CLOCK
+    vb_scene_say(n);                                 /* (the VIBE has the room for its name: main.c) */
+#else
     pk_say_num("SCENE", pk_ui.run ? "NEXT BAR" : "", n + 1);
+#endif
 }
 
 static void pk_save(void)                /* the settings as they are become the scene (it plays on: the erase is sliced) */
@@ -863,7 +869,13 @@ static void pk_tap(uint32_t now)         /* tap tempo: the mean of the last gaps
 }
 
 /* ------------------------------------------------------- A/B, NEW and VARY --- */
-#ifndef PK_HOST_CLOCK                    /* (the FM-1's: the VIBE's SAVE and LFO are as in its 2.6) */
+#ifdef PK_HOST_CLOCK                     /* (the VIBE: SAVE is its F2, and says A/B) */
+#define PK_BACK_A "F2: BACK TO A"
+#define PK_BACK_A2 PK_BACK_A
+#else
+#define PK_BACK_A "SAVE: BACK TO A"
+#define PK_BACK_A2 "SAVE AGAIN: BACK TO A"
+#endif
 static void pk_ab_take(int slot)         /* what plays now, kept as A (0) or B (1) */
 {
     int i, p = pv_dice_next(&pk_ab.d[slot]);         /* (dice on their way, NEW's or the other one's under KEEP, are */
@@ -897,7 +909,7 @@ static void pk_ab_tap(void)              /* SAVE tapped: A kept, or the other on
         return;                                      /* on the one that comes back) */
     }
     if (pk_ab_first()) {
-        app_say("A KEPT", "SAVE AGAIN: BACK TO A");
+        app_say("A KEPT", PK_BACK_A2);
         return;
     }
     pk_ab_take(pk_ab.cur);
@@ -931,7 +943,7 @@ static void pk_dice_new(void)            /* NEW: a pattern of its own, from its 
         pv_ev_dice(&d, -1);
     }
     pk_ui.pat_kept = (uint8_t)!pk_ui.run;
-    pk_say_num("NEW DICE", first ? "SAVE: BACK TO A" : pk_when(), n);
+    pk_say_num("NEW DICE", first ? PK_BACK_A : pk_when(), n);
 }
 
 static void pk_dice_vary(void)           /* VARY: these two bars and the part locks rolled again, on the next bar */
@@ -943,9 +955,8 @@ static void pk_dice_vary(void)           /* VARY: these two bars and the part lo
     }
     first = pk_ab_first();
     pv_ev_vary();
-    app_say("VARY", first ? "SAVE: BACK TO A" : pk_when());
+    app_say("VARY", first ? PK_BACK_A : pk_when());
 }
-#endif
 
 /* ---------------------------------------------------------------- actions --- */
 /* what a button does (pv_map.h PV_BUTTONS says which button): on 1 a press, a hold beginning or a long hold reached;
@@ -1043,11 +1054,7 @@ static void pk_act(int a, int on, uint32_t now)
             pk_save();
         break;
     case A_AB:
-#ifdef PK_HOST_CLOCK
-        app_say("SAVE", "HOLD IT");                  /* (the VIBE: SAVE is its hold alone, as in its 2.6) */
-#else
         pk_ab_tap();
-#endif
         break;
     case A_RESAMPLE:                                 /* GLO held: the tape's loop, a groove of the kit TAPE */
 #ifdef PK_HOST_CLOCK
@@ -1057,17 +1064,17 @@ static void pk_act(int a, int on, uint32_t now)
 #endif
         break;
     case A_DICE:                                     /* LFO held: VARY; on the DICE page, NEW */
-#ifndef PK_HOST_CLOCK
         pk_ui.page = pk_ui.page_was;                 /* (its press turned the page: back to the one it was) */
         if (pv_scene_pending()) {                    /* (a scene on its way: A would be kept from the one that goes) */
             app_say("DICE", "AFTER THE BAR");
             break;
         }
+#ifndef PK_HOST_CLOCK                                /* (the VIBE: VARY on every page, new dice are its F5's) */
         if (pk_ui.page == PG_DICE)
             pk_dice_new();
         else
-            pk_dice_vary();
 #endif
+            pk_dice_vary();
         break;
     case A_PG_PLAY:
         pk_ui.page = PG_PLAY;
@@ -2036,13 +2043,11 @@ static void pk_draw_tape(int all)
 
 /* the two lines at the foot: the kit, its grooves (the one that plays lit; FILL while a fill does) and the scene; then
  * a hint for what is on, and the load */
-#ifdef PK_HOST_CLOCK                     /* (the VIBE's LFO has no hold: its hints are its 2.6's) */
-#define PK_HINT_PART "PART LOCK. PLAY: NEW DICE"
-#define PK_HINT_GHOST "LFO AGAIN: THE DICE PAGE"
-#define PK_HINT_DICE (pv_val[P_PATTERN] ? "K1 LEFT: NEW DICE EVERY PLAY" : "K1 RIGHT KEEPS THESE DICE")
-#else
 #define PK_HINT_PART "PART LOCK. HOLD LFO: VARY"
 #define PK_HINT_GHOST "LFO AGAIN: DICE. HOLD: VARY"
+#ifdef PK_HOST_CLOCK                     /* (the VIBE's LFO held is VARY here too) */
+#define PK_HINT_DICE (pv_val[P_PATTERN] ? "K1 LEFT: NEW DICE EVERY PLAY" : "HOLD LFO: VARY. K1 KEEPS IT")
+#else
 #define PK_HINT_DICE (pv_val[P_PATTERN] ? "HOLD LFO: ANOTHER NUMBER" : "HOLD LFO: NEW. K1 KEEPS IT")
 #endif
 static void pk_draw_status(uint32_t now, int all)

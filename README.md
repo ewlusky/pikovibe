@@ -7,29 +7,42 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.6.2** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
-  [Playground](https://play.thefirmwarehub.com/?fw=pikovibe-vibe), where this link opens it ready to play. This page.
-- **PIKOVIBE for the FM-1, 4.2.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
+- **PIKOVIBE for the VIBE FM, 2.7** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+  [Playground](https://play.thefirmwarehub.com/?fw=pikovibe-vibe), where this link opens the latest
+  [release](https://github.com/ewlusky/pikovibe/releases) ready to play. This page.
+- **PIKOVIBE for the FM-1, 4.4** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
-![PIKOVIBE 2.6 on the VIBE FM: the stage, with STRETCH played as an XY pad](docs/stage-xy.png)
+![PIKOVIBE 2.7 on the VIBE FM: the stage. RUSH plays with its SUB locked on, the ghost holds ROLL and CHOP, and the line under the scenes says what MASH is](docs/stage.png)
 
 Watch: [docs/pikovibe-in-60-seconds.mp4](docs/pikovibe-in-60-seconds.mp4) (58 s, sound and picture straight from the
 firmware, VIBE 2.6.0, no pads touched: PLAY, the ghost turned up, the effect keys, the stage's XY pad, a fill and the
 grooves, three kits, a LIVE take of a synthesised guitar on the input, the dice with UNDO, and KEEP).
 
-Inside: thirty-eight punch-in effects, any of them on any key, each with three settings you can hear from one end
-to the other and a lock of its own; nine recorded kits with grooves A to D and a fill the band plays into; the ghost's
-dice (a PATTERN with a number, DRIFT, PHRASE, HUMAN), six rules that play by chance and come round again, and UNDO;
-a fill that can come by itself; sixteen scenes; and a tape that grabs the last bars. Around it is what only the VIBE
+Inside: forty-two punch-in effects, any of them on any key, each with three settings you can hear from one end
+to the other and a lock of its own; nine recorded kits with grooves A to D and a fill the band plays into; sixteen
+scenes by name; the ghost's dice (a PATTERN with a number, DRIFT, PHRASE, HUMAN), rules that play by chance and come
+round again, UNDO, VARY and A/B; a fill that can come by itself; and a tape that grabs the last bars. Around it is what only the VIBE
 has: the big screen to touch, sixteen pads, the audio input (LIVE), banks and loops from a card, a stick, a folder or
 a drop, the stage, MIDI out, the DAW's parameters, and GATE, CV and CLK IN for a modular.
 
-**New in 2.6:** every effect key on the stage is an XY pad. Hold a key and drag: sideways turns its first setting,
-up and down its second, a square over the groove shows where they stand, and when you let go the effect ends with its
-settings kept. 2.6 also mends three things a review found; the sound is bit for bit 2.5.1's. **2.6.1:** push one of
-encoders 1 to 4 (on the web player: click the knob) and its value goes back to the scene's; push it again and yours is
-back. **2.6.2:** opens with a big PLAY on the groove, there until the break has run once. What changed in every version is in [Version history](#version-history) at the end.
+**New in 2.7:**
+
+- **The scenes by name.** The stage shows all sixteen in a row: click one and it comes in on the next bar, with a line
+  that says what is in it. Hold the mouse and slide along the names to read about the others first.
+- **All forty-two effects by the mouse.** Two arrows on every effect key put the next one, or the one before, on it.
+- **Four new effects**, from the FM-1 edition: **SUB**, a sine under every kick; **ACCENT**, steps thrown loud, dark or
+  into the echo; **ROULETTE**, two breaks turn and turn about; **SWAP**, one drum from another kit. RUSH starts with SUB
+  on, MASH with ROULETTE.
+- **A/B.** Tap F2 (or A/B on the stage): what plays is kept as A and you go on with B; each tap after it brings the
+  other one back on the next bar, with every setting, the keys and the dice.
+- **VARY.** Hold K3 (or click VARY): only the two bars that play are rolled again. F2 brings the ones before back.
+- **The ghost learns from you**: while no PATTERN is kept it picks up where you jump, when, and which effect keys you
+  use, and plays more like you the more you play.
+- **A line that explains**: press anything on the stage and the line under the effect keys says what it is and what a
+  click, a hold, a drag or the wheel does there. After the first PLAY it says what to try next.
+
+What changed in every version is in [Version history](#version-history) at the end.
 
 **On one page:** every control is in [docs/cheatsheet.md](docs/cheatsheet.md).
 
@@ -40,7 +53,7 @@ back. **2.6.2:** opens with a big PLAY on the groove, there until the break has 
    effects. Or touch a slice or an effect on the screen.
 3. **Encoder 1** is GHOST: turn it up and the ghost joins in.
 4. **OCT +** and **OCT -** step through the kit's grooves A to D. Hold **K4** for the fill.
-5. **A** changes the kit, **B** the scene. Both land on the beat, with no gap.
+5. **A** changes the kit, **B** the scene (on the stage: click its name). Both land on the beat, with no gap.
 6. **F3 LIVE**, then play something into the input: the next two bars become a kit of their own, cut on their hits.
    **SHIFT + F3** plays two more bars over it.
 7. Hold **K5** for PLAIN (the ghost rests), **K6** to KEEP four, eight or two bars going round.
@@ -55,9 +68,9 @@ back. **2.6.2:** opens with a big PLAY on the groove, there until the break has 
 | The audio input | LIVE: two bars of what you play become a kit, OVERDUB grows it; THRU puts it through the effects and the tape |
 | Seven encoders, four with rings | the four values of the page (their rings show them), the kit, the scene, the tempo |
 | Media: card, stick, folder, drop | another bank, loops into LIVE |
-| The stage (Playground, plugin) | the whole instrument in 960 × 540 to click, drag, scroll and touch; each effect key is an XY pad |
+| The stage (Playground, plugin) | the whole instrument in 960 × 540 to click, drag, scroll and touch; the scenes by name; each effect key is an XY pad; a line explains what you press |
 | MIDI out | every slice as a drum note on channel 10, START, STOP and the clock |
-| The DAW and the Editor | thirty parameters on cards, four buttons |
+| The DAW and the Editor | thirty parameters on cards, seven buttons |
 | The DAW or a MIDI clock | the tempo, start and stop follow it, and each bar line pulls the steps to it (SYNC) |
 | CV OUT, GATE OUT, CLK IN | the kicks to a modular (gate a sixteenth, CV the accent); a clock of sixteenths leads the tempo and the bar |
 | VIBE FM Link | an FM-1 shows PIKOVIBE's FM-1 screen and plays it with its knobs and keys |
@@ -77,6 +90,7 @@ back. **2.6.2:** opens with a big PLAY on the groove, there until the break has 
 | A / B | the kit / the scene |
 | OCT - / OCT + | the groove: A, B, C, D |
 | K1 K2 K3 | the SLICE, FEEL and GHOST pages (K3 again: DICE) |
+| K3 held | VARY: the two bars that play are rolled again from the next bar, the rest of the pattern stays; F2 brings the ones before back |
 | K4 | FILL while held; its four values are the FILL page |
 | K5 / K6 | let every lock go / KEEP the last two bars going round |
 | K5 held / K6 held | PLAIN: the ghost rests, your hands alone (again: back) / KEEP four bars, then eight, then two |
@@ -85,7 +99,8 @@ back. **2.6.2:** opens with a big PLAY on the groove, there until the break has 
 | PLAY / STOP | start (new dice) and stop; STOP while stopped lets go of everything |
 | REC | the tape: grab the last bars, again for a layer; hold to wipe |
 | RETURN | the PLAY page; hold: back to the scene as saved |
-| F1 / F2 | the TAPE page / hold: save the scene |
+| F1 | the TAPE page |
+| F2 A/B SAVE | tap: what plays is kept as A and you go on with B; each tap after it brings the other one back on the next bar, settings, keys and dice. Hold: save the scene |
 | F3 LIVE | the next two bars of the input become the LIVE kit; with SHIFT (OVERDUB) they go over it |
 | F4 PADS | pads: slices or effects |
 | F5 DICE | new dice now (unless the DICE page's PATTERN names one); with SHIFT (UNDO) the dice before, up to sixteen back |
@@ -116,26 +131,32 @@ the tab line names its effect and says what it does. Then the four values, and t
 The Playground and the plugin open on the stage, in the device's place (the device is one key away: STAGE or Esc).
 Each part of it is one of the VIBE's own controls, and says which under it:
 
-![The stage of PIKOVIBE 2.4: ECHO held, the ghost's ROLL and REVERSE in pink](docs/stage.png)
-
-- **The kit** (encoder A): the arrows step through the kits; drag the name up or down, or scroll on it.
+- **The kit** (encoder A): the arrows step through the kits; drag the name up or down, or click it and scroll.
 - **The grooves A to D** (SHIFT + pads 13 to 16; OCT - and OCT + step through them) and **FILL** (K4, held: the fill
   plays while the mouse is down).
-- **The tempo** (DATA): drag or scroll.
+- **The tempo** (DATA): drag it, or click it and scroll.
+- **The scenes** (encoder B): the sixteen by name. A click goes to one, on the next bar while it plays. The line under
+  them says what is in the one that plays (a dot on it: changes not saved). Press and slide along the names and it reads
+  each out; it goes to the one you let go on, and to none if you let go beside the row. A scene you have saved with another kit, groove or tempo goes by its kit's name.
 - **The groove**, the sixteen slices (pads 1 to 16, the white keys): click one, hold it, or drag across them.
 - **The effect keys** (the black keys, SHIFT + pads 1 to 11): hold one to play it, and scroll while it is held to lock
   it (encoder 4, as on the device). Its picture moves while it sounds. Drag a held key and it is an **XY pad**:
   sideways turns the effect's first setting (encoder 1), up and down its second (encoder 2), a square over the groove
   shows them, and they stay where you leave them when you let go. A hand that only holds the key turns nothing (it
   must move a little first), and with two keys held the pad turns the last one pressed, as the encoders do.
+  **The arrows** in a key's lower corners put the next of the forty-two effects on it, or the one before (DATA with the
+  key held, on the device); after a click on one the wheel goes on through them.
 
-![The XY pad: STRETCH held and dragged right and up, AMOUNT 95 and GRAIN 67](docs/stage-xy.png)
-- **The pages** (MENU ◀ ▶) and **the four values** (encoders 1 to 4): drag up or down, or scroll. While an effect key
+![The XY pad: STRETCH held and dragged right and up, AMOUNT 78 and GRAIN 68](docs/stage-xy.png)
+
+- **The line under the effect keys** is about what you pressed last: an effect in a few words, a page and its values, a
+  button, and what a hold, a drag or the wheel does there. The wheel turns that thing for the next eight seconds (the
+  page does not tell a firmware where the mouse is).
+- **The pages** (MENU ◀ ▶) and **the four values** (encoders 1 to 4): drag up or down, or click and scroll. While an effect key
   is held (a key on the keyboard, or a finger on a touch screen) the values are its three settings and its LOCK.
-- **The buttons**: PLAY, TAPE (REC; held: wipe), KEEP (K6; held: four, eight, two bars), RESET (RETURN held),
-  UNLOCK (K5: every lock off; held: PLAIN, and it says PLAIN while the ghost is quiet), DICE (F5; SHIFT-click:
-  UNDO), LIVE (F3;
-  SHIFT-click: OVERDUB), THRU (F6).
+- **The buttons**: PLAY, TAPE (REC; held: wipe), KEEP (K6; held: four, eight, two bars), DICE (F5; SHIFT-click:
+  UNDO), VARY (K3 held), RESET (RETURN held: hold it), UNLOCK (K5: every lock off; held: PLAIN, and it says PLAIN while
+  the ghost is quiet), A/B (F2; held: the scene is saved), LIVE (F3; SHIFT-click: OVERDUB), THRU (F6).
 
 What the last press did shows over the groove, as on the display. Everything on the stage is also on the display and
 the controls, and the sound is the same whether the stage is shown or not.
@@ -145,8 +166,8 @@ the controls, and the sound is the same whether the stage is shown or not.
 - **Thirty parameters**: the tempo, the kit (by name), the groove and every page's four values (PLAY, GHOST, DICE,
   FILL, FEEL, SLICE, TAPE), with their own names and ranges. The DAW automates them; a knob turned on PIKOVIBE goes back
   to the DAW, also while the plugin's window is closed. The kit's range follows the bank: a bank of twelve kits gives
-  KIT thirteen steps, LIVE the last. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with five buttons: PLAY /
-  STOP, NEW DICE, UNDO DICE, KEEP and RESET.
+  KIT thirteen steps, LIVE the last. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with
+  seven buttons: PLAY / STOP, NEW DICE, UNDO DICE, VARY, A / B, KEEP and RESET.
 - **MIDI out**: every slice that starts goes out on channel 10 as the drum it is (kick 36, snare 38, hat 42), as loud
   as the slice, so a drum machine or a DAW track plays along with the cuts; START and STOP with PLAY; a MIDI clock at
   the tempo (silent while a DAW or another clock leads).
@@ -195,7 +216,9 @@ them:
 | 9 | APACHE | 116 | A B | no | the Apache break |
 | 10 | LIVE | | A | | two bars of your input (F3), or a loop you dropped |
 
-The sixteen scenes are the FM-1's (see [its table](fm1/README.md#scenes)) and play the same kits.
+The sixteen scenes are the FM-1's (see [its table](fm1/README.md#scenes)) and play the same kits: AMEN, THINK, HERO,
+SCORPIO, RJPASIN, BUMP, RUSH, WARP, SWUNG, WIDE, DUB, MASH, TAPE, GLITCH, HALF and BLANK. The effects and their settings
+are in [its table](fm1/README.md#the-effects-selects-order) too.
 
 **Another bank.** A bank file (`.pvb.wav`: a tenth of a second of silence and the bank in a chunk of its own, made
 from a bank by `tools/pvb_wav.py`) takes the place of the built-in kits until the firmware starts again. Give it
@@ -281,6 +304,16 @@ bank is not built in).
   running and with it; a slice beside the big PLAY plays and starts nothing; the big PLAY starts the groove and is gone,
   also when stopped again (the same place is a slice then), and a DAW's start takes it away too. The big PLAY, PLAY itself
   and the lit PLAY tab, pressed twice in a hurry, play on; later presses stop and start as ever.
+- `vibe-test/host_test.sh` (2.7.0): a click on a scene's name goes to it, at once when stopped and on the next bar while it
+  plays, and a second click changes nothing; pressed and moved along the row it takes none on the way, goes to the one it
+  is let go on, and to none beside the row; the wheel leaves the scenes alone; a scene saved with another kit goes by
+  that kit's name; a key's arrow steps through all forty-two effects and round to the first, without playing the key, and the wheel
+  after it does the same, with a notch of any size and a trackpad's hundredths, and no longer eight seconds on; A/B
+  brings back every setting, the keys and the dice, and UNDO does not count it as a roll; VARY from every page rolls the
+  two bars that play and leaves the page as it was; RESET on the stage wants a hold; and some
+  fifteen thousand places of the stage are pressed and drawn, on every page, with a key held and without. Twelve of the sixteen scenes sound
+  bit for bit as the engine of the FM-1 edition 4.4 plays them; the four with a new effect on a key are within 0.4 LU of
+  what they were.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 
@@ -363,6 +396,15 @@ first PLAY counts once, wherever it is pressed (the second press stopped the bre
 PLAY makes room while a slice sounds. PLAY's light breathes until then, also before the first click, when a browser still
 holds the sound back, and RETURN, whose white light was the brightest on the panel, waits. The sound is bit for bit
 2.6.1's.
+
+**2.7** is what a mouse can find. The stage shows the sixteen scenes by name with a line that says what each is, puts
+all forty-two effects a click away with two arrows on every key, says under the keys what the thing you pressed does, and
+after the first PLAY what to try next. A trackpad and a mouse on a scaled screen turn values with the wheel too (parts of
+a step were lost). A tap of F2 is A/B: what plays is kept as A while you change it, and each tap brings the other one back on the bar
+(holding F2 saves the scene, as before). K3 held is VARY: the two bars that play are rolled again and the rest of the
+pattern stays. Both are buttons on the stage and in the plugin's Editor. The engine is the FM-1 edition 4.4's: SUB,
+ACCENT, ROULETTE and SWAP are new here (RUSH and MASH start with one of them locked on, THINK and SCORPIO have one on a
+key), and the ghost learns from what you play while no PATTERN is kept.
 
 ## Licence and credits
 

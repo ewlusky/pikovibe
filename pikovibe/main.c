@@ -215,6 +215,7 @@ static void lcd_fill(int x, int y, int w, int h, uint16_t c)
  * the build (vibe-build does). Built without it, bank_none.c stands in and the kits are made in code (kits.c). */
 
 #define PK_HOST_CLOCK                    /* the host gives its tempo and transport (VIBE_EV_TRANSPORT), not the clock's ticks */
+static void vb_scene_say(int n);         /* (a scene picked: its name, below) */
 #include "../fm1/app/app.c"
 
 /* ======================================================================================== the VIBE's side === */
@@ -232,7 +233,8 @@ static int live_kit[2], live_brk[2];     /* LIVE's kit and section in each bank 
 static char bank_name[2][24];
 
 /* ---- control -> audio: one ring ---- */
-enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_STOP, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET, Q_UNDO, Q_CLK, Q_PUSH };
+enum { Q_BTN, Q_KEY, Q_ENC, Q_MIDI, Q_PAGE, Q_SECT, Q_DICE, Q_STOP, Q_TEMPO, Q_RUN, Q_SYNC, Q_PARAM, Q_RESET, Q_UNDO, Q_CLK, Q_PUSH,
+       Q_SCENE, Q_PICK, Q_VARY, Q_AB, Q_HOLD };
 typedef struct {
     uint8_t t, id, down, pad;
     int32_t v;
@@ -292,7 +294,7 @@ static const struct { uint8_t p; const char *id, *grp; } DAW[] = {
     {P_TSPEED, "tape_speed", "SOUND \xC2\xB7 TAPE"}, {P_TFADE, "tape_fade", "SOUND \xC2\xB7 TAPE"},
 };
 #define NDAW ((int)(sizeof DAW / sizeof DAW[0]))
-enum { ED_PLAY = 1, ED_DICE, ED_KEEP, ED_RESET, ED_UNDO };
+enum { ED_PLAY = 1, ED_DICE, ED_KEEP, ED_RESET, ED_UNDO, ED_VARY, ED_AB };
 /* (the audio flow's, which reports what a knob changed once a block, as the SDK asks, so the DAW records it with the
  * plugin's window closed too: each one's value as the DAW was last told it or last told us; the host's tempo as it last
  * said it, which following is not a change to record) */
@@ -310,7 +312,12 @@ static volatile uint32_t aud_ms, aud_blocks;
 static uint8_t dh[DH_N], dh_n, dh_pat;
 static void dice_watch(void)             /* (a new number since the last look: the one before goes on the list) */
 {
+    static uint8_t ab;
+    uint8_t ab_now = pk_ab.on ? (uint8_t)(1u + pk_ab.cur) : 0u;
     uint32_t i;
+    if (ab && ab_now && ab_now != ab)    /* (A/B brought the other one back, its dice with it: no new roll) */
+        dh_pat = pk_ui.pat;
+    ab = ab_now;
     if (pk_ui.pat == dh_pat)
         return;
     if (dh_pat) {
@@ -338,6 +345,55 @@ static void dice_undo(void)
     pk_ui.pat = dh_pat;
     pv_seed(pv_pattern_seed(dh_pat));
     pk_say_num("UNDO: DICE", "", dh_pat);
+}
+
+/* The sixteen scenes by name (2.7). The factory's have one each, and a line that says what is in it, for the stage; a
+ * scene saved with another kit, groove or tempo than its place had is yours, and goes by its kit. */
+static const struct { const char *name, *what; } SCN[PV_SCENES] = {
+    {"AMEN", "THE ONE IT OPENS WITH: THE GHOST CUTS IN NOW AND THEN"},
+    {"THINK", "A SOUL BREAK, A LITTLE WORN; EVERY FOURTH BAR THE GHOST GOES ALL IN"},
+    {"HERO", "A CHIP SONG OVER A LIVE BREAK; IT WALKS THROUGH ITS PARTS BY ITSELF"},
+    {"SCORPIO", "THE FUNK BAND, A HAND'S GHOST NOTES, A FILL EVERY FOUR BARS"},
+    {"RJPASIN", "GUITARS OVER A ROLLING BREAK, THE CHORDS MOVING ON BY THEMSELVES"},
+    {"BUMP", "LATE-NIGHT JAZZ ON VINYL: A SONG THAT GOES ON BY ITSELF"},
+    {"RUSH", "JUNGLE: FAST ROLLS, AND A SUB UNDER EVERY KICK"},
+    {"WARP", "A GAME TUNE IN WARPS AND COLOURS"},
+    {"SWUNG", "THE TRUMPET, SWUNG, WITH ECHOES IN EIGHTHS"},
+    {"WIDE", "THE WHOLE BAND, WIDE AND WORN"},
+    {"DUB", "A JAZZ GUITAR IN LONG ECHOES OVER ITS BREAK"},
+    {"MASH", "TWO SONGS TURN AND TURN ABOUT, THE GHOST NEARLY ALL IN"},
+    {"TAPE", "THE BAND IN BENDS, BRAKES AND SCRATCHES"},
+    {"GLITCH", "GRAINS AND CRUSHED ROLLS: A SEQUENCE THE DICE WROTE ONCE"},
+    {"HALF", "THE FIRST KIT AT HALF SPEED, AN OCTAVE DOWN"},
+    {"BLANK", "THE PLAIN BREAK, NO GHOST: YOURS TO SHAPE"},
+};
+static int16_t scn_of[PV_SCENES][3];     /* the factory's kit, groove and tempo */
+static void scn_init(void)               /* (before the scenes are read: it leaves the factory's in their place) */
+{
+    int i;
+    pk_factory();
+    for (i = 0; i < PV_SCENES; i++) {
+        scn_of[i][0] = pk_s.scn[i][P_KIT];
+        scn_of[i][1] = pk_s.scn[i][P_SECT];
+        scn_of[i][2] = pk_s.scn[i][P_TEMPO];
+    }
+}
+static int scn_yours(int i)
+{
+    const int16_t *v = pk_s.scn[i];
+    return v[P_KIT] != scn_of[i][0] || v[P_SECT] != scn_of[i][1] || v[P_TEMPO] != scn_of[i][2];
+}
+static const char *scn_name(int i) { return scn_yours(i) ? pv_kit(pk_s.scn[i][P_KIT])->name : SCN[i].name; }
+static uint8_t tried;                    /* what a newcomer has done: 1 held an effect key, 2 picked a scene, 4 turned the ghost */
+static void vb_scene_say(int n)          /* "5 RJPASIN", and when it comes */
+{
+    pk_txt t;
+    tried |= 2;
+    pk_t0(&t);
+    pk_ti(&t, n + 1);
+    pk_ts(&t, " ");
+    pk_tn(&t, scn_name(n), 12);
+    app_say(t.t, pv_scene_pending() ? "NEXT BAR" : "");
 }
 
 /* CLK IN (the VIBE's rear jack): a pulse a sixteenth, as a modular clock gives it (and the SDK's MIDI clock stand-in,
@@ -572,6 +628,27 @@ static void q_apply(const qev_t *e)
         break;
     case Q_UNDO:                         /* SHIFT + DICE: the dice before these */
         dice_undo();
+        break;
+    case Q_SCENE:                        /* the stage's row of scenes: encoder B, straight to one of them */
+        if (e->v == pk_s.cur)
+            vb_scene_say(e->v);
+        else
+            pk_scene(e->v);
+        break;
+    case Q_PICK:                         /* the arrows on the stage's effect keys: DATA with that key held */
+        pk_pick(e->id, e->v);
+        break;
+    case Q_VARY:                         /* the stage's and the Editor's VARY: K3 held */
+        if (pv_scene_pending())
+            app_say("VARY", "AFTER THE BAR");
+        else
+            pk_dice_vary();
+        break;
+    case Q_AB:                           /* the Editor's A/B: F2 tapped */
+        pk_ab_tap();
+        break;
+    case Q_HOLD:                         /* the stage's RESET let go too soon (its press alone is the PLAY page) */
+        app_say("RESET", "HOLD IT");
         break;
     case Q_CLK:                          /* a pulse at CLK IN, so long after the one before (microseconds) */
         clk_in((uint32_t)e->v);
@@ -1695,8 +1772,10 @@ static void daw_init(void)
     vibe_editor_button("KIT", "PLAY / STOP", ED_PLAY);
     vibe_editor_button("DICE", "NEW DICE", ED_DICE);
     vibe_editor_button("DICE", "UNDO DICE", ED_UNDO);
+    vibe_editor_button("DICE", "VARY", ED_VARY);
     vibe_editor_button("GHOST", "KEEP", ED_KEEP);
     vibe_editor_button("PLAY", "RESET", ED_RESET);
+    vibe_editor_button("PLAY", "A / B", ED_AB);
 }
 /* a bank came (a file dropped on it): the KIT parameter's range and names become its kits'. vibe_params is not
  * called again (it would put every value back to its default): the list is ours and the host reads it where it is, so
@@ -1763,6 +1842,7 @@ void vibe_on_init(float sample_rate)
     }
     pl_store_in_n = vibe_store_read("scenes.bin", pl_store_in, (int)sizeof pl_store_in);
     pv_init(bank_mem[0], eng_sr);        /* what app_init does, at the host's rate and on this bank */
+    scn_init();
     pk_load();
     for (i = 0; i < P_COUNT; i++)
         pv_val[i] = pk_s.scn[pk_s.cur][i];
@@ -1978,6 +2058,10 @@ void vibe_on_event(const vibe_event *e)
             put(Q_RESET, 0, 1, 0);
         else if (e->id == ED_UNDO)
             put(Q_UNDO, 0, 1, 0);
+        else if (e->id == ED_VARY)
+            put(Q_VARY, 0, 1, 0);
+        else if (e->id == ED_AB)
+            put(Q_AB, 0, 1, 0);
         return;
     case VIBE_EV_MEDIA:
         return;
@@ -2254,7 +2338,7 @@ static void draw_vals(uint32_t now, int pg, int key)
 
 static void draw_caps(void)
 {
-    static const char *const CAP[6] = {"TAPE", "SAVE", "LIVE", "PADS", "DICE", "THRU"};
+    static const char *const CAP[6] = {"TAPE", "A/B SAVE", "LIVE", "PADS", "DICE", "THRU"};
     char sub[6][16] = {{0}};
     uint32_t lit = 0;
     int i, st = (int)cap_state;
@@ -2265,7 +2349,7 @@ static void draw_caps(void)
         for (i = 0; t[i]; i++) sub[0][i] = t[i];
     }
     {
-        const char *t = pk_dirty ? "HOLD" : "SAVED";
+        const char *t = !pk_ab.on ? "TAP  HOLD" : pk_ab.cur ? "B PLAYS" : "A PLAYS";   /* (each word under its own half) */
         for (i = 0; t[i]; i++) sub[1][i] = t[i];
     }
     {
@@ -2431,7 +2515,7 @@ static void link_draw(uint32_t now)
 }
 
 static const char *const HELP_ROWS[] = {   /* two columns of 11 (vg_controls shows 22 rows, no more): a "what" of up to
-                                            * about 20 characters fits */
+                                            * 119 pixels fits (about 20 characters) */
     "PADS", "play slices 1-16",
     "SHIFT+PADS", "fx 1-11, FILL, A-D",
     "KEYS", "white slice, black fx",
@@ -2441,15 +2525,15 @@ static const char *const HELP_ROWS[] = {   /* two columns of 11 (vg_controls sho
     "DATA", "tempo; fx held: pick",
     "A / B", "kit / scene",
     "OCT - / +", "groove A-D",
-    "K1 K2 K3", "SLICE FEEL GHOST",
+    "K1 K2 K3 F1", "slice feel ghost tape",
     "K4", "FILL while held",
     "K5 / K6", "unlock all / KEEP",
-    "K5 / K6 held", "PLAIN / KEEP 4-8-2",
+    "K3 K5 K6 held", "VARY PLAIN 4-8-2",
     "ENTER", "tap; SHIFT: SYNC",
     "PLAY / STOP", "start / stop, let go",
     "REC", "tape; hold: wipe",
     "RETURN", "PLAY; hold: reset",
-    "F1 / F2", "TAPE / hold: save",
+    "F2", "A/B; hold: save",
     "F3 / SHIFT+F3", "LIVE kit / overdub",
     "F4 / F6", "pads mode / THRU in",
     "F5 / SHIFT+F5", "dice / UNDO dice",
@@ -2492,8 +2576,8 @@ void vibe_on_draw(uint16_t *fb)
 
 /* ======================================================================================== the stage === */
 /* SDK 23: a second, bigger picture (960 x 540) for the Playground and the plugin, in the device's place
- * (VIBE_STAGE_REPLACES): the groove in full width, the eleven effect keys with their pictures, the kit, the grooves, the
- * values and the buttons, to click, drag, scroll and touch. Every element on it is one of the VIBE's own controls and says
+ * (VIBE_STAGE_REPLACES): the sixteen scenes by name (2.7), the groove in full width, the eleven effect keys with their
+ * pictures, the kit, the grooves, the values and the buttons, to click, drag, scroll and touch. Every element on it is one of the VIBE's own controls and says
  * which; what it sends is what that control sends (vb_button, hold, the encoders), and the display and the controls do
  * everything without it. Drawn in the drawing flow, from what the screen reads. */
 #define S_X0 16
@@ -2506,25 +2590,65 @@ void vibe_on_draw(uint16_t *fb)
 #define SF_X (SG_X + 4 * (SG_W + 6))
 #define SF_W 78
 #define ST_X 836
-#define SW_Y 70                          /* the groove */
-#define SW_H 220
+#define SC_Y 70                          /* the scenes */
+#define SC_H 28
+#define SC_W (S_W / PV_SCENES)
+#define SW_Y 118                         /* the groove */
+#define SW_H 172
 #define SS_Y 296                         /* the steps */
 #define SX_Y 322                         /* the effect keys */
 #define SX_H 90
+#define SP_W 26                          /* ... and in their lower corners the arrows to the next effect and the one before */
+#define SP_H 22
 #define SB_Y 432                         /* the tabs, the values; the buttons */
 #define SB_H 36
+#define SB_W 79
 #define SV_Y 474
 #define SV_H 62
+#define SV_W 119
 #define SO_W 400                         /* the first PLAY, on the groove */
 #define SO_H 104
 #define SO_X (STG_W / 2 - SO_W / 2)
 #define SO_Y (SW_Y + SW_H / 2 - SO_H / 2)
-#define SBT_X 560
-#define SBT_W 90
+#define SBT_N 10
+#define SBT_X 504
+#define SBT_W 84
 #define SBT_H 50
-static int8_t sp_kind[10], sp_hold[10], sp_role[10], sp_btn[10];   /* each pointer: 1 a slice, 2 a key held, 3 a drag, 4 a button */
+#define SBT_AX(i) (SBT_X + (i) % 5 * (SBT_W + 5))
+#define SBT_AY(i) (SB_Y + (i) / 5 * (SBT_H + 4))
+static int8_t sp_kind[10], sp_hold[10], sp_role[10], sp_btn[10];   /* each pointer: 1 a slice, 2 a key held, 3 a drag, 4 a button,
+                                                                    * 5 the row of scenes */
 static float sp_y0[10];
-static int s_hx, s_hy;                   /* where the mouse is (the wheel turns what is under it) */
+/* The host says where a press is and where it goes while it is held, nothing of a mouse that only points, and its wheel
+ * comes without a place. So the line under the effect keys is about what was pressed last, and the wheel turns that:
+ * both for eight seconds, so a wheel turned later over something else moves nothing */
+#define S_LINE_MS 8000
+static int s_hx, s_hy;                   /* where the last press went down */
+static uint32_t s_ht;                    /* when, or when the wheel turned it last (aud_ms) */
+static uint8_t s_any, s_down;            /* there was a press at all; pointer 0 is down */
+static int sc_at = -1;                   /* a press on the row of scenes: the one under it now (it goes there when let go), -1 none */
+static int s_fresh(void) { return s_any && (s_down || (int32_t)(aud_ms - s_ht) < S_LINE_MS); }
+
+static float sw_acc;                     /* parts of a step, and when the last came */
+static uint32_t sw_t;
+static int wheel_steps(float v)          /* whole steps: a mouse's notch is one, whatever the screen's scale makes of it (the
+                                          * host divides pixels by 100: 0.8 at 125 %); a trackpad's hundredths add up */
+{
+    int n;
+    if (!(v > -32.0f && v < 32.0f))
+        return 0;
+    if (v >= 0.5f || v <= -0.5f) {
+        sw_acc = 0.0f;
+        return (int)(v < 0.0f ? v - 0.5f : v + 0.5f);
+    }
+    if (aud_ms - sw_t > 400u || v * sw_acc < 0.0f)
+        sw_acc = 0.0f;
+    sw_t = aud_ms;
+    sw_acc += v;
+    n = (int)sw_acc;
+    sw_acc -= (float)n;
+    return n;
+}
 /* The effect keys are an XY pad too: a key held and dragged turns its effect's first two settings, sideways encoder 1
  * (to the right: up), up and down encoder 2 (up: up), a step each 6 pixels once the hand is 10 from where it went down
  * (a key only held turns nothing). These are the very turns encoders 1 and 2 give with that key held, so the display,
@@ -2534,8 +2658,10 @@ static int8_t sp_k[10], sp_xy[10];       /* each pointer: the effect key it hold
 static float sp_x0[10];
 static int16_t sp_px[10];                /* where it is now (the pad is drawn over the groove, above it) */
 static int xy_p = -1;                    /* the pointer that plays the pad, -1 none */
-static const uint8_t SBT_VB[8] = {VB_PLAY, VB_REC, VB_K6, VB_RETURN, VB_K5, VB_F5, VB_F3, VB_F6};
-static const char *const SBT_NAME[8] = {"PLAY", "TAPE", "KEEP", "RESET", "UNLOCK", "DICE", "LIVE", "THRU"};
+enum { SB_PLAY, SB_TAPE, SB_KEEP, SB_DICE, SB_VARY, SB_RESET, SB_UNLOCK, SB_AB, SB_LIVE, SB_THRU };
+static const uint8_t SBT_VB[SBT_N] = {VB_PLAY, VB_REC, VB_K6, VB_F5, VB_K3, VB_RETURN, VB_K5, VB_F2, VB_F3, VB_F6};
+static const char *const SBT_NAME[SBT_N] = {"PLAY", "TAPE", "KEEP", "DICE", "VARY", "RESET", "UNLOCK", "A/B", "LIVE", "THRU"};
+static uint32_t sb_t;                    /* when RESET went down (aud_ms) */
 
 static int stage_enc_at(int x, int y)    /* the encoder a wheel or a drag turns there, -1 none */
 {
@@ -2543,17 +2669,34 @@ static int stage_enc_at(int x, int y)    /* the encoder a wheel or a drag turns 
         return EN_ALGO;                  /* the kit: encoder A */
     if (in_box(x, y, ST_X, SH_Y, STG_W - 16 - ST_X, 56))
         return EN_SELECT;                /* the tempo: DATA */
-    if (in_box(x, y, S_X0, SV_Y, 4 * 132, SV_H))
-        return EN_K1 + (x - S_X0) / 132; /* the values: encoders 1-4 */
+    if (in_box(x, y, S_X0, SV_Y, 4 * SV_W, SV_H))
+        return EN_K1 + (x - S_X0) / SV_W;   /* the values: encoders 1-4 */
     return -1;
+}
+
+static int stage_key_at(int x, int y, int *arrow)   /* the effect key there (-1 none); arrow: -1, 1 on one of its arrows */
+{
+    int k, at;
+    *arrow = 0;
+    if (!in_box(x, y, S_X0, SX_Y, S_W, SX_H))
+        return -1;
+    k = clamp((x - S_X0) * PV_NKEYS / S_W, 0, PV_NKEYS - 1);
+    at = x - S_X0 - k * (S_W / PV_NKEYS);
+    if (y >= SX_Y + SX_H - SP_H)
+        *arrow = at < SP_W ? -1 : at >= S_W / PV_NKEYS - SP_W ? 1 : 0;
+    return k;
 }
 
 static void stage_up(int p)
 {
     if (sp_kind[p] == 1 || sp_kind[p] == 2)
         hold(&sp_hold[p], 0, 0, 0.0f);
-    else if (sp_kind[p] == 4)
+    else if (sp_kind[p] == 4) {
+        if (sp_btn[p] == SB_RESET && aud_ms - sb_t < PV_HOLD_MS)
+            put(Q_HOLD, 0, 1, 0);        /* (RESET clicked: it says that it wants a hold) */
         vb_button(SBT_VB[(int)sp_btn[p]], 0);
+    } else if (sp_kind[p] == 5)
+        sc_at = -1;
     sp_kind[p] = 0;
     sp_xy[p] = 0;
     if (xy_p == p)
@@ -2598,25 +2741,39 @@ static void stage_drag(int p, int y)     /* up turns it up: a step each 6 pixels
 
 static void stage_ev(const vibe_event *e)
 {
-    int p = e->midi[0] < 10 ? e->midi[0] : 0, x = VIBE_STAGE_X(e), y = VIBE_STAGE_Y(e), i;
+    int p = e->midi[0] < 10 ? e->midi[0] : 0, x = VIBE_STAGE_X(e), y = VIBE_STAGE_Y(e), i, k, arrow;
     if (e->id == VIBE_STAGE_HIDDEN) {    /* (nothing stays held behind a stage no one sees) */
         for (i = 0; i < 10; i++)
             stage_up(i);
+        s_down = 0;
         return;
     }
-    if (e->id == VIBE_STAGE_WHEEL) {     /* a key held: its LOCK (encoder 4, as on the device); else what is under it */
-        int st = (int)e->value, role = stage_enc_at(s_hx, s_hy);
+    if (e->id == VIBE_STAGE_WHEEL) {     /* a key held: its LOCK (encoder 4, as on the device); else what was pressed last */
+        int st = wheel_steps(e->value), role = s_fresh() ? stage_enc_at(s_hx, s_hy) : -1;
+        k = s_fresh() ? stage_key_at(s_hx, s_hy, &arrow) : -1;
         for (i = 0; i < 10; i++)
             if (sp_kind[i] == 2 && sp_hold[i] > 0)
                 role = EN_K4;
-        if (st && role >= 0)
+        if (!st)
+            return;
+        if (role >= 0)
             put(Q_ENC, role, 0, st);
+        else if (k >= 0 && arrow)        /* one of a key's arrows: the effects one by one (DATA with the key held) */
+            put(Q_PICK, k, 1, st < 0 ? -1 : 1);
+        else
+            return;
+        s_ht = aud_ms;
         return;
     }
-    if (p == 0) {
+    if (e->id == VIBE_STAGE_DOWN && p == 0) {
         s_hx = x;
         s_hy = y;
+        s_any = s_down = 1;
     }
+    if (p == 0)
+        s_ht = aud_ms;
+    if (sp_kind[p] == 5 && (e->id == VIBE_STAGE_MOVE || e->id == VIBE_STAGE_UP))
+        sc_at = in_box(x, y, S_X0, SC_Y - 4, S_W, SC_H + 8) ? clamp((x - S_X0) / SC_W, 0, PV_SCENES - 1) : -1;
     if (e->id == VIBE_STAGE_MOVE) {
         if (sp_kind[p] == 1) {           /* a drag across the groove plays the slices it crosses */
             int s = clamp((x - S_X0) * 16 / S_W, 0, 15);
@@ -2630,7 +2787,11 @@ static void stage_ev(const vibe_event *e)
         return;
     }
     if (e->id == VIBE_STAGE_UP) {
+        if (sp_kind[p] == 5 && sc_at >= 0)             /* a scene: encoder B, straight to it */
+            put(Q_SCENE, 0, 1, sc_at);
         stage_up(p);
+        if (p == 0)
+            s_down = 0;
         return;
     }
     if (e->id != VIBE_STAGE_DOWN)
@@ -2655,6 +2816,12 @@ static void stage_ev(const vibe_event *e)
         hold(&sp_hold[p], -6, 1, 0.0f);
         return;
     }
+    if (in_box(x, y, S_X0, SC_Y, S_W, SC_H)) {         /* the scenes: held and moved along, the line says what is in each; let
+                                                        * go on one, it goes there */
+        sp_kind[p] = 5;
+        sc_at = clamp((x - S_X0) / SC_W, 0, PV_SCENES - 1);
+        return;
+    }
     if (big_play(x, y, SO_X, SO_Y, SO_W, SO_H))        /* the first PLAY */
         return;
     if (in_box(x, y, S_X0, SW_Y, S_W, SW_H)) {         /* a slice: the pads, the white keys */
@@ -2663,9 +2830,13 @@ static void stage_ev(const vibe_event *e)
         hold(&sp_hold[p], PAD_WK[s] + 1, 1, 0.8f);
         return;
     }
-    if (in_box(x, y, S_X0, SX_Y, S_W, SX_H)) {         /* an effect key: the black keys, SHIFT + pads 1-11; dragged,
-                                                         * encoders 1 and 2 (the XY pad) */
-        int k = clamp((x - S_X0) * PV_NKEYS / S_W, 0, PV_NKEYS - 1);
+    k = stage_key_at(x, y, &arrow);
+    if (k >= 0 && arrow) {               /* an arrow: another effect on that key */
+        put(Q_PICK, k, 1, arrow);
+        return;
+    }
+    if (k >= 0) {                        /* an effect key: the black keys, SHIFT + pads 1-11; dragged, encoders 1 and 2
+                                          * (the XY pad) */
         sp_kind[p] = 2;
         sp_k[p] = (int8_t)k;
         sp_xy[p] = 1;
@@ -2675,13 +2846,19 @@ static void stage_ev(const vibe_event *e)
         hold(&sp_hold[p], PAD_BK[k] + 1, 1, 0.8f);
         return;
     }
-    if (in_box(x, y, S_X0, SB_Y, 6 * 86, SB_H)) {      /* the pages: MENU < > */
-        page_tab(TAB_PG[clamp((x - S_X0) / 86, 0, 5)]);
+    if (in_box(x, y, S_X0, SB_Y, 6 * SB_W, SB_H)) {    /* the pages: MENU < > */
+        page_tab(TAB_PG[clamp((x - S_X0) / SB_W, 0, 5)]);
         return;
     }
-    for (i = 0; i < 8; i++)              /* the buttons: each the VIBE's, held as long as it is */
-        if (in_box(x, y, SBT_X + (i & 3) * (SBT_W + 6), SB_Y + (i >> 2) * (SBT_H + 4), SBT_W, SBT_H)) {
+    for (i = 0; i < SBT_N; i++)          /* the buttons: each the VIBE's, held as long as it is */
+        if (in_box(x, y, SBT_AX(i), SBT_AY(i), SBT_W, SBT_H)) {
             int sh = shift;
+            if (i == SB_VARY) {          /* (K3 held: here a click does it) */
+                put(Q_VARY, 0, 1, 0);
+                return;
+            }
+            if (i == SB_RESET)
+                sb_t = aud_ms;
             sp_kind[p] = 4;
             sp_btn[p] = (int8_t)i;
             shift = (e->midi[1] & VIBE_STAGE_MOD_SHIFT) != 0 || sh;   /* (SHIFT + LIVE: OVERDUB) */
@@ -2744,6 +2921,38 @@ static void stage_head(uint32_t now)
     (void)now;
 }
 
+/* the scenes: a name each, the one that plays lit (breathing until it lands on the bar), one of your own in amber; under
+ * them what is in the one a press is on, or in the one that plays */
+static void stage_scenes(void)
+{
+    int i, cur = pk_s.cur, at = sc_at, over = at >= 0 ? at : cur, x;
+    char b[8];
+    for (i = 0; i < PV_SCENES; i++) {
+        int on = i == cur, mine = scn_yours(i), w = SC_W - 4, f = VG_BOLD;
+        const char *nm = scn_name(i);
+        uint32_t ink = on ? 0x000000 : mine ? AMBER : TEXT;
+        x = S_X0 + 2 + i * SC_W;
+        vg_round(x, SC_Y, w, SC_H, 6, !on ? CELL : pv_scene_pending() ? vg_mix(CELL, ORANGE, 0.35f + 0.5f * breath()) : ORANGE);
+        if (i == over && !on)
+            vg_frame(x, SC_Y, w, SC_H, 2, TEXT);
+        if (vg_text_width(nm, f) > w - 4)
+            f = VG_SMALL;
+        vg_text(nm, x + w / 2, SC_Y + 6, f, ink, VG_CENTER);
+        if (on && pk_dirty)              /* (changed since it was saved: the display's star) */
+            vg_circle((float)(x + w - 6), (float)(SC_Y + 6), 2.5f, 0x000000);
+    }
+    x = S_X0 + 2;
+    x += vg_text("SCENES - ENCODER B", x, SC_Y + SC_H + 3, VG_SMALL, 0x5A5A66, VG_LEFT) + 14;
+    vg_itoa(over + 1, b);
+    x += vg_text(b, x, SC_Y + SC_H + 3, VG_SMALL, DIM, VG_LEFT) + 5;
+    x += vg_text(scn_name(over), x, SC_Y + SC_H + 3, VG_SMALL, over == cur ? ORANGE : TEXT, VG_LEFT) + 8;
+    vg_text(scn_yours(over) ? "YOURS, AS YOU SAVED IT" : SCN[over].what, x, SC_Y + SC_H + 3, VG_SMALL, DIM, VG_LEFT);
+    if (at >= 0 && at != cur)
+        vg_text(pv_ui.run ? "LET GO: ON THE NEXT BAR" : "LET GO: IT IS THERE", S_X0 + S_W - 2, SC_Y + SC_H + 3, VG_SMALL, ORANGE, VG_RIGHT);
+    else if (pk_ab.on)                   /* A/B: which of the two plays */
+        vg_text(pk_ab.cur ? "B PLAYS, A IS KEPT" : "A PLAYS, B IS KEPT", S_X0 + S_W - 2, SC_Y + SC_H + 3, VG_SMALL, AMBER, VG_RIGHT);
+}
+
 static void stage_wave(uint32_t now)
 {
     const pv_brk_t *b = pv_break(pv_ui.brk);
@@ -2763,7 +2972,7 @@ static void stage_wave(uint32_t now)
             int c = (s * w + x) * PV_ENV_N / S_W, hh;
             if (b->beats == 4)
                 c = c * 2 % PV_ENV_N;
-            hh = 1 + ((int)b->env[c < PV_ENV_N ? c : PV_ENV_N - 1] * 88 >> 8);
+            hh = 1 + ((int)b->env[c < PV_ENV_N ? c : PV_ENV_N - 1] * (SW_H * 2 / 5) >> 8);
             vg_rect(x0 + x, mid - hh, 2, 2 * hh, col);
         }
         vg_rect(x0, SW_Y, 1, 10, LINE);
@@ -2782,9 +2991,9 @@ static void stage_wave(uint32_t now)
         draw_offer(SO_X, SO_Y, SO_W, SO_H, 1);
     if (msg) {                           /* what the last press did, as the display says it */
         int tw = vg_text_width(pk_ui.msg[0], VG_MED | VG_X2) + 24 + vg_text_width(pk_ui.msg[1], VG_MED | VG_X2) + 24;
-        vg_rect_a(S_X0 + 12, SW_Y + 30, tw, 48, 0x000000, 0.8f);
-        x = S_X0 + 24 + vg_text(pk_ui.msg[0], S_X0 + 24, SW_Y + 38, VG_MED | VG_X2, TEXT, VG_LEFT);
-        vg_text(pk_ui.msg[1], x + 12, SW_Y + 38, VG_MED | VG_X2, AMBER, VG_LEFT);
+        vg_rect_a(S_X0 + 12, SW_Y + 24, tw, 48, 0x000000, 0.8f);
+        x = S_X0 + 24 + vg_text(pk_ui.msg[0], S_X0 + 24, SW_Y + 32, VG_MED | VG_X2, TEXT, VG_LEFT);
+        vg_text(pk_ui.msg[1], x + 12, SW_Y + 32, VG_MED | VG_X2, AMBER, VG_LEFT);
     }
     if (pv_ui.tape >= PV_TAPE_PLAY)      /* the tape's loop, under the groove */
         vg_rect(S_X0, SW_Y + SW_H + 1, (int)((uint32_t)pv_ui.tape_pos * (uint32_t)S_W >> 16), 3,
@@ -2838,15 +3047,120 @@ static void stage_fx(void)
         }
         if ((l || part) && (m || g))
             vg_rect(x, SX_Y + SX_H - 5, w, 5, AMBER);
+        if (!(on >> p & 1u)) {           /* the arrows: another of the library's effects on this key */
+            int y = SX_Y + SX_H - 13, arrow = 0, at = s_fresh() ? stage_key_at(s_hx, s_hy, &arrow) : -1;
+            vg_tri(x + 14, y - 5, x + 14, y + 5, x + 7, y, at == p && arrow < 0 ? TEXT : lit ? 0x303030 : DIM);
+            vg_tri(x + w - 14, y - 5, x + w - 14, y + 5, x + w - 7, y, at == p && arrow > 0 ? TEXT : lit ? 0x303030 : DIM);
+        }
     }
-    s_cap("EFFECT KEYS - BLACK KEYS, SHIFT + PADS 1-11: HOLD TO PLAY; DRAG: ENC 1 AND 2; SCROLL: LOCK (ENC 4)", S_X0 + 2,
-          SX_Y + SX_H + 4, VG_LEFT);
-    s_cap("HOLD: TAPE WIPES, KEEP 4-8-2 BARS, UNLOCK PLAIN", STG_W - 16, SX_Y + SX_H + 4, VG_RIGHT);   /* (the buttons' holds) */
+}
+
+/* one line, between the keys and the pages, about what was pressed last: an effect, a page, a value, a button and what
+ * its hold does. Else, after the first PLAY, what a newcomer has not tried yet; and then what the effect keys do */
+static int s_word(int x, const char *t, uint32_t c) { return x + vg_text(t, x, SX_Y + SX_H + 4, VG_SMALL, c, VG_LEFT); }
+static void stage_line(int pg, int key)
+{
+    static const char *const BT[SBT_N][2] = {
+        {"PLAY", "starts, with new dice for the ghost, and stops"},
+        {"TAPE (REC)", "takes the last bars as a loop; again: a layer over it. Hold: wipe it"},
+        {"KEEP (K6)", "the last two bars of cuts and keys go round and round. Hold: four bars, eight, two"},
+        {"DICE (F5)", "another ghost, at once. SHIFT: UNDO, the one before"},
+        {"VARY (K3, held)", "the two bars that play are rolled again, from the next bar. A/B takes it back"},
+        {"RESET (RETURN, held)", "hold it, and everything is as the scene was saved"},
+        {"UNLOCK (K5)", "every locked key lets go. Hold: PLAIN, the ghost rests"},
+        {"A/B (F2)", "keeps what plays as A, and you go on with B; each click goes to the other one. Hold: save the scene"},
+        {"LIVE (F3)", "the next two bars of the input become a kit of their own. SHIFT: two more bars over it"},
+        {"THRU (F6)", "the input plays through the effects and onto the tape"},
+    };
+    static const struct { int16_t x, y, w, h; const char *name, *what; } AT[] = {
+        {SK_X, SH_Y, SK_W, 56, "KIT (encoder A)", "the arrows, or drag its name up or down, or scroll. It changes on the beat"},
+        {SG_X, SH_Y, 4 * (SG_W + 6), 56, "GROOVES (SHIFT + pads 13-16)", "other bars of the same kit; OCT - and OCT + step through them"},
+        {SF_X, SH_Y, SF_W, 56, "FILL (K4)", "a fill as long as you hold it"},
+        {ST_X, SH_Y, STG_W - ST_X, 56, "TEMPO (DATA)", "drag it up or down, or scroll. ENTER, in time: tap it"},
+        {S_X0, SC_Y, S_W, SC_H, "SCENES (encoder B)", "each a kit, a tempo, a ghost and eleven effects. Hold and slide along the names to read about them"},
+        {S_X0, SW_Y, S_W, SW_H, "SLICES (pads 1-16, the white keys)", "hold one and it plays in the groove's place, or drag across them"},
+    };
+    static const char *const TK[6] = {" page (RETURN)", " page (K3)", " page (K3 twice)", " page (K2)", " page (K1)", " page (F1)"};
+    static const char *const NEXT[3] = {"HOLD AN EFFECT KEY", "CLICK A SCENE'S NAME", "DRAG GHOST UP"};
+    int i, k, arrow, x = S_X0 + 2, new_one;
+    if (pk_k.pads)
+        tried |= 1;
+    if (pv_val[P_GHOST] != pk_s.scn[pk_s.cur][P_GHOST] && !pv_scene_pending())
+        tried |= 4;
+    if (!s_fresh()) {
+        new_one = played && tried != 7;
+        if (new_one) {
+            x = s_word(x, "NOW TRY:", AMBER) + 8;
+            for (i = 0; i < 3; i++)
+                if (!(tried >> i & 1))
+                    x = s_word(x, NEXT[i], TEXT) + 16;
+        } else {
+            char t[48];
+            s_word(x, "EFFECT KEYS - BLACK KEYS, SHIFT + PADS 1-11: HOLD; DRAG: ENC 1, 2; HELD, SCROLL: LOCK (ENC 4)", 0x5A5A66);
+            vg_itoa(FX_COUNT, t);
+            for (i = 0; t[i]; i++)
+                ;
+            memcpy(t + i, " EFFECTS: THE ARROWS (DATA)", 28);
+            s_cap(t, STG_W - 16, SX_Y + SX_H + 4, VG_RIGHT);
+        }
+        return;
+    }
+    k = stage_key_at(s_hx, s_hy, &arrow);
+    if (k >= 0) {
+        int fx = pk_key_fx(k);
+        x = s_word(x, pv_fx[fx].name, TEXT) + 6;
+        x = s_word(x, pv_fx[fx].what, DIM) + 12;
+        if (arrow) {
+            s_word(x, "The arrows, or scroll: another of the forty-two (DATA with the key held)", 0x5A5A66);
+        } else {
+            x = s_word(x, "Drag:", 0x5A5A66) + 4;
+            for (i = 0; i < 2; i++)
+                if (pv_fxp[fx][i].name) {
+                    x = s_word(x, pv_fxp[fx][i].name, 0x5A5A66) + 4;
+                    if (!i)
+                        x = s_word(x, "and", 0x5A5A66) + 4;
+                }
+            s_word(x, "(encoders 1 and 2). Held, scroll: lock (encoder 4)", 0x5A5A66);
+        }
+        return;
+    }
+    for (i = 0; i < SBT_N; i++)
+        if (in_box(s_hx, s_hy, SBT_AX(i), SBT_AY(i), SBT_W, SBT_H)) {
+            x = s_word(x, BT[i][0], TEXT) + 6;
+            s_word(x, BT[i][1], DIM);
+            return;
+        }
+    if (in_box(s_hx, s_hy, S_X0, SB_Y, 6 * SB_W, SB_H)) {
+        i = clamp((s_hx - S_X0) / SB_W, 0, 5);
+        x = s_word(x, pv_page_name[TAB_PG[i]], TEXT);
+        x = s_word(x, TK[i], DIM) + 8;
+        for (k = 0; k < 4; k++)
+            if (pv_param_at(TAB_PG[i], k) >= 0)
+                x = s_word(x, pv_info(pv_param_at(TAB_PG[i], k))->name, DIM) + 10;
+        return;
+    }
+    if (in_box(s_hx, s_hy, S_X0, SV_Y, 4 * SV_W, SV_H)) {
+        i = clamp((s_hx - S_X0) / SV_W, 0, 3);
+        k = pk_slot_id(pg == PG_KEY ? key : -1, i);
+        if (k >= 0) {
+            char t[] = "(encoder 1): drag it up or down, or scroll";
+            t[9] = (char)('1' + i);
+            x = s_word(x, k == P_LOCKS ? "LOCK" : pv_info(k)->name, TEXT) + 6;
+            s_word(x, t, DIM);
+            return;
+        }
+    }
+    for (i = 0; i < (int)(sizeof AT / sizeof AT[0]); i++)
+        if (in_box(s_hx, s_hy, AT[i].x, AT[i].y, AT[i].w, AT[i].h)) {
+            x = s_word(x, AT[i].name, TEXT) + 6;
+            s_word(x, AT[i].what, DIM);
+            return;
+        }
 }
 
 static void stage_vals(uint32_t now, int pg, int key)
 {
-    int i, tw = 86;
+    int i, tw = SB_W, cw = SV_W - 6;
     for (i = 0; i < 6; i++) {            /* the pages */
         int at = TAB_PG[i] == pg, x = S_X0 + i * tw;
         vg_round(x, SB_Y, tw - 6, SB_H, 6, at ? PG_COL[TAB_PG[i]] : CELL);
@@ -2859,65 +3173,68 @@ static void stage_vals(uint32_t now, int pg, int key)
         vg_text(pv_fx[fx].what, S_X0 + 24 + i, SB_Y + 12, VG_SMALL, TEXT, VG_LEFT);
     }
     for (i = 0; i < 4; i++) {            /* the four values: encoders 1-4 */
-        int id = pk_slot_id(pg == PG_KEY ? key : -1, i), x = S_X0 + i * 132, lit = pk_ui.lit_t[i] && now - pk_ui.lit_t[i] < 700u;
+        int id = pk_slot_id(pg == PG_KEY ? key : -1, i), x = S_X0 + i * SV_W, lit = pk_ui.lit_t[i] && now - pk_ui.lit_t[i] < 700u;
         char t[24], en[8] = "ENC 1";
         const pv_pinfo_t *pi;
         int v;
         en[4] = (char)('1' + i);
-        vg_round(x, SV_Y, 126, SV_H, 8, CELL);
-        vg_text(en, x + 118, SV_Y + 4, VG_SMALL, 0x5A5A66, VG_RIGHT);
+        vg_round(x, SV_Y, cw, SV_H, 8, CELL);
+        vg_text(en, x + cw - 7, SV_Y + 4, VG_SMALL, 0x5A5A66, VG_RIGHT);
         if (id < 0)
             continue;
         if (id == P_LOCKS) {
             static const char *const LV[] = {"OFF", "25%", "50%", "75%", "ON"};
             int lock = pv_lock_get(pv_val, key);
-            vg_text("LOCK", x + 10, SV_Y + 4, VG_SMALL, DIM, VG_LEFT);
-            vg_text(LV[clamp(lock, 0, 4)], x + 10, SV_Y + 18, VG_MED | VG_X2, lock ? AMBER : CYAN, VG_LEFT);
-            vg_rect(x + 10, SV_Y + SV_H - 8, 106 * clamp(lock, 0, 4) / 4, 4, AMBER);
+            vg_text("LOCK", x + 9, SV_Y + 4, VG_SMALL, DIM, VG_LEFT);
+            vg_text(LV[clamp(lock, 0, 4)], x + 9, SV_Y + 18, VG_MED | VG_X2, lock ? AMBER : CYAN, VG_LEFT);
+            vg_rect(x + 9, SV_Y + SV_H - 8, (cw - 18) * clamp(lock, 0, 4) / 4, 4, AMBER);
             continue;
         }
         pi = pv_info(id);
         v = pv_val[id];
         txt_val(t, id, v);
-        vg_text(pi->name, x + 10, SV_Y + 4, VG_SMALL, DIM, VG_LEFT);
-        vg_text(t, x + 10, SV_Y + 18, vg_text_width(t, VG_MED | VG_X2) > 108 ? VG_BIG : VG_MED | VG_X2, lit ? TEXT : CYAN, VG_LEFT);
-        vg_rect(x + 10, SV_Y + SV_H - 7, 106, 2, LINE);
+        vg_text(pi->name, x + 9, SV_Y + 4, VG_SMALL, DIM, VG_LEFT);
+        vg_text(t, x + 9, SV_Y + 18, vg_text_width(t, VG_MED | VG_X2) > cw - 14 ? VG_BIG : VG_MED | VG_X2, lit ? TEXT : CYAN, VG_LEFT);
+        vg_rect(x + 9, SV_Y + SV_H - 7, cw - 18, 2, LINE);
         if (pi->kind == PK_BI || pi->kind == PK_ST) {
-            int bw = v * 53 / (pi->hi > 0 ? pi->hi : 1);
-            vg_rect(bw < 0 ? x + 63 + bw : x + 63, SV_Y + SV_H - 8, bw < 0 ? -bw : bw, 4, AMBER);
-            vg_rect(x + 63, SV_Y + SV_H - 11, 1, 9, 0x8A8A96);
+            int bw = v * ((cw - 18) / 2) / (pi->hi > 0 ? pi->hi : 1), m = x + cw / 2;
+            vg_rect(bw < 0 ? m + bw : m, SV_Y + SV_H - 8, bw < 0 ? -bw : bw, 4, AMBER);
+            vg_rect(m, SV_Y + SV_H - 11, 1, 9, 0x8A8A96);
         } else if (pi->hi > pi->lo) {
-            vg_rect(x + 10, SV_Y + SV_H - 8, (v - pi->lo) * 106 / (pi->hi - pi->lo), 4, AMBER);
+            vg_rect(x + 9, SV_Y + SV_H - 8, (v - pi->lo) * (cw - 18) / (pi->hi - pi->lo), 4, AMBER);
         }
     }
 }
 
 static void stage_buttons(void)
 {
-    static const char *const CAPN[8] = {"PLAY", "REC", "K6", "RETURN, HELD", "K5", "SHIFT: UNDO", "F3; SHIFT: DUB", "F6"};
+    static const char *const CAPN[SBT_N] = {"PLAY", "REC", "K6", "F5", "K3 HELD", "RETURN HELD", "K5", "F2", "F3", "F6"};
     int i, st = (int)cap_state;
-    for (i = 0; i < 8; i++) {
-        int x = SBT_X + (i & 3) * (SBT_W + 6), y = SB_Y + (i >> 2) * (SBT_H + 4), on = 0;
-        uint32_t c = TEXT;
+    for (i = 0; i < SBT_N; i++) {
+        int x = SBT_AX(i), y = SBT_AY(i), on = 0, f;
+        uint32_t c = TEXT, ink;
         const char *cap = CAPN[i], *nm = SBT_NAME[i];
         switch (i) {
-        case 0: on = pv_ui.run; c = GREEN; if (on && !pv_ui.beat) c = 0x2E8A44; break;
-        case 1: on = pv_ui.tape != PV_TAPE_EMPTY; c = pv_ui.tape == PV_TAPE_ADD ? RED : 0xFFD23F; break;
-        case 2: on = pv_ui.keep; c = GREEN; break;
-        case 4: on = pv_ui.plain; c = AMBER; if (on) nm = "PLAIN"; break;
-        case 5: on = pv_val[P_PATTERN] != 0; c = TEXT; if (on) cap = "F5: KEPT"; break;
-        case 6: on = st != LV_IDLE; c = st == LV_REC ? RED : AMBER; break;
-        case 7: on = thru_on != 0; c = GREEN; break;
+        case SB_PLAY: on = pv_ui.run; c = GREEN; if (on && !pv_ui.beat) c = 0x2E8A44; break;
+        case SB_TAPE: on = pv_ui.tape != PV_TAPE_EMPTY; c = pv_ui.tape == PV_TAPE_ADD ? RED : 0xFFD23F; break;
+        case SB_KEEP: on = pv_ui.keep; c = GREEN; break;
+        case SB_DICE: on = pv_val[P_PATTERN] != 0; if (on) cap = "F5: KEPT"; break;
+        case SB_VARY: on = pv_vary_pending(); c = PINK; break;       /* (it waits for the bar, or for KEEP to let go) */
+        case SB_UNLOCK: on = pv_ui.plain; c = AMBER; if (on) nm = "PLAIN"; break;
+        case SB_AB: on = pk_ab.on; c = AMBER; if (on) nm = pk_ab.cur ? "B" : "A"; break;
+        case SB_LIVE: on = st != LV_IDLE; c = st == LV_REC ? RED : AMBER; break;
+        case SB_THRU: on = thru_on != 0; c = GREEN; break;
         default: break;
         }
-        vg_round(x, y, SBT_W, SBT_H, 8, on ? c : !i && first_play() ? vg_mix(CELL, GREEN, breath()) : CELL);
-        if (!i && first_play())
+        vg_round(x, y, SBT_W, SBT_H, 8, on ? c : i == SB_PLAY && first_play() ? vg_mix(CELL, GREEN, breath()) : CELL);
+        if (i == SB_PLAY && first_play())
             vg_round(x + 2, y + 2, SBT_W - 4, SBT_H - 4, 6, CELL);
-        {
-            int f = vg_text_width(nm, VG_BOLD | VG_X2) > SBT_W - 8 ? VG_BIG : VG_BOLD | VG_X2;   /* (a long name: a size smaller) */
-            vg_text(nm, x + SBT_W / 2, f == VG_BIG ? y + 6 : y + 2, f, on ? 0x000000 : i == 0 ? GREEN : i == 1 ? RED : TEXT, VG_CENTER);
-        }
-        vg_text(cap, x + SBT_W / 2, y + 33, VG_SMALL, on ? 0x202020 : 0x5A5A66, VG_CENTER);
+        ink = on ? 0x000000 : i == SB_PLAY ? GREEN : i == SB_TAPE ? RED : TEXT;
+        f = vg_text_width(nm, VG_BOLD | VG_X2) > SBT_W - 8 ? VG_BIG : VG_BOLD | VG_X2;   /* (a long name: a size smaller) */
+        vg_text(nm, x + SBT_W / 2, f == VG_BIG ? y + 6 : y + 2, f, ink, VG_CENTER);
+        if (i == SB_AB && pk_dirty)
+            cap = "HOLD: SAVE";
+        vg_text(cap, x + SBT_W / 2, y + 33, VG_SMALL, on ? 0x202020 : i == SB_AB && pk_dirty ? AMBER : 0x5A5A66, VG_CENTER);
     }
 }
 
@@ -2926,7 +3243,7 @@ static void stage_buttons(void)
 static void stage_pad(void)
 {
     static const char *const AX[2] = {"SIDEWAYS - ENC 1", "UP AND DOWN - ENC 2"};
-    int p = xy_p, k, fx, i, x, y, px, py, s = 150, n[2] = {-1, -1}, cx, cy;
+    int p = xy_p, k, fx, i, x, y, px, py, s = 134, n[2] = {-1, -1}, cx, cy;
     if (p < 0 || p >= 10 || sp_xy[p] != 2)
         return;
     k = pk_k.pad;                        /* the key encoders 1 and 2 turn: the one dragged, or with two held the last
@@ -2937,9 +3254,9 @@ static void stage_pad(void)
         return;
     fx = pk_key_fx(k);
     x = clamp(sp_px[p] - 170, S_X0 + 8, S_X0 + S_W - 8 - 340);
-    y = SW_Y + 14;
-    vg_rect_a(x, y, 340, 192, 0x000000, 0.86f);
-    vg_frame(x, y, 340, 192, 2, AMBER);
+    y = SW_Y - 2;
+    vg_rect_a(x, y, 340, SW_H + 4, 0x000000, 0.86f);
+    vg_frame(x, y, 340, SW_H + 4, 2, AMBER);
     vg_text(pv_fx[fx].name, x + 14, y + 6, VG_MED, AMBER, VG_LEFT);
     vg_text("LET GO: IT ENDS", x + 326, y + 8, VG_SMALL, DIM, VG_RIGHT);
     px = x + 14;
@@ -2948,7 +3265,7 @@ static void stage_pad(void)
     vg_rect(px + s / 2, py, 1, s, LINE);
     vg_rect(px, py + s / 2, s, 1, LINE);
     for (i = 0; i < 2; i++) {
-        int id = pv_fxp[fx][i].name ? P_KEYP(k, i) : -1, tx = px + s + 16, ty = py + i * 76, f;
+        int id = pv_fxp[fx][i].name ? P_KEYP(k, i) : -1, tx = px + s + 16, ty = py + i * 70, f;
         char t[24];
         const pv_pinfo_t *pi;
         vg_text(AX[i], tx, ty, VG_SMALL, DIM, VG_LEFT);
@@ -2959,7 +3276,7 @@ static void stage_pad(void)
         pi = pv_info(id);
         n[i] = pi->hi > pi->lo ? (pv_val[id] - pi->lo) * s / (pi->hi - pi->lo) : s / 2;
         txt_val(t, id, pv_val[id]);
-        f = vg_text_width(t, VG_MED | VG_X2) > 146 ? VG_BIG : VG_MED | VG_X2;
+        f = vg_text_width(t, VG_MED | VG_X2) > 162 ? VG_BIG : VG_MED | VG_X2;
         vg_text(pi->name, tx, ty + 14, VG_SMALL, TEXT, VG_LEFT);
         vg_text(t, tx, ty + 30, f, CYAN, VG_LEFT);
     }
@@ -2979,9 +3296,11 @@ void vibe_on_stage(uint16_t *fb, int w, int h)
     (void)h;
     vg_clear(BG);
     stage_head(now);
+    stage_scenes();
     stage_wave(now);
     stage_steps();
     stage_fx();
+    stage_line(pg, key);
     stage_vals(now, pg, key);
     stage_buttons();
     stage_pad();
