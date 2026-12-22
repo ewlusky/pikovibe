@@ -1725,9 +1725,9 @@ def test_learn():
 
 
 def test_fixes_44():
-    """The fixes to 4.4 (its review's H1, M2, M4, M5, L8 and L9), measured for the first time: a line a fix, with the
-    numbers that tell the engine as fixed from the one before. Nothing here fails the run yet: a measurement that could
-    not be had says so and its line passes all the same. The thresholds come once these numbers have been seen."""
+    """The fixes to 4.4 (its review's H1, M2, M4, M5, L8 and L9): a line a fix, with the numbers that tell the engine
+    as fixed from the one before, and a pass mark each that 4.4 as it was merged does not reach (the marks were set
+    from the fixed engine's first numbers, given beside each). A measurement that could not be had fails its line."""
     import os
     import struct
     import subprocess
@@ -1749,11 +1749,11 @@ def test_fixes_44():
         finally:
             subprocess.run = real
 
-    def tried(fn):                                           # what was measured, or why it could not be
+    def tried(fn):                                           # (passed, what was measured), or why it could not be
         try:
             return fn()
         except (Exception, SystemExit) as e:
-            return "could not measure: " + type(e).__name__ + " " + (" ".join(str(e).split())[:160] or "(no words: the bench host crashed)")
+            return False, "could not measure: " + type(e).__name__ + " " + (" ".join(str(e).split())[:160] or "(no words: the bench host crashed)")
 
     def image(short):                                        # AMEN as a computer's image (tools/pvu.py), as test_yours makes it
         sys.path.insert(0, os.path.join(FM1, "tools"))
@@ -1784,22 +1784,27 @@ def test_fixes_44():
         at = r.marks["gone"]
         i = int(np.searchsorted(r.t["frame"], at, side="right")) + 1
         k, secs, sl = r.t["kit"], sorted({int(v) for v in r.t["brk"][i:]}), r.t["slice"][i:]
-        return (f"YOURS taken away between a locked TRIPLET's hits: the run ended, kit {int(k[0]) + 1} then {int(k[-1]) + 1}; "
-                f"after it sections {secs} (the bank's are under {len(BANK)}), slices {int(sl.min())} to {int(sl.max())}; "
-                f"peak {float(np.abs(r.x).max()):.3f}, finite {bool(np.isfinite(r.x).all())}, the sound after "
-                f"{rms_db(r.x[at + 4096:]):.1f} dB")
+        peak, fin, after = float(np.abs(r.x).max()), bool(np.isfinite(r.x).all()), rms_db(r.x[at + 4096:])
+        # (first numbers: kit 10 then 9, section 34, peak 0.811, -16.4 dB. Before: the next hit read no section at all)
+        ok = (int(k[0]) == len(KITS) and int(k[-1]) == len(KITS) - 1 and all(0 <= v < len(BANK) for v in secs)
+              and int(sl.max()) <= 15 and fin and peak <= 0.98 and after > -40.0)
+        return ok, (f"YOURS taken away between a locked TRIPLET's hits: the run ended, kit {int(k[0]) + 1} then {int(k[-1]) + 1}; "
+                    f"after it sections {secs} (the bank's are under {len(BANK)}), slices {int(sl.min())} to {int(sl.max())}; "
+                    f"peak {peak:.3f}, finite {fin}, the sound after {after:.1f} dB")
 
     # M2: a section shorter than STRETCH's widest SPRAY (1,800 samples), STRETCH locked on (before: read from before it)
     def m2():
         path, bad = image(True)
 
-        def one(spray):
+        def one(spray):                                      # (first numbers: peaks 0.564 and 0.558, -12.1 and -15.4 dB)
             r = run(yours(path, f"kset STRETCH SPRAY {spray}\nlock STRETCH\n") + "wait 16b\n")
-            return (f"the run ended, peak {float(np.abs(r.x).max()):.3f}, {rms_db(r.x):.1f} dB, finite "
-                    f"{bool(np.isfinite(r.x).all())}")
+            peak, fin, lvl = float(np.abs(r.x).max()), bool(np.isfinite(r.x).all()), rms_db(r.x)
+            return fin and peak <= 0.98 and lvl > -40.0, f"the run ended, peak {peak:.3f}, {lvl:.1f} dB, finite {fin}"
 
-        return (f"a groove of 1,200 samples (pvu.py: {'; '.join(bad) if bad else 'it checks'}), STRETCH locked on: "
-                + "; ".join(f"SPRAY {s}: " + tried(lambda s=s: one(s)) for s in (0, 100)))
+        got = [tried(lambda s=s: one(s)) for s in (0, 100)]
+        return (not bad and all(g[0] for g in got),
+                f"a groove of 1,200 samples (pvu.py: {'; '.join(bad) if bad else 'it checks'}), STRETCH locked on: "
+                + "; ".join(f"SPRAY {s}: {g[1]}" for s, g in zip((0, 100), got)))
 
     # M4: KEEP after a finger's ROULETTE or SWAP: the kept bars play the other kit's sections as the first round did
     def m4(fx):
@@ -1812,8 +1817,11 @@ def test_fixes_44():
         played = {g % 16: row[g][:2] for g in range(9, 25)}  # KEEP came in step 24: steps 9 to 24 are the pattern
         later = [row[g][:2] for g in range(26, 86)]
         same = sum(v == played[g % 16] for g, v in zip(range(26, 86), later))
-        return (f"{fx}: {sum(other(v) for v in played.values())} of the 16 steps kept played another kit's section; of the "
-                f"60 steps after, {same} are the kept step's slice and section and {sum(other(v) for v in later)} another kit's")
+        kept, far = sum(other(v) for v in played.values()), sum(other(v) for v in later)
+        # (first numbers: ROULETTE 8 of 16, 60 the same, 30 another kit's; SWAP 6, 60, 22. Before: none another kit's)
+        return same == 60 and kept > 0 and far > 0, (
+            f"{fx}: {kept} of the 16 steps kept played another kit's section; of the 60 steps after, {same} are the kept "
+            f"step's slice and section and {far} another kit's")
 
     # M5: SUB and ACCENT under a part lock answer a beat from its first step (before: a step late, and a step too long)
     def lows(m, fc=150.0):                                   # (test_sub's: zero-phase, a fourth-order slope over fc)
@@ -1836,9 +1844,9 @@ def test_fixes_44():
                 out["after"].append(k)
         return "beats " + "".join("01?"[v] for v in tab[8:16]), out
 
-    def by_place(kinds, fn):
-        return ", ".join(f"{name} {float(np.mean([fn(k) for k in ks])):+.1f} dB ({len(ks)})" if ks else f"{name} none"
-                         for name, ks in kinds.items())
+    def by_place(kinds, fn):                                 # -> ({place: its mean in dB, or None}, the same in words)
+        m = {name: float(np.mean([fn(k) for k in ks])) if ks else None for name, ks in kinds.items()}
+        return m, ", ".join(f"{name} {m[name]:+.1f} dB ({len(ks)})" if ks else f"{name} none" for name, ks in kinds.items())
 
     def m5():
         w = int(0.03 * RATE)
@@ -1854,7 +1862,9 @@ def test_fixes_44():
                 at = int(round(k * step))
                 return 10 * np.log10((dl[at:at + w] ** 2).mean() + 1e-12) - 10 * np.log10((dl[at - w:at] ** 2).mean() + 1e-12)
 
-            return f"SUB ({beats}), the lows' rise at the kick's start: " + by_place(kinds, rise)
+            m, words = by_place(kinds, rise)                 # (first numbers: +27.1, +13.6, -2.6 dB. Before: a step late)
+            ok = None not in m.values() and m["first"] > 6.0 and m["later"] > 6.0 and m["after"] < 6.0
+            return ok, f"SUB ({beats}), the lows' rise at the kick's start: " + words
 
         def accent():
             r = run(start(0, sc + "fx 1 ACCENT\nkset 1 WHICH 1\nkset 1 HITS 8\nlock 1 2\n") + "wait 26b\n")
@@ -1864,9 +1874,12 @@ def test_fixes_44():
                 a, z = int(k * step) + 150, int((k + 1) * step) - 150
                 return rms_db(r.x[a:z]) - rms_db(dry[a:z])
 
-            return f"ACCENT on the KICKS, HITS 8 ({beats}), the step against the dry: " + by_place(kinds, gain)
+            m, words = by_place(kinds, gain)                 # (first numbers: +4.5, +3.8, -0.6 dB)
+            ok = None not in m.values() and m["first"] - m["later"] > -2.0 and m["first"] > 1.5 and m["after"] < 1.5
+            return ok, f"ACCENT on the KICKS, HITS 8 ({beats}), the step against the dry: " + words
 
-        return "a part lock's kick steps by their place in its beats: " + tried(sub) + "; " + tried(accent)
+        a, c = tried(sub), tried(accent)
+        return a[0] and c[0], "a part lock's kick steps by their place in its beats: " + a[1] + "; " + c[1]
 
     # L8: RESET ends SUB's sine (before: it rang on over the fresh start). Against the same run with no lock
     def l8():
@@ -1877,9 +1890,11 @@ def test_fixes_44():
         n = min(len(ref.x), len(r.x))
         d = (r.x[:n] - ref.x[:n]).mean(axis=1)
         a, z = at + int(0.25 * RATE), at + int(1.25 * RATE)
-        return (f"SUB locked on at LENGTH 100, RESET 20 ms after a kick: the sub (the run less the same run with no lock) "
-                f"{rms_db(d[at - 512:at]):.1f} dB in the 12 ms before RESET, {rms_db(d[at:at + int(0.1 * RATE)]):.1f} dB in the "
-                f"100 ms after, {rms_db(d[a:z]):.1f} dB from 0.25 to 1.25 s after (largest sample there {float(np.abs(d[a:z]).max()):.6f})")
+        before, tail = rms_db(d[at - 512:at]), rms_db(d[a:z])   # (first numbers: -12.0 dB, then -180.0. Before: it rang on)
+        return before > -40.0 and tail < -60.0, (
+            f"SUB locked on at LENGTH 100, RESET 20 ms after a kick: the sub (the run less the same run with no lock) "
+            f"{before:.1f} dB in the 12 ms before RESET, {rms_db(d[at:at + int(0.1 * RATE)]):.1f} dB in the "
+            f"100 ms after, {tail:.1f} dB from 0.25 to 1.25 s after (largest sample there {float(np.abs(d[a:z]).max()):.6f})")
 
     # L9: ACCENT on the KICKS at LENGTH 8 counts HITS over the kicks that play (before: over the whole groove's)
     def l9():
@@ -1898,17 +1913,19 @@ def test_fixes_44():
         u = [dice_u16(lane, 0, k) for k in range(16)]
         want = sorted(sorted(kicks, key=lambda k: u[k])[:2])
         was = [s for s in kicks if sum(u[k] < u[s] for k in range(16) if k != s and b.kind[(k - (s & 8)) & 15] == KICK) < 2]
-        return (f"ACCENT on the KICKS, HITS 2, at LENGTH 8, seed {seed}: of the kick steps that play, {kicks}, lifted in two "
-                f"rounds: {lit[0]} and {lit[1]} (dB against the dry: " + ", ".join(f"{k}: {g[0][k]:+.1f}" for k in kicks)
-                + f"); the dice over the kicks that play say {want}, over the whole groove's kicks (4.4 before) {was}")
+        # (first numbers: [5, 9] twice, as the dice over the kicks that play say; 4.4 before lifted [5, 9, 13])
+        return lit[0] == want and lit[1] == want and want != was, (
+            f"ACCENT on the KICKS, HITS 2, at LENGTH 8, seed {seed}: of the kick steps that play, {kicks}, lifted in two "
+            f"rounds: {lit[0]} and {lit[1]} (dB against the dry: " + ", ".join(f"{k}: {g[0][k]:+.1f}" for k in kicks)
+            + f"); the dice over the kicks that play say {want}, over the whole groove's kicks (4.4 before) {was}")
 
-    say("fix44_h1", True, tried(h1))
-    say("fix44_m2", True, tried(m2))
-    say("fix44_m4", True, "a rule under a finger, KEEP, the finger gone: "
-        + "; ".join(tried(lambda fx=fx: m4(fx)) for fx in ("ROULETTE", "SWAP")))
-    say("fix44_m5", True, tried(m5))
-    say("fix44_l8", True, tried(l8))
-    say("fix44_l9", True, tried(l9))
+    say("fix44_h1", *tried(h1))
+    say("fix44_m2", *tried(m2))
+    got = [tried(lambda fx=fx: m4(fx)) for fx in ("ROULETTE", "SWAP")]
+    say("fix44_m4", all(g[0] for g in got), "a rule under a finger, KEEP, the finger gone: " + "; ".join(g[1] for g in got))
+    say("fix44_m5", *tried(m5))
+    say("fix44_l8", *tried(l8))
+    say("fix44_l9", *tried(l9))
 
 
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
