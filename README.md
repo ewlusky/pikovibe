@@ -7,7 +7,7 @@ press, yours or the ghost's, shows on the screen and the lights.
 
 There are two editions with one engine:
 
-- **PIKOVIBE for the VIBE FM, 2.6.0** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
+- **PIKOVIBE for the VIBE FM, 2.6.1** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/). This page.
 - **PIKOVIBE for the FM-1, 4.2.1** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
@@ -78,6 +78,12 @@ mends three things a review found: two presses of STOP in one moment no longer s
 plugin's window closed, the DAW still hears every value that is turned and a LIVE take still becomes the LIVE kit; and
 the DAW's KIT parameter follows a bank that brings more or fewer kits. The sound is bit for bit 2.5.1's.
 
+**2.6.1**: a push on encoders 1 to 4 puts the value back as the scene has it, and a second push brings yours again (with an
+effect key held: its three settings, and 4 its lock, on and off). The web player sends a push for a click on a knob
+since December 2026, the iPad page for a tap, and the VIBE's own encoders are buttons. PIKOVIBE did not take them, so the host
+played pads 1 to 4 for them: a click on a knob hit a slice, loud. And a tap on the controls' page (HOME) closes it; it
+played the slice, or opened the page, that lies under it. The sound is bit for bit 2.6.0's.
+
 ## The first minute
 
 1. **PLAY**. The first kit plays. Every PLAY rolls new dice for the ghost.
@@ -99,6 +105,7 @@ the DAW's KIT parameter follows a bank that brings more or fewer kits. The sound
 | SHIFT + pads (or F4 PADS) | pads 1 to 11 the effect keys, 12 FILL, 13 to 16 the grooves A to D |
 | Keys | white: the slices; black: the effect keys |
 | Encoders 1 to 4 | the four values of the page. With an effect key held: its three settings, and 4 its LOCK |
+| Encoders 1 to 4 pushed (clicked, on the web player) | the value as the scene has it; pushed again: yours. With an effect key held, 4 locks it and lets it go |
 | DATA | the tempo. With an effect key held: which effect the key holds |
 | A / B | the kit / the scene |
 | OCT - / OCT + | the groove: A, B, C, D |
@@ -317,6 +324,10 @@ bank is not built in).
   hand shaking a little on a held key turns nothing, dragged right and up it turns encoders 1 and 2, with a second
   key held it turns that one, let go the settings stay, and hiding the stage mid-drag lets everything go. 2.5.1
   fails the new STOP, DAW and KIT checks. The scripts' sound is bit for bit 2.5.1's, at 48 and 96 kHz.
+- `vibe-test/host_test.sh` (2.6.1): each encoder pushed as a host sends it while stopped makes no sound; a page's value,
+  a held effect's setting and its lock go back and come again; a double click is one push, a step that slips in with it
+  moves nothing; under HOME's page and on A and B nothing happens; a tap on HOME's page closes it and plays nothing.
+  2.6.0 fails it.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
   keys, HOME, STOP and PLAY take no step over 8 ms and no block is lost; a dropped WAV becomes the LIVE kit.
 
