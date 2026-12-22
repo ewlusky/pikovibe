@@ -82,6 +82,13 @@ typedef struct {
     float rate;                          /* its samples a second */
 } pv_tape_t;
 int pv_tape_get(pv_tape_t *t);
+/* the loop kept outside the engine, and brought back (at rest: silent until PLAY or REC). No block runs meanwhile, or the
+ * audio side calls. keep: its bytes (mu-law), written to `to` from its beginning; 0 = none, or more than cap. bring: 0 = in */
+#define PV_TAPE_MAX 120000
+typedef struct { int32_t len, beats, bar0, top, div; } pv_loop_t;   /* its samples and beats; where in it a bar and the
+                                                                    * break's two bars began; how coarse it is */
+int pv_tape_keep(pv_loop_t *h, uint8_t *to, int cap);
+int pv_tape_bring(const pv_loop_t *h, const uint8_t *from);
 float pv_speaker_trim(void);             /* the groove or fill that plays: its trim on the FM-1's built-in speaker,
                                           * as a gain (spk_voice.h) */
 
@@ -95,8 +102,10 @@ void pv_ev_plain(int on);                /* PLAIN: the ghost quiet and KEEP let 
 void pv_ev_bar(void);                    /* a MIDI clock's bar line: the steps are pulled towards it */
 void pv_clock(float bpm);                /* a MIDI clock's tempo, finer than TEMPO's; 0: none, TEMPO rules */
 void pv_ev_fill(int on);                 /* FILL: the kit's fill, from the next step to the bar line and for as long as it is on */
-void pv_ev_tape(void);                   /* REC: grab, or add a layer */
+void pv_ev_tape(void);                   /* REC: grab, or add a layer; at rest: play again */
 void pv_ev_wipe(void);
+void pv_ev_rest(int echo);               /* a STOP that means the tape's loop too: out, and standing, until PLAY or REC.
+                                          * echo: the echo's tape as well, which can ring on for a minute, is wiped */
 void pv_ev_scene(const int16_t *v, int now);   /* v[P_COUNT] stays valid; loads on the next bar, or at once */
 int pv_scene_pending(void);                    /* 1 while a scene waits for the bar (pv_val is still the old one's) */
 int pv_vary_pending(void);                     /* 1 while a VARY waits for the bar, or for KEEP to let go */
@@ -127,6 +136,7 @@ enum { PV_ACT_NONE, PV_ACT_CUT, PV_ACT_TUNNEL };
 #define PV_DICE_REST 2u
 typedef struct {
     uint8_t run, keep, fill, tape;
+    uint8_t tape_rest;                   /* the tape's loop rests (tape says PLAY then): it is there and silent */
     uint8_t plain;                       /* PLAIN: the ghost is quiet */
     uint8_t keep_step;                   /* the step of the kept bars that plays, 0..63 */
     uint8_t keep_bars;                   /* how many bars KEEP holds: 2, 4 or 8 */

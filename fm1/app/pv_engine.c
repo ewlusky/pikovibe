@@ -886,12 +886,19 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
         head_speeds(h);
     }
 }
-/* back to where the break is underneath (a key or a pad let go) */
+/* back to where the break is underneath (a key or a pad let go). Stopped there is nothing underneath: a slice that an
+ * effect held (STOP, SCRATCH, STRETCH, HALF: no end of its own) goes out in 30 ms, or it went on for ever */
 static void resync(void)
 {
     int s, bi;
-    if (!run)
+    if (!run) {
+        for (s = 0; s < NHEAD; s++)
+            if (HD[s].on && HD[s].life < 0 && HD[s].gt > 0.0f) {
+                HD[s].gt = 0.0f;
+                HD[s].gstep = -1.0f / (0.03f * SR);
+            }
         return;
+    }
     s = g_cut_slice >= 0 ? g_cut_slice : base_slice();
     bi = g_cut_slice >= 0 && g_cut_brk >= 0 ? g_cut_brk : cur_brk;
     trig_slice_at(bi, s, step_len > 0 ? (float)step_pos / (float)step_len : 0.0f, 1.0f, g_cut_slice >= 0 ? 2 : 0);
@@ -2051,6 +2058,7 @@ static int ec_w, ec_cnt;
 static float ec_acc, ec_send, ec_t, ec_tgt, ec_r, ec_lp, ec_hp, ec_tone, ec_wob, ec_wph;
 static float ec_a0, ec_a1, ec_b0, ec_b1;
 static int ec_quiet = EC_N * 8;
+static float ec_hush;                    /* 1 to 0: the echo on its way out, and its tape wiped at the end (pv_ev_rest) */
 /* the room: four delay lines that feed each other, at half the sample rate (pv_verb's own) */
 #define VB_N 2048
 #define VB_AP 512
@@ -2064,7 +2072,7 @@ static int vb_glen, vb_hold, vb_refr;
 static float vb_in_gain;
 static int vb_quiet = 1 << 20;
 /* the tape loop: 8 bits, mu-law, at the sample rate over tp_div */
-#define TP_N 120000
+#define TP_N PV_TAPE_MAX
 static uint8_t tp_buf[TP_N];
 static int16_t MU[256];
 static int tp_state, tp_div = 2, tp_w, tp_fill, tp_len, tp_org, tp_cnt, tp_last = -1, tp_left;
@@ -2075,6 +2083,9 @@ static int tp_dub_n;
  * samples a beat, so it can never drift from the break however long it runs or wherever the tempo goes */
 static int32_t tp_beat0, tp_beats, tp_bar0;
 static float tp_pos0, tp_per, tp_inc;
+static float tp_top;                     /* its place where the break's two bars began (a loop of one bar: its bar): PLAY and
+                                          * RESET start it there, in step with the break, whenever REC was pressed */
+static uint8_t tp_rest;                  /* the loop rests: silent, and standing (pv_ev_rest). PLAY or REC wakes it */
 int pv_tape_get(pv_tape_t *t)            /* the loop as it stands (RESAMPLE): read by the main loop as the render plays */
 {
     if (tp_state < PV_TAPE_PLAY || tp_len < 4096 || tp_beats < 4)
@@ -2087,6 +2098,47 @@ int pv_tape_get(pv_tape_t *t)            /* the loop as it stands (RESAMPLE): re
     t->beats = tp_beats;
     t->rate = SR / (float)tp_div;
     t->bar0 = tp_bar0;
+    return 0;
+}
+/* The loop kept (a DAW's project, a bank swapped under it) and brought back. No block runs meanwhile, or it is the audio
+ * side that asks. Its rate is not kept: a beat is so many of its samples, so it is in time and in tune at any rate of
+ * the output's */
+int pv_tape_keep(pv_loop_t *h, uint8_t *to, int cap)
+{
+    int i, a;
+    memset(h, 0, sizeof *h);
+    if (tp_state < PV_TAPE_PLAY || tp_len > cap)
+        return 0;
+    h->len = tp_len;
+    h->beats = tp_beats;
+    h->bar0 = tp_bar0;
+    h->top = (int32_t)tp_top;
+    h->div = tp_div;
+    for (i = 0; i < tp_len; i++) {
+        a = tp_org + i;
+        to[i] = tp_buf[a >= TP_N ? a - TP_N : a];
+    }
+    return tp_len;
+}
+int pv_tape_bring(const pv_loop_t *h, const uint8_t *from)
+{
+    if (h->len < 4096 || h->len > TP_N - 2 || (h->beats != 4 && h->beats != 8 && h->beats != 16) || h->bar0 < 0 ||
+        h->bar0 >= h->len || h->top < 0 || h->top >= h->len || h->div < 2 || h->div > 24)
+        return -1;                                         /* (a file's numbers: none trusted) */
+    memcpy(tp_buf, from, (size_t)h->len);
+    tp_len = h->len;
+    tp_beats = h->beats;
+    tp_bar0 = h->bar0;
+    tp_div = h->div;
+    tp_per = (float)tp_len / (float)tp_beats;
+    tp_org = tp_w = tp_fill = 0;
+    tp_top = (float)h->top;
+    tp_pos = pl_at(tp_top, tp_len);
+    tp_beat0 = 0;
+    tp_pos0 = tp_top;
+    tp_lp = tp_dip = 0.0f;
+    tp_state = PV_TAPE_PLAY;
+    tp_rest = 1;                                           /* (nothing sounds before it is played) */
     return 0;
 }
 /* the limiter */
@@ -2130,6 +2182,7 @@ static void fx_clear(void)                                 /* every tail and eve
     ec_acc = ec_send = ec_lp = ec_hp = ec_a0 = ec_a1 = ec_b0 = ec_b1 = ec_wph = 0.0f;
     ec_t = ec_tgt;
     ec_quiet = EC_N * 8;
+    ec_hush = 0.0f;
     vb_w = vb_apw = 0;
     vb_lpz[0] = vb_lpz[1] = vb_lpz[2] = vb_lpz[3] = vb_o0l = vb_o0r = vb_es = 0.0f;
     vb_gate = 1.0f;
@@ -2358,11 +2411,13 @@ static void to_grains(void)                                /* the slice that sou
         h->gp[0] = h->gp[1] = h->pos;
     }
 }
-/* A lock on an effect that sounds by itself (the rolls and NOISE) rests while the break stands and no slice is held:
- * STOP is silence. Under a slice played by hand it is there, as every lock. */
+/* A lock on an effect that sounds by itself (the rolls and NOISE), or that holds what sounds (STOP, SCRATCH, STRETCH,
+ * HALF), rests while the break stands and no slice is held: STOP is silence, and a slice ends with its key. Under a
+ * slice played by hand it is there, as every lock. */
 static int lock_rests(int fx)
 {
-    return !run && !nheld && (fx == FX_ROLL || fx == FX_BOUNCE || fx == FX_BUILD || fx == FX_NOISE);
+    return !run && !nheld && (fx == FX_ROLL || fx == FX_BOUNCE || fx == FX_BUILD || fx == FX_NOISE || fx == FX_STOP ||
+                              fx == FX_SCRATCH || fx == FX_STRETCH || fx == FX_HALF);
 }
 static void keys_update(void)
 {
@@ -2491,7 +2546,7 @@ static void keys_update(void)
 }
 
 /* ================================================================ events ========================================= */
-enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR, EV_VARY };
+enum { EV_PLAY, EV_KEY, EV_PAD, EV_KEEP, EV_FILL, EV_TAPE, EV_WIPE, EV_RESET, EV_KEEPN, EV_PLAIN, EV_BAR, EV_VARY, EV_REST };
 #define EVQ 64u
 /* Two writers, a queue each, so neither waits for the other and there is no lock: [0] the main loop's, [1] the hands'
  * (pv_hand_*: the keys, read in a timer interrupt). The one reader, events() at the start of a block, takes both. */
@@ -2516,6 +2571,7 @@ void pv_ev_keep_bars(int i) { ev_put(0, EV_KEEPN, (uint32_t)i, 0, 0); }
 void pv_ev_plain(int on) { ev_put(0, EV_PLAIN, (uint32_t)on, 0, 0); }
 void pv_ev_bar(void) { ev_put(0, EV_BAR, 0, 0, 0); }
 void pv_ev_vary(void) { ev_put(0, EV_VARY, 0, 0, 0); }
+void pv_ev_rest(int echo) { ev_put(0, EV_REST, (uint32_t)(echo != 0), 0, 0); }
 void pv_ev_idle(int on) { idle_on = (uint8_t)(on != 0); }
 void pv_input(const float *in, float gain) { in_bus = in; in_g = gain; }
 void pv_clock(float bpm) { clk_bpm = bpm >= 30.0f && bpm <= 330.0f ? bpm : 0.0f; }
@@ -2569,6 +2625,14 @@ void pv_ev_dice(const pv_dice_t *d, int pattern)
 }
 
 static void lib_clear(void);
+/* the loop's place is given, here and now: the beat's count starts from it */
+static void tape_anchor(void)
+{
+    float into = run ? (float)(beat_off + step_pos) / (2.0f * sps) : 0.0f;
+    tp_beat0 = run ? (int32_t)(gstep >> 1) : 0;
+    tp_pos0 = pl_f(tp_pos) - into * tp_spd * tp_per;
+    tp_spd_was = tp_spd;
+}
 static void ghost_clear(void)
 {
     memset(key_gh, 0, sizeof key_gh);
@@ -2584,6 +2648,7 @@ static void tape_wipe(void)
     tp_fill = 0;
     tp_cnt = 0;
     tp_acc = 0.0f;
+    tp_rest = 0;
 }
 static void do_reset(void)
 {
@@ -2658,12 +2723,16 @@ static void do_reset(void)
         base_step = -1;
         gstep = lfo_step = 0xFFFFFFFFu;
         tp_beat0 = 0;
-        tp_pos0 = 0.0f;
+        tp_pos0 = tp_top;
     }
 }
 static void tape_tap(void)
 {
-    if (tp_state == PV_TAPE_EMPTY)
+    if (tp_rest) {                                         /* at rest: it plays again, from its top */
+        tp_rest = 0;
+        tp_pos = pl_at(tp_top, tp_len);
+        tape_anchor();
+    } else if (tp_state == PV_TAPE_EMPTY)
         tp_state = PV_TAPE_WAIT;                           /* taken as soon as the bars are all there */
     else if (tp_state == PV_TAPE_WAIT)
         tp_state = PV_TAPE_EMPTY;
@@ -2786,7 +2855,8 @@ static void events(void)
                 rules_clear();
                 rng = rng_seed;
                 tp_beat0 = 0;                              /* the loop starts again with the break */
-                tp_pos0 = 0.0f;
+                tp_pos0 = tp_top;
+                tp_rest = 0;
             } else if (!a && run) {
                 run = 0;
                 ghost_clear();
@@ -2888,6 +2958,16 @@ static void events(void)
             break;
         case EV_WIPE:
             tape_wipe();
+            break;
+        case EV_REST:
+            if (tp_state >= PV_TAPE_PLAY) {
+                tp_state = PV_TAPE_PLAY;                   /* (a layer on its way ends here) */
+                tp_rest = 1;
+            } else if (tp_state == PV_TAPE_WAIT) {
+                tp_state = PV_TAPE_EMPTY;
+            }
+            if (a && ec_quiet < EC_N * 6)                  /* (REPEATS at 100 goes on for a minute) */
+                ec_hush = 1.0f;
             break;
         case EV_RESET:
             do_reset();
@@ -4201,6 +4281,16 @@ static void colours(float *l, float *r, int n)
             {                                              /* back up to the full rate: a straight line between steps */
                 float t = (float)(ec_cnt + 1) * 0.25f;
                 float ea = ec_a0 + (ec_a1 - ec_a0) * t, eb = ec_b0 + (ec_b1 - ec_b0) * t;
+                if (ec_hush > 0.0f) {                      /* out in some 10 ms */
+                    ec_hush -= 1.0f / 512.0f;
+                    ea *= ec_hush;
+                    eb *= ec_hush;
+                    if (ec_hush <= 0.0f) {
+                        memset(ec_buf, 0, sizeof ec_buf);
+                        ea = eb = ec_hush = ec_a0 = ec_a1 = ec_b0 = ec_b1 = ec_lp = ec_hp = 0.0f;
+                        ec_quiet = EC_N * 8;
+                    }
+                }
                 l[i] += ea * 1.25f + eb * 0.3f;
                 r[i] += eb * 1.25f + ea * 0.3f;
             }
@@ -4447,14 +4537,6 @@ static void tape_aim(void)
     err /= left;
     tp_inc = nominal + (err > lim ? lim : err < -lim ? -lim : err);
 }
-/* the loop's place is given, here and now: the beat's count starts from it */
-static void tape_anchor(void)
-{
-    float into = run ? (float)(beat_off + step_pos) / (2.0f * sps) : 0.0f;
-    tp_beat0 = run ? (int32_t)(gstep >> 1) : 0;
-    tp_pos0 = pl_f(tp_pos) - into * tp_spd * tp_per;
-    tp_spd_was = tp_spd;
-}
 
 /* the tape loop: one sample of it; live is what it hears */
 static inline float tape_step(float live)
@@ -4492,10 +4574,20 @@ static inline float tape_step(float live)
                     while (g < 0.0f)
                         g += (float)tp_len;
                     tp_bar0 = g >= (float)tp_len ? 0 : (int32_t)g;
+                    if (run && tp_beats > 4 && (gstep & 8u))   /* (the break is in its second bar) */
+                        g -= 4.0f * tp_per;
+                    tp_top = g < 0.0f ? g + (float)tp_len : g >= (float)tp_len ? 0.0f : g;
                 }
             }
         }
         return 0.0f;
+    }
+    if (tp_rest) {                                         /* out in some 10 ms; then it stands */
+        tp_dip -= 1.0f / 512.0f;
+        if (tp_dip <= 0.0f) {
+            tp_dip = tp_lp = 0.0f;
+            return 0.0f;
+        }
     }
     ia = tp_pos.i;
     ib = ia + 1 >= tp_len ? 0 : ia + 1;
@@ -4539,7 +4631,8 @@ static inline float tape_step(float live)
         tp_dub_n++;
     }
     pl_move(&tp_pos, tp_inc, tp_len);
-    tp_dip += (1.0f - tp_dip) * 0.01f;
+    if (!tp_rest)
+        tp_dip += (1.0f - tp_dip) * 0.01f;
     tp_lp += (out - tp_lp) * (tp_div <= 2 ? 0.75f : tp_div <= 4 ? 0.5f : 0.3f);
     return tp_lp * tp_level * tp_dip;
 }
@@ -4603,6 +4696,7 @@ void pv_end(float *l, float *r, int n)
     }
     pv_ui.peak = (uint16_t)(pk * 1000.0f);
     pv_ui.tape = (uint8_t)tp_state;
+    pv_ui.tape_rest = tp_rest;
     pv_ui.tape_div = (uint8_t)tp_div;
     pv_ui.tape_pos = (uint16_t)(tp_len > 0 && tp_state >= PV_TAPE_PLAY ? pl_f(tp_pos) * 65535.0f / (float)tp_len : 0.0f);
 }

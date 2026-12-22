@@ -40,7 +40,7 @@ a drop, the stage, MIDI out, the DAW's parameters, and GATE, CV and CLK IN for a
 - **The ghost learns from you**: while no PATTERN is kept it picks up where you jump, when, and which effect keys you
   use, and plays more like you the more you play.
 - **A project comes back as you left it** (2.7.1). In a DAW the song keeps the scene with everything you turned, every
-  key's effect and lock, A and B, and your LIVE take.
+  key's effect and lock, A and B, your LIVE take and the loop on the tape.
 - **A line that explains**: press anything on the stage and the line under the effect keys says what it is and what a
   click, a hold, a drag or the wheel does there. After the first PLAY it says what to try next.
 
@@ -98,8 +98,9 @@ What changed in every version is in [Version history](#version-history) at the e
 | K5 held / K6 held | PLAIN: the ghost rests, your hands alone (again: back) / KEEP four bars, then eight, then two |
 | ENTER | tap tempo |
 | SHIFT + ENTER | SYNC: follow the host's tempo and transport, or not (on at the start) |
-| PLAY / STOP | start (new dice) and stop; STOP while stopped lets go of everything |
-| REC | the tape: grab the last bars, again for a layer; hold to wipe |
+| PLAY | start (new dice), and stop with everything, the tape's loop too; PLAY again brings both back in step |
+| STOP | stop the groove; a loop on the tape plays on alone, and STOP again rests it, ends the echo and lets go of every key |
+| REC | the tape: grab the last bars, again for a layer (a loop at rest: play it again); hold to wipe |
 | RETURN | the PLAY page; hold: back to the scene as saved |
 | F1 | the TAPE page |
 | F2 A/B SAVE | tap: what plays is kept as A and you go on with B; each tap after it brings the other one back on the next bar, settings, keys and dice. Hold: save the scene |
@@ -171,10 +172,10 @@ the controls, and the sound is the same whether the stage is shown or not.
   KIT thirteen steps, LIVE the last. The plugin's Editor shows them on two tabs, PLAY and SOUND, a card a page, with
   seven buttons: PLAY / STOP, NEW DICE, UNDO DICE, VARY, A / B, KEEP and RESET.
 - **A project comes back as you left it** (2.7.1): the scene and what you turned since it was saved, every key's effect
-  with its settings and lock, A and B with their dice, the LIVE take, SYNC, PLAIN, THRU and what the pads are on. What
-  the tape and KEEP hold is sound that was playing and is not kept. An opened project makes no sound before it is
-  played. (In a browser nothing asks PIKOVIBE to save: there it keeps the scenes you saved with F2, and starts with the
-  last one of them.)
+  with its settings and lock, A and B with their dice, the LIVE take, SYNC, PLAIN, THRU and what the pads are on, and
+  the loop on the tape (2.7.2), at rest until PLAY or REC. What KEEP holds is not kept. An opened project makes no sound
+  before it is played. (In a browser nothing asks PIKOVIBE to save: there it keeps the scenes you saved with F2, and
+  starts with the last one of them.)
 - **MIDI out**: every slice that starts goes out on channel 10 as the drum it is (kick 36, snare 38, hat 42), as loud
   as the slice, so a drum machine or a DAW track plays along with the cuts; START and STOP with PLAY; a MIDI clock at
   the tempo (silent while a DAW or another clock leads).
@@ -328,6 +329,13 @@ bank is not built in).
   the start comes back with it; damaged files (cut, too long, any numbers) do no harm; a dropped bank leaves what was
   turned and LIVE's take, and never ends on an empty LIVE; each of the forty-two effects locked on, STOP is silence.
   2.7.0 fails the project, the bank and the STOP checks. The scripts' sound is bit for bit 2.7.0's, at 48 and 96 kHz.
+- `vibe-test/host_test.sh` (2.7.2): a slice played with the groove stopped, under each of the forty-two effects, held or
+  locked, ends when it is let go; the tape's loop of one, two and four bars, grabbed at six odd moments each, is in step with
+  the groove after PLAY and RESET to a thousandth of a beat; PLAY and a host's transport stop both, STOP leaves the loop alone
+  and STOP again rests it and ends the echo; another bank and a project leave it there, bit for bit, also at another sample
+  rate; numbers at the input that are none, under every effect, with THRU, LIVE and the tape on: a sound comes out each time.
+  2.7.1 fails every one of these. And a program that plays at random, everything at once, then lets go and presses STOP: 160
+  sessions of 48 seconds at three sample rates, and not one that sounded on. The scripts' sound is bit for bit 2.7.1's.
 - The VIBE FM plugin 0.9.1 (Linux) under a small CLAP host of our own: it loads, plays with the host at 44.1, 48 and
   96 kHz in blocks of 128, 512 and 1024, and a project saved there and opened in a new instance is the same project.
 - The live Playground (play.thefirmwarehub.com) in headless Chromium: it starts and plays; pages, keys, pads, F
@@ -426,6 +434,14 @@ key), and the ghost learns from what you play while no PATTERN is kept.
 locks, A and B and a LIVE take; before, only the thirty values the DAW itself keeps came back, on the first scene. With
 ROLL, BOUNCE, BUILD or NOISE locked on, STOP is silence (the lock went on sounding; it still works under a slice you play
 by hand). A dropped bank no longer takes back what you had turned, nor the LIVE take. The sound is bit for bit 2.7.0's.
+
+**2.7.2** is about the tape and STOP. The loop REC grabs stays in step with the groove: after PLAY or RESET it used to come
+back out of step, by up to almost four beats, unless REC had been pressed right on the bar. It stops now, too: PLAY and a
+DAW stop it with the groove, STOP leaves it playing alone, as before, and STOP again lays it to rest (it could only be wiped); PLAY
+or REC brings it back. It is still there after another bank is dropped, and in a DAW's project. A slice played while the
+groove stands, with STOP, SCRATCH, STRETCH or HALF held or locked, went on for good when it was let go: it ends. STOP pressed again
+ends an echo that would ring for a minute. And a number that is none, which a host can send at the input, no longer silences
+PIKOVIBE until it is opened again. What you play sounds bit for bit as in 2.7.1.
 
 ## Licence and credits
 

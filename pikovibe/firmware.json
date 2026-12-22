@@ -1,6 +1,6 @@
 {
   "name": "PIKOVIBE",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "author": "Evan",
   "description": "Press PLAY (Space): a recorded drum break starts, cut into sixteen slices. The pads (1 to 8, Q to I) play the slices, the black keys (S to ;) throw punch-in effects while you hold them, and encoder 1 turns up the ghost: a second player that cuts, rolls and bends the same break with you, in time, in the manner of the Pikocore XL. A changes the kit, B the scene, the arrow keys the groove (A to D), K4 is the fill; REC (O) grabs the last bars as a loop and K6 keeps them going round; F5 rolls new dice, SHIFT + F5 brings the old ones back; F2 keeps what you have as A while you change it, and goes back and forth. Inside: nine recorded kits; sixteen scenes by name; forty-two effects, any of them on any key, each with three settings, a lock of its own and, on the stage, an XY pad; six rules that play by chance and come round again; and LIVE (F3), which makes a kit of two bars of whatever comes into IN 1, while THRU plays the input through the effects. Every hit goes out as MIDI drums, every page value is a DAW parameter, the kicks are on GATE and CV OUT, a clock on CLK IN leads, and an FM-1 under VIBE FM Link shows PIKOVIBE's own screen.",
   "license": "MIT",
