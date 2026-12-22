@@ -1,6 +1,6 @@
 # PIKOVIBE on one page
 
-A break machine you play with a ghost (after the Pikocore XL). Version 2.6.0 for the VIBE FM. The full manual:
+A break machine you play with a ghost (after the Pikocore XL). Version 2.6.1 for the VIBE FM. The full manual:
 [README](../README.md); every page, effect and scene: [the FM-1 edition's tables](../fm1/README.md#pages-k1-to-k4).
 
 ## Play
@@ -15,7 +15,7 @@ A break machine you play with a ghost (after the Pikocore XL). Version 2.6.0 for
 | A / B | kit / scene (on the beat) |
 | DATA, ENTER | tempo, tap tempo |
 | SHIFT + ENTER | SYNC: follow the host's tempo, or not |
-| Encoders 1-4 | the page's four values |
+| Encoders 1-4 | the page's four values; pushed (or clicked on the web player): as the scene has it, again: yours |
 | An effect key held + 1-4 | its three settings; 4 is its LOCK (a twist right on, left off; click by click 25, 50, 75 %) |
 | An effect key held + DATA | another effect on that key |
 | Screen | tabs open pages; touch a slice, slide along; touch an effect; drag a value |
