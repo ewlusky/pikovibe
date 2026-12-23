@@ -3,9 +3,10 @@
 """pvu.py: YOURS, PIKOVIBE FM-1's kit of one's own, as a computer sends it (app/pv_user.h says how it is kept).
 
     python3 fm1/tools/pvu.py pack BANK.bin [-o yours.pvu] [--kit N] [--sections A,B,FILL1] [--name NAME]
-    python3 fm1/tools/pvu.py check yours.pvu
-    python3 fm1/tools/pvu.py info yours.pvu
+    python3 fm1/tools/pvu.py check yours.pvu | scenes.pvs
+    python3 fm1/tools/pvu.py info yours.pvu | scenes.pvs
     python3 fm1/tools/pvu.py hostscript BANK.bin > yours_pc.txt
+    python3 fm1/tools/pvu.py unlog READ.syx OUT.pvu
 
 pack: a kit of a PVB2 bank (tools/prep_bank.py's bank.bin; --kit picks one of several, 0 by default) becomes the
 image the FM-1 takes: its directory (3,584 bytes: the head, the bank of one kit, its sections' marks) and then its
@@ -14,8 +15,12 @@ FILL2), in that order, so that a kit fits the 147 pieces (75,264 bytes) there ar
 it (pvu_check), and how much of the ring it takes. The kit page (web) makes the same image from a WAV.
 hostscript: a script for fm1-base's host simulator (fm1/build.sh host makes it and runs it with the hand-written
 ones): a kit of the bank sent as the kit page sends it, over the FM-1's SysEx (F0 7D 50 56: app/pv_yours.h), and
-every answer checked.
+every answer checked; then the kit read back (READ, from 4.5), every answer checked too. unlog: the FM-1's READ
+answers as they went out (the simulator's sysex_log, or a capture) become the .pvu the kit page would save, and it is
+checked. A .pvs is the sixteen scenes as the kit page saves them (a head of 32 bytes, then the FM-1's own store).
 """
+import os
+import re
 import struct
 import sys
 import zlib
@@ -199,6 +204,123 @@ def answer(cmd, body):
     return frame(cmd, bytes(b & 127 for b in body))
 
 
+READ_MAX = 256                # bytes a READ gives at most: its answer (308 bytes) fits the FM-1's SysEx ring whole
+PVS = 0x31535650              # "PVS1": a scenes file
+PK_MAGIC = 0x504B5700         # the scenes' own mark in the FM-1's store, less the numbers a scene holds (app.c)
+SCENES = 16
+
+
+def read(what, off, n=READ_MAX):
+    """READ: n bytes at off of kit 10 as DATA sends one (what 0) or of the scenes as SAVE keeps them (what 1)"""
+    return frame(0x06, bytes([what]) + u32(off) + bytes([n & 127, n >> 7]))
+
+
+def read_answer(what, off, part):
+    return answer(0x16, bytes([what]) + u32(off) + bytes([0, len(part) & 127, len(part) >> 7]) + seven(part))
+
+
+def read_refused(what, off, st):
+    return answer(0x16, bytes([what]) + u32(off) + bytes([st]))
+
+
+def unseven(body):
+    """7 bits to 8 (seven's other way)"""
+    out = bytearray()
+    for i in range(0, len(body), 8):
+        g = body[i:i + 8]
+        out += bytes(b | ((g[0] >> j) & 1) << 7 for j, b in enumerate(g[1:]))
+    return bytes(out)
+
+
+def flash_view(img):
+    """the image as READ gives it back: past the directory's own bytes the flash is erased"""
+    ln = struct.unpack_from("<I", img, 8)[0]
+    return img[:HEAD + ln] + b"\xFF" * (USE - HEAD - ln) + img[USE:]
+
+
+def read_frames(img):
+    """-> [(frame, its answer)]: a kit that came from the computer read whole, as the kit page reads one (the
+    directory, the pieces in use, the head once more: it must not have changed meanwhile)"""
+    fl, out = flash_view(img), []
+    for off in range(0, len(img), READ_MAX):
+        out.append((read(0, off), read_answer(0, off, fl[off:off + READ_MAX])))
+    out.append((read(0, 0, HEAD), read_answer(0, 0, fl[:HEAD])))
+    return out
+
+
+def unring(d, pieces):
+    """the directory as the flash has it and the pieces in use, in the ring's order from its first -> a .pvu image
+    (the ring from place 0, seq 1; who made it and its count of takes stay as they were)"""
+    ln, first = struct.unpack_from("<I", d, 8)[0], struct.unpack_from("<H", d, 16)[0]
+    img = bytearray(d[:HEAD + ln].ljust(USE, b"\0"))
+    for i in range(struct.unpack_from("<H", img, HEAD + 4)[0]):
+        at = HEAD + 16 + BRK * i + 12
+        q = struct.unpack_from("<I", img, at)[0] // PIECE
+        struct.pack_into("<I", img, at, (q + PIECES - first) % PIECES * PIECE)
+    used, frm, tapes = struct.unpack_from("<HBB", img, 18)
+    img[0:HEAD] = head(1, bytes(img[HEAD:HEAD + ln]), 0, used, frm, tapes)
+    return bytes(img) + bytes(pieces)
+
+
+def unlog(raw):
+    """the FM-1's answers to READs of kit 10, as they went out one after another -> (problems, the .pvu image)"""
+    got = {}
+    for f in raw.split(b"\xF0")[1:]:
+        f = f.split(b"\xF7")[0]
+        if len(f) < 12 or f[:4] != SX[1:] + b"\x16" or f[4] != 0 or f[10] != 0:
+            continue
+        off = f[5] | f[6] << 7 | f[7] << 14 | f[8] << 21 | f[9] << 28
+        part = unseven(f[13:])
+        if len(part) == (f[11] | f[12] << 7) and len(part) >= len(got.get(off, b"")):   # (the head read again
+            got[off] = part                                                              # is the shorter)
+    def at(off, n):
+        out = b"".join(got.get(o, b"") for o in range(off, off + n, READ_MAX))
+        return out if len(out) == n else None
+    d = at(0, USE)
+    if d is None:
+        return ["the directory was not read whole"], b""
+    magic, _, ln, c, first, used = struct.unpack_from("<IIIIHH", d, 0)
+    if magic != MAGIC or struct.unpack_from("<I", d, 28)[0] != crc(d[:28]) or ln > USE - HEAD or \
+            c != crc(d[HEAD:HEAD + ln]) or first >= PIECES or used > PIECES:
+        return ["what was read is not a directory"], b""
+    pieces = [at(USE + (first + i) % PIECES * PIECE, PIECE) for i in range(used)]
+    if any(x is None for x in pieces):
+        return [f"of the {used} pieces in use (from place {first}) some were not read"], b""
+    img = unring(d, b"".join(pieces))
+    return check(img)[0], img
+
+
+def scene_numbers():
+    """the numbers a scene holds (P_COUNT), counted in app/pv_map.h: the panel's settings, an effect and its three
+    settings a black key, three for the locks"""
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "pv_map.h")).read()
+    def rows(name):
+        return len(re.findall(r"\bX\(", re.search(r"#define %s\(X\)((?:[^\n]*\\\n)*[^\n]*\n)" % name, text).group(1)))
+    return rows("PV_PARAMS") + 4 * rows("PV_KEYS") + 3
+
+
+def scenes_file(store, unix=0):
+    """the scenes as a file (.pvs): a head of 32 bytes, then the store's object as the FM-1 keeps it"""
+    h = struct.pack("<IHHIIHHII", PVS, 1, HEAD, len(store), crc(store), store[0], SCENES, unix, 0)
+    return h + struct.pack("<I", crc(h)) + store
+
+
+def scenes_check(f):
+    """-> (problems, info) of a scenes file"""
+    if len(f) < HEAD or struct.unpack_from("<I", f, 0)[0] != PVS or struct.unpack_from("<I", f, 28)[0] != crc(f[:28]):
+        return ["not a PIKOVIBE scenes file (.pvs)"], {}
+    ver, hd, ln, c, count, nsc, unix = struct.unpack_from("<HHIIHHI", f, 4)
+    st = f[hd:hd + ln]
+    bad = []
+    if ver != 1:
+        bad.append("a scenes file of a later kind")
+    if len(st) != ln or crc(st) != c:
+        bad.append("the scenes do not check")
+    elif ln != 8 + 2 * nsc * count or struct.unpack_from("<I", st, 0)[0] != PK_MAGIC + count:
+        bad.append("the scenes' own mark and the head do not agree")
+    return bad, dict(count=count, scenes=nsc, cur=st[4] if len(st) > 4 else None, unix=unix)
+
+
 def send_frames(img):
     """-> [(frame, its answer when all goes well)]: BEGIN, every 512 bytes, END (a BEGIN answered 7, busy: the FM-1
     lets go of the kit there was; the sender asks again a moment later)"""
@@ -224,6 +346,9 @@ def hostscript(blob):
     body = bytes(small[HEAD:HEAD + struct.unpack_from("<I", small, 8)[0]])
     small[0:HEAD] = head(1, body, 0, struct.unpack_from("<H", small, 18)[0])
     small = bytes(small)
+    count = scene_numbers()
+    mark = struct.pack("<IB3x", PK_MAGIC + count, 0)     # the scenes' first eight bytes: their mark, the scene in hand
+    fl = flash_view(thk)
     L = []
     w = L.append
     w("# PIKOVIBE FM-1 in the host simulator: YOURS from a computer, as the kit page sends it (SysEx F0 7D 50 56,")
@@ -233,9 +358,15 @@ def hostscript(blob):
     w("listen")
     w("expect kits 9")
     w("expect yours 0")
-    w("# HELLO: the protocol 1, not writing, 147 pieces, none in use, no sections")
+    w("# HELLO: the protocol 2 (READ is there), not writing, 147 pieces, none in use, no sections")
     w("sysex " + hexs(hello()))
-    w("expect_sysex " + hexs(answer(0x11, [1, 0, 147 & 127, 147 >> 7, 0, 0, 0, 0])))
+    w("expect_sysex " + hexs(answer(0x11, [2, 0, 147 & 127, 147 >> 7, 0, 0, 0, 0])))
+    w(f"# READ with no kit 10: nothing there (9). The scenes are always there: their mark ({count} numbers a scene) and")
+    w("# the scene in hand, the first")
+    w("sysex " + hexs(read(0, 0, HEAD)))
+    w("expect_sysex " + hexs(read_refused(0, 0, 9)))
+    w("sysex " + hexs(read(1, 0, 8)))
+    w("expect_sysex " + hexs(read_answer(1, 0, mark)))
     w("# while it plays: STOP first (8); DATA before a BEGIN: not writing (1)")
     w("tap PLAY")
     w("wait 300")
@@ -271,13 +402,40 @@ def hostscript(blob):
     w("said YOURS THINK")
     nm = list(b"THINK")
     w("sysex " + hexs(hello()))
-    w("expect_sysex " + hexs(answer(0x11, [1, 0, 147 & 127, 147 >> 7, inf["used"] & 127, inf["used"] >> 7, nb, 0] + nm)))
+    w("expect_sysex " + hexs(answer(0x11, [2, 0, 147 & 127, 147 >> 7, inf["used"] & 127, inf["used"] >> 7, nb, 0] + nm)))
+    fr = read_frames(thk)
+    w(f"# and read back whole, as the kit page reads it to keep it: {len(fr)} READs of 256 bytes, every answer exact (the")
+    w("# directory's bytes past its own are the erased flash's, FF; a wait lets an answer's 308 bytes leave the FM-1)")
+    w("sysex_out")
+    for i, (f, a) in enumerate(fr):
+        if i and i % 64 == 0:
+            w("sysex_out")                               # (the simulator keeps 64 KB of what went out)
+        w("sysex " + hexs(f))
+        w("expect_sysex " + hexs(a))
+        w("wait 6")
+    w("# READ refused with 2: past the ring, no bytes, more than 256, over a piece's end, over the directory's end, a")
+    w("# thing that is not there, past the scenes' end; a frame cut short: 4")
+    for what, off, n in ((0, USE + PIECES * PIECE, 256), (0, 0, 0), (0, 0, 257), (0, USE + 400, 256), (0, USE - 100, 256),
+                         (2, 0, 8), (1, 8 + 2 * SCENES * count - 4, 8)):
+        w("sysex " + hexs(read(what, off, n)))
+        w("expect_sysex " + hexs(read_refused(what, off, 2)))
+    w("sysex " + hexs(frame(0x06, bytes([0]))))
+    w("expect_sysex " + hexs(answer(0x16, [4])))
     w("# kit 10 plays it")
     w("turn ALGO 20 90")
     w("expect v.KIT 9")
     w("tap PLAY")
     w("wait 3000")
     w("expect kit 9")
+    w("# ... and is read while it plays: the head, the directory's start, the first piece, the last one's second half,")
+    w("# the scenes' mark; the sound goes on")
+    w("sysex_out")
+    for off, n in ((0, HEAD), (0, READ_MAX), (USE, READ_MAX), (USE + PIECE * (inf["used"] - 1) + READ_MAX, READ_MAX)):
+        w("sysex " + hexs(read(0, off, n)))
+        w("expect_sysex " + hexs(read_answer(0, off, fl[off:off + n])))
+        w("wait 6")
+    w("sysex " + hexs(read(1, 0, 8)))
+    w("expect_sysex " + hexs(read_answer(1, 0, mark)))
     w("peakreset")
     w("wait 1000")
     w("expect peak_db_min -30")
@@ -330,6 +488,15 @@ def hostscript(blob):
     w("expect kits 10")
     w("tap PLAY")
     w("wait 300")
+    w("# the take read back: the directory and every place of the ring, the answers kept as they went out (tape.syx).")
+    w("# fm1/build.sh host makes the .pvu of them that the kit page would save, and checks it as the FM-1 checks a kit")
+    w("sysex_out")
+    w("sysex_log out:tape.syx")                         # (out: into this script's own folder of the build)
+    for off in range(0, USE + PIECES * PIECE, READ_MAX):
+        w("sysex " + hexs(read(0, off)))
+        w("wait 6")
+    w("sysex_log off")
+    w("sysex_out")
     w("sysex " + hexs(erase()))
     w("wait 20")
     w("sysex " + hexs(erase()))
@@ -345,9 +512,23 @@ def hostscript(blob):
 
 
 def main(argv):
-    if len(argv) < 3 or argv[1] not in ("pack", "check", "info", "hostscript"):
+    if len(argv) < 3 or argv[1] not in ("pack", "check", "info", "hostscript", "unlog") or (argv[1] == "unlog" and len(argv) < 4):
         print(__doc__)
         return 2
+    if argv[1] == "unlog":
+        try:
+            bad, img = unlog(open(argv[2], "rb").read())
+        except OSError as e:
+            bad, img = [str(e)], b""
+        if img:
+            open(argv[3], "wb").write(img)
+        if bad:
+            print("FAIL unlog: " + "; ".join(bad))
+            return 1
+        inf = check(img)[1]
+        print(f"  ok kit {inf['kit']} read back from the FM-1 ({'its own takes' if inf['frm'] else 'a kit from a computer'}): "
+              f"{len(inf['sections'])} sections in {inf['used']} pieces, and it checks as a kit ({argv[3]}, {len(img)} bytes)")
+        return 0
     if argv[1] == "hostscript":
         sys.stdout.write(hostscript(open(argv[2], "rb").read()))
         return 0
@@ -373,6 +554,14 @@ def main(argv):
               + ("" if not bad else "; " + "; ".join(bad)))
         return 1 if bad else 0
     img = open(argv[2], "rb").read()
+    if img[:4] == struct.pack("<I", PVS):                # the scenes
+        bad, inf = scenes_check(img)
+        if inf:
+            print(f"{inf['scenes']} scenes of {inf['count']} numbers each, scene {(inf['cur'] or 0) + 1} in hand"
+                  + (f", saved at {inf['unix']} (Unix seconds)" if inf["unix"] else ""))
+        for b in bad:
+            print("PROBLEM: " + b)
+        return 1 if bad else 0
     bad, inf = check(img)
     if inf:
         print(f"kit {inf['kit']} at {inf['bpm']:g} BPM: {inf['nsec']} grooves, {inf['nfill']} fills, "

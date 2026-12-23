@@ -27,6 +27,7 @@
   input[type=number] { width: 5.5rem; }
   input[type=text] { width: 9rem; }
   .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
+  [hidden] { display: none !important; }
   .info { font-variant-numeric: tabular-nums; white-space: pre-line; }
   .dim { color: var(--dim); }
   progress { width: 100%; height: .9rem; accent-color: var(--pink); }
@@ -46,8 +47,9 @@
   <h1>PIKOVIBE: kit 10, yours</h1>
   <p>Drums of your own as PIKOVIBE's tenth kit, kept in the FM-1 through updates and restarts. Each WAV is a loop of one
     or two bars, cut exactly at the bar line; up to four grooves (A to D) and two fills. The ghost cuts them on their
-    hits as it cuts the built-in kits. Use Chrome or Edge, PIKOVIBE 4.4 or later stopped on the FM-1, and close
-    anything else that has its MIDI port open.</p>
+    hits as it cuts the built-in kits. Use Chrome or Edge with PIKOVIBE 4.4 or later on the FM-1, and close anything
+    else that has its MIDI port open. To write a kit the FM-1 must be stopped; keeping what it holds (PIKOVIBE 4.5 or
+    later) also works while it plays.</p>
 
   <section>
     <h2>1. The FM-1</h2>
@@ -69,10 +71,25 @@
   <section>
     <h2>3. Write it</h2>
     <div class="row"><button id="write" class="main" disabled>Write to the FM-1</button>
-      <button id="save" disabled>Save as .pvu</button>
+      <button id="save" disabled>Save this kit as .pvu</button>
       <button id="erase" disabled>Take kit 10 off the FM-1</button></div>
+    <div class="row" id="firstrow" hidden><label><input id="keepfirst" type="checkbox" checked> Save what kit 10 holds
+      first: its takes were made on the FM-1 and cannot be made again</label></div>
     <progress id="bar" max="1" value="0"></progress>
     <div id="state" class="info"></div>
+  </section>
+
+  <section>
+    <h2>4. Keep what the FM-1 holds</h2>
+    <p>Kit 10 as a file that "Write to the FM-1" takes again, its grooves as WAV, and the sixteen scenes. Nothing on the
+      FM-1 changes, and it may play meanwhile. PIKOVIBE 4.5 or later.</p>
+    <div class="row"><button id="keepkit" disabled>Save kit 10 from the FM-1</button>
+      <button id="keepwav" disabled>Its grooves as WAV</button>
+      <button id="keepscenes" disabled>Save the scenes</button></div>
+    <progress id="bar2" max="1" value="0"></progress>
+    <div id="state2" class="info"></div>
+    <p>The scenes are saved as SAVE kept them: a change not saved yet (SAVE is lit) is not in the file, so hold SAVE
+      first. This version saves the scenes; it cannot put them back yet.</p>
   </section>
 
   <div id="log"></div>
@@ -82,6 +99,7 @@
 function pvYours() {
   const SX = [0x7d, 0x50, 0x56], USE = 0xe00, PIECE = 512, PIECES = 147, CK = 1024, BRK = 256, KIT = 24, HEAD = 32
   const MAGIC = 0x31555650, CHUNK = 512, RATES = [22050, 16000, 11025, 8000]
+  const READ_MAX = 256, PVS = 0x31535650, PK_MAGIC = 0x504b5700, SCENES = 16   // a READ's most; "PVS1"; the scenes' own mark
   const CRC = new Uint32Array(256)
   for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; CRC[n] = c >>> 0 }
   const crc32 = (b, from = 0, to = b.length) => { let c = 0xffffffff; for (let i = from; i < to; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return ~c >>> 0 }
@@ -99,9 +117,15 @@ function pvYours() {
     }
     return out
   }
+  const unpack7 = (b) => {                      // pack7's other way
+    const out = []
+    for (let i = 0; i < b.length; i += 8) for (let j = 1; j < 8 && i + j < b.length; j++) out.push(b[i + j] | (((b[i] >> (j - 1)) & 1) << 7))
+    return Uint8Array.from(out)
+  }
   const frame = (cmd, body = []) => [0xf0, ...SX, cmd, ...body, 0xf7]
   const STATUS = ['ok', 'not writing (no BEGIN)', 'too big, or out of range', 'the flash refused it', 'a bad frame',
-    'the CRC does not match', 'the FM-1 refused the kit', 'busy: send it again', 'it is playing: press PLAY to stop it']
+    'the CRC does not match', 'the FM-1 refused the kit', 'busy: send it again', 'it is playing: press PLAY to stop it',
+    'kit 10 is empty']
 
   // ---------- IMA ADPCM as the bank's (prep_bank.py, the engine's dec_chunk) ----------
   const ST = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97,
@@ -370,6 +394,59 @@ function pvYours() {
     if (!tempo(dv.getUint16(HEAD + 16 + BRK * nb + 20, true)) || sections.some((s) => !tempo(Math.round(s.bpm * 10)))) throw new Error('a tempo outside 30 to 330 BPM: the FM-1 would refuse this kit')
     return { name: txt(HEAD + 16 + BRK * nb), sections, used: dv.getUint16(18, true) }
   }
+  // section i of an image as the FM-1 plays it -> { x (mono floats), rate }
+  function sectionAudio(img, i) {
+    const dv = new DataView(img.buffer, img.byteOffset, img.byteLength), o = HEAD + 16 + BRK * i
+    const at = USE + dv.getUint32(o + 12, true), len = dv.getUint32(o + 16, true), ck = HEAD + dv.getUint32(o + 20, true), nck = dv.getUint16(o + 28, true)
+    const marks = []
+    for (let c = 0; c < nck; c++) marks.push([dv.getInt16(ck + 4 * c, true), img[ck + 4 * c + 2]])
+    return { x: imaDecode(img.subarray(at, at + nck * PIECE), marks, len), rate: dv.getUint16(o + 24, true) }
+  }
+  function wav(x, rate) {                       // mono floats -> a 16-bit WAV file's bytes
+    const f = new Uint8Array(44 + 2 * x.length), v = new DataView(f.buffer)
+    f.set([0x52, 0x49, 0x46, 0x46], 0); v.setUint32(4, 36 + 2 * x.length, true); f.set([0x57, 0x41, 0x56, 0x45, 0x66, 0x6d, 0x74, 0x20], 8)
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, 2 * rate, true)
+    v.setUint16(32, 2, true); v.setUint16(34, 16, true); f.set([0x64, 0x61, 0x74, 0x61], 36); v.setUint32(40, 2 * x.length, true)
+    for (let i = 0; i < x.length; i++) v.setInt16(44 + 2 * i, Math.max(-32768, Math.min(32767, Math.round(x[i] * 32768))), true)
+    return f
+  }
+  // kit 10 as READ gives it (the directory as the flash has it, the pieces in use in the ring's order from its first)
+  // -> the .pvu image: the ring from place 0, seq 1; who made it and its count of takes stay as they were
+  function unring(dir, pieces) {
+    const v = new DataView(dir.buffer, dir.byteOffset, dir.byteLength)
+    const len = v.getUint32(8, true), first = v.getUint16(16, true), nb = v.getUint16(HEAD + 4, true)
+    const img = new Uint8Array(USE + pieces.length), o = new DataView(img.buffer)
+    img.set(dir.subarray(0, HEAD + len))        // (past it the flash is erased, FF: a .pvu has zeros there)
+    for (let i = 0; i < nb; i++) {
+      const at = HEAD + 16 + BRK * i + 12
+      o.setUint32(at, ((o.getUint32(at, true) / PIECE + PIECES - first) % PIECES) * PIECE, true)
+    }
+    o.setUint32(4, 1, true)
+    o.setUint16(16, 0, true)
+    o.setUint32(12, crc32(img, HEAD, HEAD + len), true)
+    o.setUint32(28, crc32(img, 0, 28), true)
+    img.set(pieces, USE)
+    return img
+  }
+  // the sixteen scenes as a file (.pvs): a head of 32 bytes, then the store's object as the FM-1 keeps it
+  function scenesFile(store, unix = 0) {
+    const f = new Uint8Array(HEAD + store.length), v = new DataView(f.buffer)
+    v.setUint32(0, PVS, true); v.setUint16(4, 1, true); v.setUint16(6, HEAD, true)
+    v.setUint32(8, store.length, true); v.setUint32(12, crc32(store), true)
+    v.setUint16(16, store[0], true); v.setUint16(18, SCENES, true); v.setUint32(20, unix, true)
+    v.setUint32(28, crc32(f, 0, 28), true)
+    f.set(store, HEAD)
+    return f
+  }
+  function scenesOpen(f) {                      // -> { store, count (numbers a scene), cur, unix }
+    const v = new DataView(f.buffer, f.byteOffset, f.byteLength)
+    if (f.length < HEAD || v.getUint32(0, true) !== PVS || v.getUint32(28, true) !== crc32(f, 0, 28)) throw new Error('not a PIKOVIBE scenes file (.pvs)')
+    if (v.getUint16(4, true) !== 1) throw new Error('a scenes file of a later kind: use the kit page that came with it')
+    const hd = v.getUint16(6, true), len = v.getUint32(8, true), st = f.subarray(hd, hd + len), count = v.getUint16(16, true)
+    if (st.length !== len || crc32(st) !== v.getUint32(12, true)) throw new Error('the scenes file is damaged')
+    if (len !== 8 + 2 * SCENES * count || new DataView(st.buffer, st.byteOffset, 4).getUint32(0, true) !== PK_MAGIC + count) throw new Error('the scenes file is damaged')
+    return { store: st, count, cur: st[4], unix: v.getUint32(20, true) }
+  }
 
   function answer(p) {
     if (p.length < 6 || p[0] !== 0xf0 || p[1] !== SX[0] || p[2] !== SX[1] || p[3] !== SX[2]) return null
@@ -377,6 +454,8 @@ function pvYours() {
     if (c === 0x11) return { cmd: c, version: b[0], writing: b[1], pieces: b[2] | (b[3] << 7), used: b[4] | (b[5] << 7),
       sections: b[6], from: b[7], name: String.fromCharCode(...b.slice(8)) }
     if (c === 0x13) return { cmd: c, off: get32(b, 0), status: b[5] }
+    if (c === 0x16) return b.length < 7 ? { cmd: c, status: b[0] }   // (a READ cut short: 4 and nothing else)
+      : { cmd: c, what: b[0], off: get32(b, 1), status: b[6], n: b.length > 8 ? b[7] | (b[8] << 7) : 0, data: unpack7(b.slice(9)) }
     return { cmd: c, status: b[0] }
   }
   // io: { send(bytes), next(ms) -> a SysEx frame (F0..F7) or null }; each request waits for its own answer
@@ -436,9 +515,62 @@ function pvYours() {
       if (e.status) throw new Error(`the FM-1 did not keep it: ${STATUS[e.status] || e.status}`)
       return { resent }
     }
-    return { hello, erase, write }
+    // ---- reading (PIKOVIBE 4.5 on: HELLO's version 2). The FM-1 keeps nothing between READs: the book is kept here
+    const pause = (ms) => new Promise((r) => setTimeout(r, io.fast ? 0 : ms))
+    const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i])
+    const st = { frames: 0, resent: 0, restarts: 0 }
+    async function readAt(what, off, n) {       // n bytes at off: asked again when lost, waited for when busy
+      let lost = 0
+      for (let t = 0; t < 600; t++) {
+        st.frames++
+        const x = await ask(frame(6, [what, ...u32(off), ...u14(n)]), 0x16, 1500, (r) => r.what === what && r.off === off)
+        if (!x || (!x.status && (x.n !== n || x.data.length !== n))) { if (++lost > 5) break; st.resent++; continue }
+        if (x.status === 7) { await pause(20); continue }   // (a take is being written, or its last answer is not out yet)
+        if (x.status) throw new Error(x.status === 9 ? 'kit 10 is empty' : `the FM-1 would not read at ${off}: ${STATUS[x.status] || x.status}`)
+        return x.data
+      }
+      throw new Error(`no good answer reading at ${off} (is PIKOVIBE 4.5 or later running?)`)
+    }
+    // kit 10 as a .pvu image: its directory, the ring's pieces in use, then the head once more: a take or another
+    // write in between changes it, and the read starts again -> { image, head (the directory's, as the FM-1 has it:
+    // every take and every write changes it), from, tapes, frames, resent, restarts }
+    async function readKit(progress = () => {}) {
+      for (let go = 0; go < 4; go++) {
+        const dir = new Uint8Array(USE)
+        for (let off = 0; off < USE; off += READ_MAX) dir.set(await readAt(0, off, READ_MAX), off)
+        const v = new DataView(dir.buffer)
+        const len = v.getUint32(8, true), first = v.getUint16(16, true), used = v.getUint16(18, true)
+        if (v.getUint32(0, true) !== MAGIC || v.getUint32(28, true) !== crc32(dir, 0, 28) || len > USE - HEAD ||
+          v.getUint32(12, true) !== crc32(dir, HEAD, HEAD + len) || first >= PIECES || used > PIECES) { st.restarts++; await pause(50); continue }   // (caught between two directories)
+        const pieces = new Uint8Array(used * PIECE)
+        for (let i = 0; i < used; i++) {
+          const q = (first + i) % PIECES
+          for (let h = 0; h < PIECE; h += READ_MAX) pieces.set(await readAt(0, USE + q * PIECE + h, READ_MAX), i * PIECE + h)
+          progress(USE + (i + 1) * PIECE, USE + used * PIECE)
+        }
+        if (same(await readAt(0, 0, HEAD), dir.subarray(0, HEAD))) return { image: unring(dir, pieces), head: dir.slice(0, HEAD), from: dir[20], tapes: dir[21], ...st }
+        st.restarts++
+        say('kit 10 changed while it was read: again')
+      }
+      throw new Error('kit 10 kept changing while it was read (a RESAMPLE?): try again')
+    }
+    // the sixteen scenes as SAVE keeps them: read until two passes agree (a SAVE or a turn of PRESET changes them)
+    async function readScenes() {
+      let last = null
+      for (let go = 0; go < 4; go++) {
+        const h = await readAt(1, 0, 8), count = h[0], total = 8 + 2 * SCENES * count
+        if (new DataView(h.buffer).getUint32(0, true) !== PK_MAGIC + count || !count) throw new Error('these are not PIKOVIBE scenes')
+        const s = new Uint8Array(total)
+        for (let off = 0; off < total; off += READ_MAX) s.set(await readAt(1, off, Math.min(READ_MAX, total - off)), off)
+        if (last && same(last, s)) return s
+        last = s
+      }
+      throw new Error('the scenes kept changing while they were read')
+    }
+    return { hello, erase, write, readKit, readScenes, readHead: () => readAt(0, 0, HEAD) }
   }
-  return { build, readImage, pickRate, kitTakes, resample, fileRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, u32, STATUS, PIECES, CK, USE, PIECE, asName }
+  return { build, readImage, pickRate, kitTakes, resample, fileRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, unpack7, u32, u14,
+    STATUS, PIECES, CK, USE, PIECE, HEAD, READ_MAX, asName, sectionAudio, wav, unring, scenesFile, scenesOpen }
 }
 // ---- end core ----
 
@@ -446,6 +578,7 @@ const P = pvYours()
 const $ = (id) => document.getElementById(id)
 const logLine = (s) => { $('log').textContent += s + '\n'; $('log').scrollTop = 1e9 }
 let midi = null, out = null, inp = null, fm1 = null, busy = false, image = null, imported = null, ctx = null, playing = null
+let kept = ''                 // the head of kit 10's directory as it was saved in this visit ('': not saved)
 const loops = []              // { name, x (mono floats), rate (theirs), seconds, bars, bpm, as ('A'..'D' | 'FILL') }
 const queue = [], waiters = []
 
@@ -470,8 +603,15 @@ function showFm1(h) {
   if (!h) { $('fm1').innerHTML = '<span class="bad">No answer: is PIKOVIBE 4.4 or later running on it?</span>'; return refresh() }
   $('fm1').textContent = 'PIKOVIBE answers. ' + (h.sections
     ? `Kit 10 is ${h.name || '(no name)'}: ${h.sections} sections, ${h.used} of ${h.pieces} pieces${h.from ? ', from RESAMPLE' : ''}.`
-    : 'Kit 10 is empty.')
+    : 'Kit 10 is empty.') + (h.version < 2 ? ' Keeping what it holds needs PIKOVIBE 4.5 or later.' : '')
   refresh()
+}
+const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('')
+async function look() {                         // what the FM-1 holds now, and whether that is still what was saved
+  const c = P.client(io), h = await c.hello()   // (a take made since has another head, whatever HELLO says of it)
+  if (!h || !h.sections) kept = ''
+  else if (kept) { try { if (hex(await c.readHead()) !== kept) kept = '' } catch (e) { kept = '' } }
+  showFm1(h)
 }
 function pickPorts() {
   const outs = [...midi.outputs.values()]
@@ -490,7 +630,8 @@ async function useSelected() {
   inp = ins.find((p) => p.name === out.name) || ins.find((p) => p.name.startsWith(base)) || ins[0]
   if (inp) inp.onmidimessage = onMessage
   logLine(`ports: out "${out.name}", in "${inp ? inp.name : 'none'}"`)
-  showFm1(await P.client(io).hello())
+  kept = ''
+  await look()
 }
 $('connect').onclick = async () => {
   try {
@@ -657,29 +798,91 @@ function hear(l) {                              // the section as the FM-1 will 
   src.stop(ctx.currentTime + 2 * b.duration)
   playing = src
 }
+const canKeep = () => !!(fm1 && fm1.version >= 2)
+const keepFirst = () => canKeep() && !!fm1.sections && !!fm1.from && !kept   // takes of its own, not saved in this visit
 function refresh() {
   $('write').disabled = busy || !image || !fm1
   $('save').disabled = busy || !image
   $('erase').disabled = busy || !fm1 || !fm1.sections
+  $('keepkit').disabled = $('keepwav').disabled = busy || !canKeep() || !fm1.sections
+  $('keepscenes').disabled = busy || !canKeep()
+  $('firstrow').hidden = !keepFirst()
 }
+function download(bytes, name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+}
+const fileName = (s) => P.asName(s || 'YOURS').toLowerCase().replace(/\s+/g, '-')
+const stamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}` }
+async function readKit10(bar) {                 // kit 10 read whole -> { image, kit }
+  const t0 = Date.now()
+  const r = await P.client(io, logLine).readKit((n, total) => { bar.value = n / total })
+  const kit = P.readImage(r.image)
+  logLine(`kit 10 read: ${kit.name}, ${r.image.length} bytes in ${((Date.now() - t0) / 1000).toFixed(1)} s, ${r.frames} frames` +
+    (r.resent ? `, ${r.resent} asked again` : '') + (r.restarts ? `, started again ${r.restarts} times` : ''))
+  return { image: r.image, kit, head: r.head }
+}
+async function saveKit10(bar) {                 // ... and saved as a .pvu
+  const r = await readKit10(bar)
+  download(r.image, `${fileName(r.kit.name)}-${stamp()}.pvu`)
+  kept = hex(r.head)
+  return r
+}
+async function keep(job) {                      // a button of section 4: its job's words, or why not
+  busy = true; refresh()
+  $('bar2').value = 0
+  $('state2').className = 'info'
+  $('state2').textContent = 'Reading...'
+  try {
+    $('state2').textContent = await job()
+    $('state2').className = 'info ok'
+    $('bar2').value = 1
+  } catch (e) {
+    $('state2').textContent = `Not saved: ${e.message}`
+    $('state2').className = 'info bad'
+  }
+  busy = false
+  await look()
+}
+$('keepkit').onclick = () => keep(async () => {
+  const from = fm1.from, r = await saveKit10($('bar2'))
+  return `Kit ${r.kit.name} saved as a .pvu, ${r.kit.sections.length} sections. Drop it in "2. The loops" and "Write to the FM-1" puts it back.` +
+    (from ? ' Put back, its takes play as they were; the next RESAMPLE then starts a new kit of takes.' : '')
+})
+$('keepwav').onclick = () => keep(async () => {
+  const r = await readKit10($('bar2'))
+  for (let i = 0; i < r.kit.sections.length; i++) {
+    const a = P.sectionAudio(r.image, i)
+    download(P.wav(a.x, a.rate), `${fileName(r.kit.name)}-${fileName(r.kit.sections[i].name)}.wav`)
+    await new Promise((done) => setTimeout(done, 200))     // (one at a time: a browser asks once about several files)
+  }
+  return `${r.kit.sections.length} WAV files: each groove of kit ${r.kit.name} as the FM-1 holds it.`
+})
+$('keepscenes').onclick = () => keep(async () => {
+  const st = await P.client(io, logLine).readScenes()
+  download(P.scenesFile(st, Math.floor(Date.now() / 1000)), `pikovibe-scenes-${stamp()}.pvs`)
+  return `The sixteen scenes saved as a .pvs (${st[0]} numbers a scene; scene ${st[4] + 1} was in hand).`
+})
 $('file').onchange = () => { addFiles([...$('file').files]); $('file').value = '' }
 $('kitname').onchange = () => rebuild(true)
 const drop = $('drop')
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over') }
 drop.ondragleave = () => drop.classList.remove('over')
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]) }
-$('save').onclick = () => {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([image], { type: 'application/octet-stream' }))
-  a.download = `${P.asName($('kitname').value || 'YOURS').toLowerCase().replace(/\s+/g, '-')}.pvu`
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-}
+$('save').onclick = () => download(image, `${fileName($('kitname').value)}.pvu`)
 $('write').onclick = async () => {
   busy = true; refresh()
   const t0 = Date.now()
-  $('state').textContent = 'Writing...'
   try {
+    await look()                                    // (a take made since the page last asked is one to save too)
+    if (keepFirst() && $('keepfirst').checked) {    // (a read that fails stops here: nothing is written over the takes)
+      $('state').textContent = 'Saving what kit 10 holds...'
+      await saveKit10($('bar'))
+    }
+    $('state').textContent = 'Writing...'
     const r = await P.client(io, logLine).write(image, (n, total) => { $('bar').value = n / total })
     $('state').innerHTML = `<span class="ok">Kept, in ${((Date.now() - t0) / 1000).toFixed(1)} s.</span> Turn ALGORITHM to kit 10 and press PLAY.` +
       (r.resent ? ` (${r.resent} frames sent again)` : '')
@@ -687,14 +890,22 @@ $('write').onclick = async () => {
     $('state').innerHTML = `<span class="bad">Not written: ${e.message}</span>`
   }
   busy = false
-  showFm1(await P.client(io).hello())
+  await look()
 }
 $('erase').onclick = async () => {
   if (!confirm('Take kit 10 off the FM-1? Your loops here stay.')) return
   busy = true; refresh()
-  try { await P.client(io).erase(); $('state').textContent = 'Kit 10 is empty now.' } catch (e) { $('state').innerHTML = `<span class="bad">${e.message}</span>` }
+  try {
+    await look()
+    if (keepFirst() && $('keepfirst').checked) {
+      $('state').textContent = 'Saving what kit 10 holds...'
+      await saveKit10($('bar'))
+    }
+    await P.client(io).erase()
+    $('state').textContent = 'Kit 10 is empty now.'
+  } catch (e) { $('state').innerHTML = `<span class="bad">${e.message}</span>` }
   busy = false
-  showFm1(await P.client(io).hello())
+  await look()
 }
 if (!navigator.requestMIDIAccess) $('fm1').innerHTML = '<span class="bad">This browser has no Web MIDI: use Chrome or Edge.</span>'
 </script>

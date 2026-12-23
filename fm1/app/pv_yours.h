@@ -10,16 +10,21 @@
  *
  * The computer's protocol (as AFTERGLOW's bank writer, tools/bank/send.html, which is proven on the FM-1): numbers in
  * 7-bit groups, low first (5 for 32 bits, 2 for 14); data 7 bytes to 8 (a byte of the seven's top bits first).
- *   01 HELLO               -> 11: 1 (the protocol), writing, pieces (2), used (2), sections, from, the kit's name
+ *   01 HELLO               -> 11: 2 (the protocol: 1 until 4.5, which had no READ), writing, pieces (2), used (2),
+ *                             sections, from, the kit's name
  *   02 BEGIN total crc     -> 12 status: the image coming, total bytes (the directory's 3,584 and whole pieces), its
  *                             CRC-32; YOURS goes (both directories erased) until END
  *   03 DATA off n bytes    -> 13 off status: n bytes (512 at most) at off; each sector erased as the data first reaches it
  *   04 END                 -> 14 status: the CRC checked over what came, the kit checked (pvu_check), its directory
  *                             written, and YOURS is there
  *   05 ERASE               -> 15 status: YOURS gone
+ *   06 READ what off n     -> 16 what off status [n bytes]: n bytes (256 at most) at off, for a computer to keep.
+ *                             what 0: kit 10 as DATA sends one, the directory in force (off under 3,584), then the
+ *                             ring's pieces by their place (a read stays inside the directory or one piece). what 1:
+ *                             the sixteen scenes as SAVE keeps them. Nothing on the FM-1 changes: it may play
  * Statuses: 0 ok, 1 not writing, 2 too big or out of range, 3 the flash refused, 4 a bad frame, 5 the CRC does not
- * match, 6 the kit does not check, 7 busy (a RESAMPLE under way, or the engine has not let go yet: ask again), 8 it
- * plays (STOP first). */
+ * match, 6 the kit does not check, 7 busy (a RESAMPLE under way, the engine has not let go yet, or the last answer
+ * is not out yet: ask again), 8 it plays (STOP first), 9 nothing there (READ with no kit 10). */
 #include "fastmath.h"                       /* fm1-base's maths: the firmware links no libm */
 #include "pv_user.h"
 
@@ -623,7 +628,7 @@ static int yw_sysex(const uint8_t *p, uint32_t n)
     case 0x01: {                                 /* HELLO */
         const pvu_head_t *h = yw_head();
         const char *nm = yw_name();
-        a[k++] = 1;
+        a[k++] = 2;
         a[k++] = yw_up.writing;
         a[k++] = (uint8_t)(PVU_PIECES & 127u);
         a[k++] = (uint8_t)(PVU_PIECES >> 7);
@@ -747,6 +752,56 @@ static int yw_sysex(const uint8_t *p, uint32_t n)
         yw_status(0x15, 0);
         app_say("YOURS", "GONE");
         break;
+    case 0x06: {                                 /* READ what off n: kit 10 as it lies (0), the scenes as kept (1) */
+        const uint8_t *src = (const uint8_t *)&pk_s;
+        uint32_t off, cnt, room = sizeof pk_s, i, j, o = 12;
+        uint8_t *f = yw_up.buf, st = 0;          /* (DATA's buffer, free between frames: the longest answer is 308) */
+        if (n != 12u) {
+            yw_status(0x16, 4);
+            break;
+        }
+        off = yw_g32(p + 5);
+        cnt = (uint32_t)p[10] | (uint32_t)p[11] << 7;
+        if (!p[4]) {                             /* the directory in force, then the ring's pieces by their place */
+            uint32_t q = off < PVU_USE ? 0u : (off - PVU_USE) / PVU_PIECE;
+            if (yw_rs.step != RS_OFF) {
+                st = 7;                          /* (a take is writing there: ask again) */
+            } else if (yw_cur < 0) {
+                st = 9;
+            } else if (off < PVU_USE) {
+                src = yw_copy(yw_cur);
+                room = PVU_USE;
+            } else if (q < PVU_PIECES) {
+                src = yw_piece(q);
+                off -= PVU_USE + q * PVU_PIECE;
+                room = PVU_PIECE;
+            } else {
+                room = 0;
+            }
+        }
+        if (!st && (p[4] > 1u || !cnt || cnt > 256u || off > room || cnt > room - off))
+            st = 2;
+        if (!st && plat_sysex_room() < 308u)     /* (the answer is queued whole or not at all: the main loop never */
+            st = 7;                              /* waits on the computer for it) */
+        memcpy(f, "\xF0\x7D\x50\x56\x16", 5);
+        memcpy(f + 5, p + 4, 6);                 /* what and off, as they came */
+        f[11] = st;
+        if (!st) {
+            f[12] = p[10];
+            f[13] = p[11];
+            for (i = 0, o = 14; i < cnt; i += 7u) {   /* 7 bytes to 8 */
+                uint8_t *hi = &f[o++];
+                *hi = 0;
+                for (j = 0; j < 7u && i + j < cnt; j++) {
+                    *hi = (uint8_t)(*hi | src[off + i + j] >> 7 << j);
+                    f[o++] = src[off + i + j] & 0x7Fu;
+                }
+            }
+        }
+        f[o++] = 0xF7;
+        (void)plat_sysex_send(f, o);
+        break;
+    }
     default:
         return 0;
     }

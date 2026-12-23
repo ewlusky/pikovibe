@@ -472,6 +472,15 @@ what kit 10 holds, saves the kit as a .pvu file to send again later, and can tak
 goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu. Without a browser, `tools/yours_send.mjs` sends
 a .pvu (or erases kit 10) from a command line with the page's own code, over any Web MIDI-style module for Node.
 
+**Kept on a computer** (4.5). The same page saves what the FM-1 holds, over the same cable, and the FM-1 may play
+meanwhile: nothing on it changes. "Save kit 10 from the FM-1" makes a .pvu file that the page writes again, the takes
+RESAMPLE made too, which cannot be made again (put back, they play as they were, and the next RESAMPLE starts a new
+kit of takes). "Its grooves as WAV" gives each groove as the FM-1 holds it, at the kit's rate. "Save the scenes" keeps
+the sixteen scenes as SAVE kept them in a .pvs file (a change not saved yet is not in it; this version saves the
+scenes, putting them back comes with a later one). Before the page writes over a kit of takes or takes it off, it
+saves that kit first, unless you untick the box. `tools/yours_send.mjs read OUT.pvu` and `scenes-read OUT.pvs` do the
+same from a command line, and `tools/pvu.py check` checks either file.
+
 A scene with KIT at 10 plays whatever YOURS holds; with none there it plays kit 9.
 
 ## MIDI
@@ -535,6 +544,12 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   holds the dice themselves to twenty promises.
 - `app/tests/*.txt` press the simulated FM-1's buttons, keys and knobs and check what the firmware did, with
   screenshots and recordings.
+- `tools/yours_check.mjs` holds the kit page's own code to `tools/pvu.py`, which writes kit 10's bytes as the FM-1
+  checks them: a kit the page makes passes that check, its frames are pvu.py's byte for byte, and what Hear plays is
+  what the engine decodes. Against a model of the FM-1's side it reads a kit and the scenes back whole: from a ring
+  that starts anywhere, through answers lost on the way, a busy FM-1 and a take that lands meanwhile. The FM-1's own
+  answers are held to the same frames in the simulator (`pvu.py hostscript` writes that script), and a take RESAMPLE
+  made there is read back off the wire and checked as a kit.
 - `test/random_player.py` hands the simulated FM-1 to forty players who press, hold, turn and play anything for half a
   minute, with a MIDI clock, a computer's kits (damaged ones too), headphones, a flash that refuses and the power gone at any
   moment. Then the hands are off. It fails when PLAY does not stop what plays, when anything sounds 15 seconds after STOP
@@ -581,6 +596,11 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   A scene saved before 4.5 keeps what it had: RAMP to the left is FADE, RAMP at 0 EVEN, RAMP at 8 or more SWELL
   (FADE sits left of EVEN and SWELL at the far right for that). Only a RAMP of 1 to 7, a swell of a beat at most,
   now plays the character of that number.
+- **Kit 10 and the scenes, kept on a computer.** The kit page has a fourth part, "Keep what the FM-1 holds": kit 10
+  as a .pvu file it writes again (the takes RESAMPLE made too), its grooves as WAV, and the sixteen scenes as a .pvs
+  file, read over USB while the FM-1 plays or stands. Before the page writes over a kit of takes, or takes it off,
+  it saves that kit first. (The FM-1's side is one more message, READ; a 4.4 says so and the page's buttons stay
+  grey.) Putting the scenes back comes with a later version.
 - A roll, a BOUNCE or a BUILD locked on from PLAY or RESET is on the bar's grid. It was a step off it: a roll in
   quarters or halves fell on the "and"s, eighth triplets a sixth of a beat off.
 - **STOP is silence, whatever is locked.** A lock on ROLL, BOUNCE, BUILD or NOISE played on by itself after STOP, at full
@@ -606,8 +626,9 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   the kit's rate, and it marks them.
 - **Room in the flash.** The code that runs from RAM and the start values are stored packed and unpacked at
   power-on (fm1-base's `boot_pack`), the manual's sentences' pointers are out of the FM-1's tables, and RESAMPLE's
-  coder reads the same table of steps as the player. With this version's fixes and ROLL's characters in (those
-  take 400 bytes), about 4.1 KB of the 880,572 bytes the image may be are free, where 4.4 had 1.2 KB. Nothing you hear or press changes by it; the build prints
+  coder reads the same table of steps as the player. With this version's fixes in, and ROLL's characters and the
+  reading for a computer (400 bytes each), about 3.7 KB of the 880,572 bytes the image may be are free, where 4.4
+  had 1.2 KB. Nothing you hear or press changes by it; the build prints
   what each function takes (`tools/size_report.py`), so the next feature's cost is seen before it is built.
 
 ## Changes in 4.4
