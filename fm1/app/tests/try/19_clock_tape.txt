@@ -92,7 +92,8 @@ clock 17 21
 clock 1 22
 clock 6 20
 clock 1 19
-# RESAMPLE takes it (GLO held), under the clock
+# RESAMPLE takes it (GLO held), under the clock. TAKING THE LOOP is asked for as GLO lets go, as 15_yours does: here
+# the take is kept a quarter of a second after the hold, and a "said" forgets all that was said before it
 press GLO
 clock 18 21
 clock 1 22
@@ -100,10 +101,10 @@ clock 4 20
 clock 10 21
 clock 1 19
 release GLO
+said RESAMPLE TAKING THE LOOP
 clock 8 21
 clock 1 22
 clock 4 20
-said RESAMPLE TAKING THE LOOP
 clock 18 21
 clock 1 22
 clock 5 20

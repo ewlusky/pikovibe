@@ -4754,7 +4754,7 @@ PV_RAM void pv_end(float *l, float *r, int n)
     float pk = 0.0f, rel = f_coef(0.09f);
     if (n > PV_MAXBLOCK)
         n = PV_MAXBLOCK;
-    /* the tape's rate: the slowest that still holds BARS in its memory; a change of it starts the run-in again (under
+    /* the tape's rate: the fastest that still holds BARS in its memory; a change of it starts the run-in again (under
      * a MIDI clock: a change of more than a hair) */
     {
         static const uint8_t D[8] = { 2, 3, 4, 6, 8, 12, 16, 24 };
@@ -4770,11 +4770,16 @@ PV_RAM void pv_end(float *l, float *r, int n)
             int want = (int)(need / (float)d + 0.5f);
             if (clk_bpm > 0.0f && d <= tp_div) {
                 /* a clock leads, and the tempo read from it moves by a hair at every beat (no clock's ticks are quite
-                 * even): while the length at the rate in use stays within 1/512 of the one the run-in began with, the
-                 * length follows the clock and the run-in goes on, so REC finds its bars (if every hair began it
-                 * again, the tape would never have heard them all, and REC would arm it for good) */
+                 * even): while the rate in use still holds the bars (d <= tp_div, so the length stays inside the
+                 * tape's memory) and the length at that rate is within a 64th of a second of the one the run-in began
+                 * with, the length follows the clock and the run-in goes on, so REC finds its bars (if every hair
+                 * began it again, the tape would never have heard them all, and REC would arm it for good). The room
+                 * is in time, not a share of the length: the FM-1 reads the tempo over eight beats, so ticks that land
+                 * up to R late move the length by up to BARS times R whatever the tempo, and a 64th lets them land
+                 * 4 ms late with BARS 4 and 8 ms with BARS 2. A loop made across a real change smaller than that is
+                 * out by the change, at its oldest end only */
                 int w = (int)(need / (float)tp_div + 0.5f), off = w > tp_len0 ? w - tp_len0 : tp_len0 - w;
-                if (off * 512 <= tp_len0) {
+                if (off * tp_div * 64 <= (int)SR) {
                     d = tp_div;
                     tp_len = want = w;
                 }

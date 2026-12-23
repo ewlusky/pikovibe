@@ -1955,8 +1955,9 @@ def test_fixes_45():
     the scene before's gave a false one); NEW asked while a VARY waits lands as it was sent; ACCENT is at its depth on
     the first step after PLAY and RESET; RESET and a scene landing play the scene's PATTERN from their first step. Each
     line was measured on 4.4's engine first (commit f33ba6b's run) and on the fixed one after; what 4.4 gave is in each
-    line's words. The last line is the tape under a MIDI clock (an FM-1 showed that fault, 23 December 2026): it is
-    shown only until a build has measured it, and what the engine gave before is from a model of it, not from a run."""
+    line's words. The last two lines are the tape under a MIDI clock (an FM-1 showed that fault, 23 December 2026): they
+    are shown only until a build has measured them, and what the engine gave before is from a model of it, not from a
+    run."""
     import subprocess
     import time
     b = BANK[0]
@@ -2129,11 +2130,26 @@ def test_fixes_45():
             f"({at[3]}), the loop at ten ({at[4]}); another BARS under the clock starts the bars again ({at[5]}) "
             "(before the fix, by a model of the engine: armed and never on, 1 at all six)")
 
+    # The same where the tape's rate only just holds the bars: BARS 4 at 117.65, a third of the output's rate above it
+    # and a quarter below. The hair takes the clock to and fro across that, and the rate that fits changes with it: the
+    # tape must stay at the slower one and hear its bars there (a rule for the length alone begins them again each time)
+    def rate():
+        hair = [0, 3, -2, 1, -3, 2, 0, -1, 3, -3, 1, 2]      # (clock()'s)
+        r = run(start(0, "set TEMPO 118\nset BARS 2\n")
+                + "".join(f"clock {117.65 * (1 + hair[i % 12] * 1e-4):.4f}\nwait 1b\n" for i in range(22))
+                + "tape\nwait 2k\nmark rec\n", block=64)
+        at = int(r.t["tape"][min(int(np.searchsorted(r.t["frame"], r.marks["rec"])), len(r.t["frame"]) - 1)])
+        return at == 2, (
+            "a clock a hair either side of 117.65 with BARS 4, where the tape's rate only just holds the bars and the "
+            f"rate that fits changes with the hair: REC 22 beats in gives the loop ({at}: 2 is on; by a model of the "
+            "engine it is 1, armed, before the fix and with a rule for the length alone)")
+
     told("fix45_keys", tried(keys))
     told("fix45_new", tried(new))
     told("fix45_accent", tried(accent))
     told("fix45_seed", tried(seed))
     told("fix45_clock_tape", tried(clock), marked=False)
+    told("fix45_clock_rate", tried(rate), marked=False)
 
 
 def test_roll_as_is():
