@@ -10,7 +10,7 @@ There are two editions with one engine:
 - **PIKOVIBE for the VIBE FM, 2.7** (`pikovibe/`): the VIBE FM, its plugin (VST3, AU, CLAP) and the
   [Playground](https://play.thefirmwarehub.com/?fw=pikovibe-vibe), where this link opens the latest
   [release](https://github.com/ewlusky/pikovibe/releases) ready to play. This page.
-- **PIKOVIBE for the FM-1, 4.4** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
+- **PIKOVIBE for the FM-1, 4.5** (`fm1/`): native on the M-VAVE FM-1, on its own chip. [fm1/README.md](fm1/README.md)
   has its manual, and the full tables of the pages, the effects and the scenes, which are the same here.
 
 ![PIKOVIBE 2.7 on the VIBE FM: the stage. RUSH plays with its SUB locked on, the ghost holds ROLL and CHOP, and the line under the scenes says what MASH is](docs/stage.png)
