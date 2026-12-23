@@ -592,7 +592,7 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   the kit's rate, and it marks them.
 - **Room in the flash.** The code that runs from RAM and the start values are stored packed and unpacked at
   power-on (fm1-base's `boot_pack`), the manual's sentences' pointers are out of the FM-1's tables, and RESAMPLE's
-  coder reads the same table of steps as the player. With this version's fixes in, about 4.6 KB of the 880,572
+  coder reads the same table of steps as the player. With this version's fixes in, about 4.5 KB of the 880,572
   bytes the image may be are free, where 4.4 had 1.2 KB. Nothing you hear or press changes by it; the build prints
   what each function takes (`tools/size_report.py`), so the next feature's cost is seen before it is built.
 
