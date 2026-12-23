@@ -579,7 +579,7 @@ static void yw_init(void);                           /* (pv_yours.h) */
 void app_init(void)
 {
     int i;
-#ifdef APP_LOG
+#if defined(APP_LOG) && !defined(__wasm__)           /* (an .rfm1 is WebAssembly too: there the engine has no pv_prof) */
     pv_prof = pk_prof;                               /* where each block's time goes, for the readout */
 #endif
     pv_init(pv_bank_data, 44117.647f);               /* (the FM-1's true rate) */
@@ -871,8 +871,9 @@ static int pk_all(const pk_store_t *from)
 
 static uint32_t pk_dice(void)            /* new dice for the ghost */
 {
-#ifdef PLAT_HOST
-    pk_ui.dice = pk_ui.dice * 1664525u + 1013904223u;        /* (the simulator: the same every run) */
+#if defined(PLAT_HOST) && !defined(PLAT_RFM1)
+    pk_ui.dice = pk_ui.dice * 1664525u + 1013904223u;        /* (the simulator: the same every run; an .rfm1 rolls as
+                                                              * the FM-1 does) */
 #else
     pk_ui.dice = (pk_ui.dice ^ plat_ticks24()) * 2654435761u + plat_ms();
 #endif
@@ -2212,7 +2213,9 @@ static void pk_idle(uint32_t now)
 void app_frame(void)
 {
     uint32_t now = plat_ms();
-#ifndef PK_HOST_CLOCK
+#ifdef PLAT_RFM1
+    pk_spk = 0;                                      /* an .rfm1 has no FM-1 speaker: the sound as the headphones get it */
+#elif !defined(PK_HOST_CLOCK)
     pk_spk = (uint8_t)(plat_headphones() == 0);      /* the speaker plays the left channel only (measured 12-10): mono for it;
                                                       * headphones, or a jack not read yet: stereo */
 #endif

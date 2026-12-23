@@ -3,7 +3,7 @@ Copyright (c) 2026 Evan (ewlusky). MIT licence: see LICENSE.
 
 This repository also holds work by others, under their own terms.
 
-Portions of the engine (pv_engine.c) and the easing tables (ease_tables.h) are a port of
+Portions of the engine (pv_engine.c) and the easing tables (ease_tables.h) of the versions before 2.0 were a port of
 pikocore (https://github.com/schollz/pikocore):
 Copyright (c) 2023 Zack Scholl
 

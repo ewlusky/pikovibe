@@ -61,6 +61,23 @@ than most firmwares'. Installing it writes over what another firmware saved in t
 FM-1, a song FMLOOP kept, for one. The panel calibration is kept. Scenes saved with 3.0 are replaced by 3.1's
 factory scenes, because a scene now names a kit and a section.
 
+**PIKOVIBE without an FM-1: an `.rfm1` file** (4.5). [RemoteFM1](https://remotefm1.com) is a free app that runs FM-1
+firmwares on an iPad, an iPhone or a Mac, as an instrument of its own or as an AUv3 instrument inside a host such as
+AUM, and in a browser at remotefm1.com. `pikovibe-fm1-<version>.rfm1` (1 MB) is PIKOVIBE for it: the same engine, kits,
+effects, scenes and screen, built from the same sources, with the app's panel in place of the FM-1's and the sound
+as the FM-1's headphones get it (stereo: the voicing for the FM-1's own speaker stays out). `fm1/build.sh rfm1`
+builds it, and the `fm1-build` workflow builds it for every push that touches `fm1/` (its `pikovibe-fm1-rfm1`
+artifact, for a signed-in GitHub user, for as long as GitHub keeps artifacts). On an iPad or an iPhone, open the
+file from Safari's downloads or from Files and choose RemoteFM1, or use the app's "Add firmware…"; in a browser,
+drop it on remotefm1.com. The app keeps what SAVE kept and what RESAMPLE put in kit 10, with its own state. Notes
+and a MIDI clock pass both ways in the file, so it follows a clock and plays notes as the FM-1 does where the app
+hands them on. The kit page (kit 10 from a computer, the backups, the scenes put back) does not reach it: at the
+fm1-base commit this is built with, an `.rfm1` takes the screen reader's SysEx and drops any other, so kit 10 there
+holds only what RESAMPLE puts in it. Checked here with the format's own test and by a script that plays it as a
+host app does (a key, PLAY in stereo, STOP, SAVE with what the knobs set, RESAMPLE into kit 10, and second starts
+from the saved images); notes and a clock from a host are by the sources only, and it has not been opened in the
+RemoteFM1 app itself.
+
 ## In a minute
 
 1. **PLAY.** The kit's groove A runs. At first the ghost only touches it now and then.
@@ -531,10 +548,13 @@ STOP stops it. When the clock stops for a second, TEMPO stays where the clock le
 ```
 sh fm1/build.sh check     # the one-job-per-control check and the engine's bench tests: a C compiler, Python 3, numpy
 sh fm1/build.sh host      # the whole firmware in fm1-base's simulator, played by the scripts in fm1/app/tests
+sh fm1/build.sh rfm1      # the firmware for host apps, fm1/out/pikovibe-fm1-<version>.rfm1 (needs Emscripten, Node
+                          # and Python 3 with Pillow)
 sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fwsc (needs JieLi's toolchain, Linux)
 ```
 
-`.github/workflows/fm1-build.yml` does all three on GitHub for every push that touches `fm1/`.
+`.github/workflows/fm1-build.yml` does all four on GitHub for every push that touches `fm1/` or the files the
+`.rfm1` carries (`CREDITS.md`, `LICENSE`, `LICENSES/`).
 
 - `tools/check_map.py` reads the control table and fails when a setting is listed twice, two settings share a knob,
   a button or a knob has no job or two, the firmware handles a button's action anywhere but in its one place, an
@@ -609,6 +629,10 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (the families of generators, density apart from chance), to the OXI One's stochastic modes and to Squarp's Hapax
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
+The `.rfm1` carries its credits and the licence texts with it: the repository's `CREDITS.md` (these credits as
+plain text, with the kit FATED's: "fated encounter" by PPEAK, CC BY 4.0) and fm1-base's credits; this repository's
+`LICENSE` and what is in its `LICENSES/` (pikocore's notice); fm1-base's and felucca-bsp's licences; and Emscripten's
+and musl's, whose runtime is compiled in. `test/rfm1_play.mjs` looks for each of them in the file.
 
 ## Changes in 4.5
 
@@ -638,6 +662,17 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   are, at the rates that fill kit 10's room, as loud as the nine. And a kit that has come from the computer is at
   once the kit in hand, at its own tempo: PLAY plays it as it was made. The page asks before it writes over takes
   it has not saved.
+- **PIKOVIBE without an FM-1.** The firmware is also built as an `.rfm1` file for the RemoteFM1 app (an iPad, an
+  iPhone, a Mac, or remotefm1.com in a browser): the same sources, compiled for the app instead of the chip
+  ([Install](#install)). `fm1/build.sh rfm1` makes it, checks it against the format and plays it as a host app does
+  (`test/rfm1_play.mjs`). Three things are the app's own there: the sound is the headphones' (stereo, without the
+  FM-1 speaker's voicing), the dice roll anew at every PLAY as on the FM-1 (the simulator's stay the same every run,
+  for its scripts), and the file carries the credits (`CREDITS.md`, new) and the licence texts.
+- **The screen reader's words are 4.5's** (`app/words.tsv`, for the
+  [FM-1 Screen Reader](https://github.com/charlesvestal/fm1-reader)): CHAR is said "character", VERB "reverb" and
+  3-3-2 "three three two"; A and B are said as letters where A/B speaks, with a pause before what follows; a
+  quarter triplet and HALF's speeds (a half, two thirds, three quarters, a quarter) are said as what they are; and
+  VARY's and NEW's two lines are two sentences. The list was 3.1's.
 - **A recording over USB without crackles.** The FM-1 keeps a block more in hand for the computer that records
   it. PIKOVIBE's busy scenes take about two thirds of a block's time, more than the recording's buffer was set for:
   its first seconds could crackle a few times (the FM-1's own outputs never did). The recording is 3 ms later for
