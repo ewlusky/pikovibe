@@ -573,7 +573,7 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   check, the kit the index describes); `yours_check.mjs` reads each kit with the page's code, holds what Hear
   rebuilds of its highs to the builder's figures within 1 dB, and writes it to the model FM-1 and reads it back.
   In the simulator each is sent as the page sends it (`kitlib.py hostscript` writes that script): it is then the
-  kit in hand, at its tempo, and it plays.
+  kit in hand, at its tempo, and each groove and the fill play from the place the kit says.
   `pvu.py scenescript` writes the script that puts scenes back there: they are read back byte for byte, they
   are there after a restart, files as 3.1 and 3.3 kept them are grown, and each thing that must be refused (it
   plays, PLAY in between, a changed byte, another mark, a later version's, a store that fails, a take in between)

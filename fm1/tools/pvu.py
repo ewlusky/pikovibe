@@ -396,9 +396,8 @@ def hexs(b):
     return " ".join(f"{x:02X}" for x in b) if len(b) < 40 else b.hex().upper()
 
 
-def hostscript(blob, go=False):
-    """-> the host simulator's script: YOURS from a computer (go: with what a kit that came whole does to KIT and
-    TEMPO, in its first build)"""
+def hostscript(blob):
+    """-> the host simulator's script: YOURS from a computer"""
     thk = pack(blob, kit=1)                              # THINK: two grooves and a fill, 92 pieces
     bad, inf = check(thk)
     assert not bad, bad
@@ -463,12 +462,11 @@ def hostscript(blob, go=False):
     w("expect yours_from 0")
     w("said YOURS THINK")
     tempo = int(inf["bpm"] * 10 + 5) // 10
-    if go:
-        w(f"# ... and it is the kit in hand, at the tempo it was played at ({tempo}): at the app's next frame")
-        w("wait 30")
-        w("expect v.KIT 9")
-        w(f"expect v.TEMPO {tempo}")
-        w("expect dirty 1")
+    w(f"# ... and it is the kit in hand, at the tempo it was played at ({tempo}): at the app's next frame")
+    w("wait 30")
+    w("expect v.KIT 9")
+    w(f"expect v.TEMPO {tempo}")
+    w("expect dirty 1")
     nm = list(b"THINK")
     w("sysex " + hexs(hello()))
     w("expect_sysex " + hexs(answer(0x11, [2, 0, 147 & 127, 147 >> 7, inf["used"] & 127, inf["used"] >> 7, nb, 0] + nm)))
@@ -491,11 +489,10 @@ def hostscript(blob, go=False):
     w("sysex " + hexs(frame(0x06, bytes([0]))))
     w("expect_sysex " + hexs(answer(0x16, [4])))
     w("# kit 10 plays it")
-    if go:
-        w("turn SELECT 30 20")                           # (it went there once: the knobs have it again)
-        w(f"expect v.TEMPO >{tempo}")
-        w("turn ALGO -20 90")
-        w("expect v.KIT 0")
+    w("turn SELECT 30 20")                           # (it went there once: the knobs have it again)
+    w(f"expect v.TEMPO >{tempo}")
+    w("turn ALGO -20 90")
+    w("expect v.KIT 0")
     w("turn ALGO 20 90")
     w("expect v.KIT 9")
     w("tap PLAY")
@@ -537,10 +534,9 @@ def hostscript(blob, go=False):
     send(thk, answers=False)
     w("expect_sysex " + hexs(answer(0x14, [0])))
     w("expect kits 10")
-    if go:
-        w("wait 30")
-        w("expect v.KIT 9")
-        w(f"expect v.TEMPO {tempo}")
+    w("wait 30")
+    w("expect v.KIT 9")
+    w(f"expect v.TEMPO {tempo}")
     w("# RESAMPLE over a kit from the computer: only on a second hold (within 4 s), then TAPE 1 is all there is")
     w("turn PRESET 6")
     w("tap PLAY")
@@ -858,7 +854,7 @@ def main(argv):
               f"{len(inf['sections'])} sections in {inf['used']} pieces, and it checks as a kit ({argv[3]}, {len(img)} bytes)")
         return 0
     if argv[1] == "hostscript":
-        sys.stdout.write(hostscript(open(argv[2], "rb").read(), "--go" in argv[3:]))
+        sys.stdout.write(hostscript(open(argv[2], "rb").read()))
         return 0
     if argv[1] == "scenescript":
         sys.stdout.write(scenescript(open(argv[2], "rb").read()))
