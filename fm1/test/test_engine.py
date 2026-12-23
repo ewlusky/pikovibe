@@ -1955,9 +1955,8 @@ def test_fixes_45():
     the scene before's gave a false one); NEW asked while a VARY waits lands as it was sent; ACCENT is at its depth on
     the first step after PLAY and RESET; RESET and a scene landing play the scene's PATTERN from their first step. Each
     line was measured on 4.4's engine first (commit f33ba6b's run) and on the fixed one after; what 4.4 gave is in each
-    line's words. The last two lines are the tape under a MIDI clock (an FM-1 showed that fault, 23 December 2026): they
-    are shown only until a build has measured them, and what the engine gave before is from a model of it, not from a
-    run."""
+    line's words. The last two lines are the tape under a MIDI clock (an FM-1 showed that fault, 23 December 2026): what
+    the engine gave before is from a model of it, not from a run."""
     import subprocess
     import time
     b = BANK[0]
@@ -2148,8 +2147,8 @@ def test_fixes_45():
     told("fix45_new", tried(new))
     told("fix45_accent", tried(accent))
     told("fix45_seed", tried(seed))
-    told("fix45_clock_tape", tried(clock), marked=False)
-    told("fix45_clock_rate", tried(rate), marked=False)
+    told("fix45_clock_tape", tried(clock))
+    told("fix45_clock_rate", tried(rate))
 
 
 def test_roll_as_is():

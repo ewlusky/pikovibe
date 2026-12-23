@@ -98,18 +98,6 @@ host)
         grep '^FAIL' "$OUT/host.log" >&2 || true
         exit 1
     fi
-    # (a script in its first build: run and shown, with the sanitizers too, its checks not counted yet. The tape under
-    # a MIDI clock whose ticks are not even, app/tests/try/19_clock_tape.txt: once a build has shown it whole, it
-    # moves to app/tests and these lines go)
-    for t in "$HERE"/app/tests/try/*.txt; do
-        [ -f "$t" ] || continue
-        n=$(basename "$t" .txt)
-        mkdir -p "$OUT/try/$n" "$OUT/try/${n}_san"
-        echo "== on trial: $n"
-        "$HERE/app/build/host/pikovibe_host" "$t" "$OUT/try/$n" 2>&1 | sed 's/^FAIL/(trial) FAIL/' || true
-        echo "== on trial, with the sanitizers: $n"
-        "$HERE/app/build/pikovibe_san" "$t" "$OUT/try/${n}_san" 2>&1 | grep -v '^  ok' | sed 's/^FAIL/(trial) FAIL/' || true
-    done
     echo "== random players (test/random_player.py)"
     rc=0
     "$(py)" "$HERE/test/random_player.py" "$HERE/app/build/pikovibe_san" "$OUT/random" 0 40 30 > "$OUT/random.log" 2>&1 || rc=$?
