@@ -75,6 +75,9 @@ host)
         echo "== $n" | tee -a "$OUT/host.log"
         "$HERE/app/build/host/pikovibe_host" "$t" "$OUT/$n" 2>&1 | tee -a "$OUT/host.log" || true
     done
+    # (the take that script read back from kit 10, READ by READ: its answers as they went out become the .pvu the kit
+    # page would save, and that is checked as the FM-1 checks a kit)
+    "$(py)" "$HERE/tools/pvu.py" unlog "$OUT/16_yours_pc/tape.syx" "$OUT/16_yours_pc/tape.pvu" 2>&1 | tee -a "$OUT/host.log" || true
     "$(py)" "$HERE/tools/wavstat.py" "$OUT"/*/*.wav | tee -a "$OUT/host.log"
     n=$(grep -c '^host: ' "$OUT/host.log" || true)
     want=$(ls "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt | wc -l)

@@ -7,6 +7,8 @@
 //   node yours_send.mjs --webmidi MODULE.js [--port NAME] write KIT.pvu    the kit to kit 10 (STOP the FM-1 first)
 //   node yours_send.mjs --webmidi MODULE.js [--port NAME] write --test     a made-up kit (two grooves and a fill)
 //   node yours_send.mjs --webmidi MODULE.js [--port NAME] erase            kit 10 empty again
+//   node yours_send.mjs --webmidi MODULE.js [--port NAME] read OUT.pvu     kit 10 as a kit file (4.5 on; it may play)
+//   node yours_send.mjs --webmidi MODULE.js [--port NAME] scenes-read OUT.pvs   the sixteen scenes as a file (4.5 on)
 //   node yours_send.mjs pack-test OUT.pvu                                   that made-up kit, as a file
 // The port: the first whose name has "FM-1" or "PIKOVIBE" in it, unless --port names one. Exit status 1 on a refusal.
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -64,8 +66,9 @@ if (cmd === 'pack-test') {
   console.log(`${arg}: ${img.length} bytes, ${k.name}, ${k.sections.map((s) => s.name).join(', ')}`)
   process.exit(0)
 }
-if (!webmidi || !['hello', 'write', 'erase'].includes(cmd)) {
-  console.error('usage: node yours_send.mjs --webmidi MODULE.js [--port NAME] hello | write KIT.pvu | write --test | erase\n' +
+if (!webmidi || !['hello', 'write', 'erase', 'read', 'scenes-read'].includes(cmd) || (/read/.test(cmd) && !arg)) {
+  console.error('usage: node yours_send.mjs --webmidi MODULE.js [--port NAME] hello | write KIT.pvu | write --test | erase |\n' +
+    '                                                                   read OUT.pvu | scenes-read OUT.pvs\n' +
     '       node yours_send.mjs pack-test OUT.pvu')
   process.exit(2)
 }
@@ -111,8 +114,22 @@ try {
       if (n === total || n - shown >= 16384) { shown = n; console.log(`  ${n} of ${total}`) }
     })
     console.log(`kept, ${((Date.now() - t0) / 1000).toFixed(1)} s, ${r.resent} frames sent again`)
+  } else if (cmd === 'read') {
+    const t0 = Date.now()
+    let shown = 0
+    const r = await P.client(io, (s) => console.log('  ' + s)).readKit((n, total) => {
+      if (n === total || n - shown >= 16384) { shown = n; console.log(`  ${n} of ${total}`) }
+    })
+    const k = P.readImage(r.image)
+    writeFileSync(arg, r.image)
+    console.log(`${arg}: ${r.image.length} bytes, ${k.name}: ${k.sections.map((s) => s.name).join(', ')}; ${r.from ? `made on the FM-1 (${r.tapes} takes)` : 'from a computer'}; ` +
+      `${((Date.now() - t0) / 1000).toFixed(1)} s, ${r.frames} READs, ${r.resent} asked again, ${r.restarts} starts over`)
+  } else if (cmd === 'scenes-read') {
+    const st = await P.client(io).readScenes()
+    writeFileSync(arg, P.scenesFile(st, Math.floor(Date.now() / 1000)))
+    console.log(`${arg}: the sixteen scenes, ${st[0]} numbers each, scene ${st[4] + 1} the one in use`)
   }
-  if (cmd !== 'hello') console.log(`${out.name}: ${show(await P.client(io).hello())}`)
+  if (cmd === 'write' || cmd === 'erase') console.log(`${out.name}: ${show(await P.client(io).hello())}`)
 } catch (e) {
   console.error('refused: ' + e.message)
   status = 1

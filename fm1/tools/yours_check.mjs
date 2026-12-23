@@ -192,5 +192,246 @@ ok(worstErr < 1e-4, `the resampler: a tone inside comes through as it was, seam 
   ]
   ok(got.join() === '44100,96000,48000,44100,32000,44100,24000,0,0,0,0', `the rate a file names (WAV, WAV after a LIST, AIFF, FLAC, Ogg, MP3 after ID3, MPEG 2, none, empty, and a WebM and an MP4 with a chance MPEG head inside): ${got.join(', ')}`)
 }
+
+// ---- kit 10 and the scenes read back (4.5: READ). A model of the FM-1's side of the protocol (pv_yours.h: HELLO,
+// BEGIN, DATA, END, ERASE, READ) over a model of its flash; the page's own client runs against it, and what comes
+// back goes through pvu.py. (The FM-1's own READ is held to pvu.py's frames in the simulator, tests/16_yours_pc.)
+const PY = process.env.PYTHON || 'python3'
+const py2 = (code) => execFileSync(PY, ['-c', `import sys; sys.path.insert(0, ${JSON.stringify(here)})\nimport pvu\n` + code], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim()
+const COUNT = Number(py2('print(pvu.scene_numbers())'))   // the numbers a scene holds, counted in pv_map.h
+const SEC = 0x1000, PER = 7
+const view = (u) => new DataView(u.buffer, u.byteOffset, u.byteLength)
+const alike = (x, y) => x.length === y.length && x.every((v, i) => v === y[i])
+const g32 = (p, i) => (p[i] | (p[i + 1] << 7) | (p[i + 2] << 14) | (p[i + 3] << 21) | (p[i + 4] << 28)) >>> 0
+function fm1() {
+  const fl = new Uint8Array(23 * SEC).fill(0xff)
+  const d = { fl, cur: -1, writing: 0, total: 0, crc: 0, erased: 0, dir: new Uint8Array(P.USE), take: 0, full: 0, out: [], longest: 0, reads: 0,
+    onRead: null, scenes: new Uint8Array(8 + 32 * COUNT) }
+  view(d.scenes).setUint32(0, 0x504b5700 + COUNT, true)
+  d.pieceOff = (q) => (2 + Math.floor(q / PER)) * SEC + (q % PER) * P.PIECE
+  const whole = (c) => {
+    const x = fl.subarray(c * SEC, c * SEC + P.USE), v = view(x), len = v.getUint32(8, true)
+    return v.getUint32(0, true) === 0x31555650 && v.getUint32(28, true) === P.crc32(x, 0, 28) && len <= P.USE - P.HEAD &&
+      v.getUint32(12, true) === P.crc32(x, P.HEAD, P.HEAD + len)
+  }
+  d.attach = () => {                              // the newest whole directory
+    let best = 0
+    d.cur = -1
+    for (let c = 0; c < 2; c++) if (whole(c)) { const sq = view(fl).getUint32(c * SEC + 4, true); if (d.cur < 0 || ((sq - best) | 0) > 0) { best = sq; d.cur = c } }
+  }
+  d.dirWrite = (c, dir) => {                      // a directory into copy c: its sums made, the sector erased first
+    const v = view(dir), len = v.getUint32(8, true)
+    v.setUint32(12, P.crc32(dir, P.HEAD, P.HEAD + len), true)
+    v.setUint32(28, P.crc32(dir, 0, 28), true)
+    fl.fill(0xff, c * SEC, (c + 1) * SEC)
+    fl.set(dir.subarray(0, P.HEAD + len), c * SEC)
+  }
+  const say = (cmd, body) => { const f = Uint8Array.from([0xf0, 0x7d, 0x50, 0x56, cmd, ...body, 0xf7]); d.longest = Math.max(d.longest, f.length); d.out.push(f) }
+  d.sysex = (f) => {                              // f: F0 .. F7
+    const p = f.subarray(1, f.length - 1), n = p.length
+    if (n < 4 || p[0] !== 0x7d || p[1] !== 0x50 || p[2] !== 0x56) return
+    switch (p[3]) {
+      case 1: {
+        const h = d.cur < 0 ? null : view(fl.subarray(d.cur * SEC, d.cur * SEC + P.USE))
+        const used = h ? h.getUint16(18, true) : 0, nb = h ? h.getUint16(P.HEAD + 4, true) : 0, name = []
+        if (h) for (let o = d.cur * SEC + P.HEAD + 16 + 256 * nb; fl[o]; o++) name.push(fl[o])
+        say(0x11, [2, d.writing, P.PIECES & 127, P.PIECES >> 7, used & 127, used >> 7, nb, h ? fl[d.cur * SEC + 20] : 0, ...name])
+        break
+      }
+      case 2: {
+        if (n !== 14) { say(0x12, [4]); break }
+        const total = g32(p, 4)
+        if (total <= P.USE || total > P.USE + P.PIECES * P.PIECE || (total - P.USE) % P.PIECE) { say(0x12, [2]); break }
+        if (d.take) { say(0x12, [7]); break }
+        fl.fill(0xff, 0, 2 * SEC)
+        d.cur = -1; d.total = total; d.crc = g32(p, 9); d.erased = 0; d.writing = 1; d.dir.fill(0)
+        say(0x12, [0])
+        break
+      }
+      case 3: {
+        if (n < 11) { say(0x13, [4]); break }
+        const off = g32(p, 4), cnt = p[9] | (p[10] << 7), bytes = P.unpack7(p.subarray(11))
+        let st = 0
+        if (!d.writing) st = 1
+        else if (!cnt || cnt > P.PIECE || bytes.length !== cnt) st = 4
+        else if (off > d.total || cnt > d.total - off) st = 2
+        else for (let o = off, i = 0; i < cnt;) {
+          if (o < P.USE) { const k = Math.min(P.USE - o, cnt - i); d.dir.set(bytes.subarray(i, i + k), o); o += k; i += k } else {
+            const q = Math.floor((o - P.USE) / P.PIECE), inn = (o - P.USE) % P.PIECE, k = Math.min(P.PIECE - inn, cnt - i), at = d.pieceOff(q) + inn, sct = Math.floor(q / PER)
+            if (!(d.erased & (1 << sct))) { fl.fill(0xff, at & ~0xfff, (at & ~0xfff) + SEC); d.erased |= 1 << sct }
+            for (let j = 0; j < k; j++) fl[at + j] &= bytes[i + j]
+            o += k; i += k
+          }
+        }
+        say(0x13, [...P.u32(off), st])
+        break
+      }
+      case 4: {
+        if (!d.writing) { say(0x14, [1]); break }
+        d.writing = 0
+        const np = (d.total - P.USE) / P.PIECE, all = new Uint8Array(d.total), v = view(d.dir)
+        all.set(d.dir)
+        for (let q = 0; q < np; q++) all.set(fl.subarray(d.pieceOff(q), d.pieceOff(q) + P.PIECE), P.USE + q * P.PIECE)
+        if (P.crc32(all) !== d.crc) { say(0x14, [5]); break }
+        if (v.getUint32(0, true) !== 0x31555650 || v.getUint16(16, true) !== 0 || v.getUint16(18, true) > np) { say(0x14, [6]); break }
+        v.setUint32(4, 1, true)
+        d.dir[20] = 0
+        d.dirWrite(0, d.dir)
+        d.attach()
+        say(0x14, [0])
+        break
+      }
+      case 5: fl.fill(0xff, 0, 2 * SEC); d.cur = -1; d.writing = 0; say(0x15, [0]); break
+      case 6: {                                   // READ what off n -> 16 what off status [n bytes], as pv_yours.h has it
+        if (n !== 12) { say(0x16, [4]); break }
+        if (d.onRead) d.onRead(d.reads)
+        d.reads++
+        let off = g32(p, 5), src = d.scenes, room = d.scenes.length, st = 0
+        const cnt = p[10] | (p[11] << 7)
+        if (!p[4]) {
+          const q = off < P.USE ? 0 : Math.floor((off - P.USE) / P.PIECE)
+          if (d.take) { st = 7; d.take-- }
+          else if (d.cur < 0) st = 9
+          else if (off < P.USE) { src = fl.subarray(d.cur * SEC); room = P.USE }
+          else if (q < P.PIECES) { src = fl.subarray(d.pieceOff(q)); off -= P.USE + q * P.PIECE; room = P.PIECE }
+          else room = 0
+        }
+        if (!st && (p[4] > 1 || !cnt || cnt > 256 || off > room || cnt > room - off)) st = 2
+        if (!st && d.full) { st = 7; d.full-- }   // (the last answer is not out yet)
+        say(0x16, st ? [...p.subarray(4, 10), st] : [...p.subarray(4, 10), 0, p[10], p[11], ...P.pack7(src.subarray(off, off + cnt))])
+        break
+      }
+    }
+  }
+  return d
+}
+// the page's io on the model: sent is everything the page sent, lose(n) says whether the FM-1's n-th answer is lost
+function wire(d, lose = () => false) {
+  const w = { fast: true, sent: [], got: [], n: 0 }
+  w.send = (f) => { w.sent.push(Uint8Array.from(f)); d.sysex(Uint8Array.from(f)) }
+  w.next = async () => {
+    for (;;) {
+      const f = d.out.shift()
+      if (!f) return null
+      if (lose(++w.n)) continue
+      w.got.push(f)
+      return f
+    }
+  }
+  return w
+}
+// a .pvu image as RESAMPLE leaves a kit: the ring from place `first`, a later directory in copy c
+function ringed(d, im, c, first, seq, from, tapes) {
+  const dirb = Uint8Array.from(im.subarray(0, P.USE)), v = view(dirb), nb = v.getUint16(P.HEAD + 4, true), np = (im.length - P.USE) / P.PIECE
+  for (let i = 0; i < nb; i++) {
+    const at = P.HEAD + 16 + 256 * i + 12
+    v.setUint32(at, ((v.getUint32(at, true) / P.PIECE + first) % P.PIECES) * P.PIECE, true)
+  }
+  v.setUint32(4, seq, true); v.setUint16(16, first, true); dirb[20] = from; dirb[21] = tapes
+  for (let i = 0; i < np; i++) d.fl.set(im.subarray(P.USE + i * P.PIECE, P.USE + (i + 1) * P.PIECE), d.pieceOff((first + i) % P.PIECES))
+  d.dirWrite(c, dirb)
+  d.attach()
+}
+const hex = (x) => Buffer.from(x).toString('hex')
+{
+  const d = fm1(), w = wire(d), c = P.client(w)
+  let said = ''
+  try { await c.readKit() } catch (e) { said = e.message }
+  const h0 = await c.hello()
+  ok(h0.version === 2 && /empty/.test(said), `an FM-1 with no kit 10 says so when it is read (${said}); HELLO's protocol is ${h0.version}`)
+  await c.write(img)
+  w.sent.length = 0; w.got.length = 0
+  let steps = 0
+  const r = await c.readKit(() => steps++)
+  ok(alike(r.image, img), `a kit written is read back byte for byte (${r.image.length} bytes in ${r.frames} READs, ${steps} steps of the bar)`)
+  ok(d.longest <= 308, `the FM-1's longest answer is ${d.longest} bytes (its USB queue holds 384)`)
+  const pyf = py2(`fr = pvu.read_frames(open(${JSON.stringify(f)}, 'rb').read())\nprint("\\n".join(a.hex() + " " + b.hex() for a, b in fr))`).split('\n').map((l) => l.split(' '))
+  ok(pyf.length === w.sent.length && pyf.every((l, i) => l[0] === hex(w.sent[i])), `${w.sent.length} READ frames, the page's and pvu.py's the same`)
+  ok(pyf.length === w.got.length && pyf.every((l, i) => l[1] === hex(w.got[i])), 'and the answers are the ones pvu.py holds the FM-1 to in the simulator')
+}
+{
+  // a kit RESAMPLE made: the ring from place 133, round its end, the newest directory in the second copy
+  const d = fm1(), np = (img.length - P.USE) / P.PIECE
+  ringed(d, img, 0, 0, 6, 1, 1)
+  ringed(d, img, 1, 133, 7, 1, 2)
+  const r = await P.client(wire(d)).readKit()
+  const want = Uint8Array.from(img)
+  want[20] = 1; want[21] = 2
+  view(want).setUint32(28, P.crc32(want, 0, 28), true)
+  ok(133 + np > P.PIECES && alike(r.image, want) && r.from === 1 && r.tapes === 2, `a kit of ${np} pieces from place 133, round the ring's end, reads back as the image from place 0 (made by RESAMPLE, ${r.tapes} takes)`)
+  const g = join(dir, 'ring.pvu')
+  writeFileSync(g, r.image)
+  let said = ''
+  try { said = execFileSync(PY, [join(here, 'pvu.py'), 'check', g], { encoding: 'utf8' }) } catch (e) { said = (e.stdout || '') + 'FAILED' }
+  ok(!/PROBLEM|FAILED/.test(said), 'pvu.py check passes what was read back')
+  let sound = true
+  for (let i = 0; i < 3; i++) { const x = P.sectionAudio(r.image, i), y = P.sectionAudio(img, i); sound = sound && x.rate === y.rate && alike(x.x, y.x) && alike(x.x, sections[i].decoded) }
+  ok(sound, 'and its three sections play as the kit that was made (what "Save each section as WAV" writes)')
+  const hw = P.wav(Float32Array.from([0, 0.5, -1, 1]), 11025), hv = view(hw)
+  ok(hw.length === 52 && hv.getUint32(24, true) === 11025 && hv.getInt16(46, true) === 16384 && hv.getInt16(48, true) === -32768 && hv.getInt16(50, true) === 32767, 'a WAV: 16 bits, one channel, the kit\'s rate')
+  // the directory and the pieces as READ gave them, through pvu.py's unring: the same image
+  const dirb = d.fl.subarray(SEC, SEC + P.USE), pcs = new Uint8Array(np * P.PIECE)
+  for (let i = 0; i < np; i++) pcs.set(d.fl.subarray(d.pieceOff((133 + i) % P.PIECES), d.pieceOff((133 + i) % P.PIECES) + P.PIECE), i * P.PIECE)
+  writeFileSync(join(dir, 'd.bin'), dirb); writeFileSync(join(dir, 'p.bin'), pcs)
+  const pyu = py2(`print(pvu.unring(open(${JSON.stringify(join(dir, 'd.bin'))}, 'rb').read(), open(${JSON.stringify(join(dir, 'p.bin'))}, 'rb').read()).hex())`)
+  ok(pyu === hex(P.unring(dirb, pcs)) && pyu === hex(r.image), 'the page\'s unring and pvu.py\'s make the same image')
+}
+{
+  // on the way: an answer lost, the FM-1 busy (a take being written; its last answer not out yet), a take in between
+  const d = fm1()
+  ringed(d, img, 0, 20, 3, 1, 1)
+  const calm = await P.client(wire(d)).readKit()
+  const lost = await P.client(wire(d, (n) => n === 9 || n === 40)).readKit()
+  ok(alike(lost.image, calm.image) && lost.resent === 2 && lost.frames === calm.frames + 2, `two answers lost on the way: asked again (${lost.resent}), and the kit is whole`)
+  d.take = 5; d.full = 3
+  const busy = await P.client(wire(d)).readKit()
+  ok(alike(busy.image, calm.image) && busy.frames === calm.frames + 8 && busy.resent === 0, `the FM-1 busy eight times (a take being written, an answer not out yet): waited for, ${busy.frames - calm.frames} more READs`)
+  d.onRead = (n) => { if (n === 30) { d.onRead = null; ringed(d, img, 1, 60, 4, 1, 2) } }   // a take lands while the pieces are read
+  d.reads = 0
+  const moved = await P.client(wire(d)).readKit()
+  ok(moved.restarts === 1 && moved.tapes === 2 && alike(moved.image.subarray(P.HEAD), calm.image.subarray(P.HEAD)), `a take that lands while kit 10 is read: read again from the start (${moved.restarts} time), and it is the newer kit`)
+  d.onRead = (n) => { if (n % 20 === 19) ringed(d, img, n & 1, 5 + n, 10 + n, 1, 3) }
+  let said = ''
+  try { await P.client(wire(d)).readKit() } catch (e) { said = e.message }
+  ok(/kept changing/.test(said), `a kit that keeps changing is given up after four tries (${said})`)
+  d.onRead = null
+  said = ''
+  try { await P.client(wire(d, () => true)).readKit() } catch (e) { said = e.message }
+  ok(/no good answer/.test(said), `an FM-1 that does not answer READ (4.4): ${said}`)
+}
+{
+  // the sixteen scenes: read until two passes agree, kept as a .pvs file that pvu.py checks
+  const d = fm1(), c = P.client(wire(d))
+  let r = 5
+  for (let i = 4; i < d.scenes.length; i++) d.scenes[i] = (r = (r * 1103515245 + 12345) >>> 0) >>> 24
+  d.scenes[4] = 9; d.scenes[5] = d.scenes[6] = d.scenes[7] = 0
+  const st = await c.readScenes()
+  ok(alike(st, d.scenes) && d.reads === 22, `the scenes read whole: ${st.length} bytes (${COUNT} numbers a scene), two passes of ${d.reads / 2} READs that agree`)
+  d.reads = 0
+  d.onRead = (n) => { if (n === 5) d.scenes[100] ^= 0x55 }   // a SAVE in the first pass, behind where it reads
+  const st2 = await c.readScenes()
+  ok(alike(st2, d.scenes) && d.reads === 33, `a SAVE while they are read: the two passes differ, a third is read (${d.reads} READs), and they are the saved ones`)
+  d.onRead = null
+  const file = P.scenesFile(st2, 1766450000), g = join(dir, 's.pvs')
+  writeFileSync(g, file)
+  writeFileSync(join(dir, 's.bin'), st2)
+  ok(py2(`print(pvu.scenes_file(open(${JSON.stringify(join(dir, 's.bin'))}, 'rb').read(), 1766450000).hex())`) === hex(file), `the scenes file (.pvs, ${file.length} bytes): the page's and pvu.py's the same`)
+  let said = ''
+  try { said = execFileSync(PY, [join(here, 'pvu.py'), 'check', g], { encoding: 'utf8' }) } catch (e) { said = (e.stdout || '') + 'FAILED' }
+  ok(!/PROBLEM|FAILED/.test(said), 'pvu.py check passes it: ' + said.trim().split('\n').pop().trim())
+  const o = P.scenesOpen(file)
+  ok(alike(o.store, st2) && o.count === COUNT && o.cur === 9 && o.unix === 1766450000, `and it opens again: ${o.count} numbers a scene, scene ${o.cur + 1} the one in use`)
+  const refused = []
+  for (const [what, at] of [['a byte of the scenes changed', 200], ['a byte of the head changed', 9], ['cut short', -1]]) {
+    const bad = at < 0 ? file.subarray(0, file.length - 40) : Uint8Array.from(file)
+    if (at >= 0) bad[at] ^= 1
+    try { P.scenesOpen(bad); refused.push(what + ': opened') } catch (e) { refused.push(`${what}: ${e.message}`) }
+  }
+  ok(refused.every((x) => /damaged|not a PIKOVIBE/.test(x)), `a scenes file that is not whole is refused (${refused.join('; ')})`)
+  let other = ''
+  view(d.scenes).setUint32(0, 0x12345678, true)
+  try { await c.readScenes() } catch (e) { other = e.message }
+  ok(/not PIKOVIBE scenes/.test(other), `scenes without PIKOVIBE's mark are not kept (${other})`)
+}
 console.log(fails ? `yours_check: ${fails} failed` : 'yours_check: the kit page makes what the FM-1 takes')
 process.exit(fails ? 1 : 0)
