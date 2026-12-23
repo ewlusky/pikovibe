@@ -17,7 +17,8 @@
  *   03 DATA off n bytes    -> 13 off status: n bytes (512 at most) at off; each sector erased as the data first reaches it
  *                             (after SCENES the bytes are only gathered: nothing is written before END)
  *   04 END                 -> 14 status: the CRC checked over what came, the kit checked (pvu_check), its directory
- *                             written, and YOURS is there. After SCENES: the CRC, then the scenes checked as the
+ *                             written, and YOURS is there: the kit in hand (KIT 10), TEMPO at the tempo it was
+ *                             played at (from 4.5). After SCENES: the CRC, then the scenes checked as the
  *                             store's are at power-on (an older version's are grown, every number brought into its
  *                             range), saved, and the FM-1 goes to them as it goes to the factory's (FX and SAVE held)
  *   05 ERASE               -> 15 status: YOURS gone
@@ -130,6 +131,7 @@ static struct {
  * ends a transfer under way (its DATA and END are then answered 1, not writing), and BEGIN waits for a take to end */
 static struct {
     uint8_t writing;
+    uint8_t go;                                  /* a kit came whole: KIT and TEMPO go to it once the engine has it */
     uint32_t total, crc;
     uint32_t erased;                             /* the ring's sectors erased since BEGIN, a bit each */
     uint8_t buf[PVU_PIECE];
@@ -496,6 +498,13 @@ static int yw_rs_piece(void)
 
 static void yw_rs_tick(void)                     /* the job, a piece a pass */
 {
+    if (yw_up.go && pv_user_now()) {             /* a kit from the computer is the kit in hand, at its own tempo */
+        yw_up.go = 0;
+        if (pv_nkits() > pv_nkits_bank()) {
+            pk_set(P_KIT, pv_nkits() - 1);
+            pk_set(P_TEMPO, (pv_kit(pv_nkits() - 1)->bpm10 + 5) / 10);
+        }
+    }
     switch (yw_rs.step) {
     case RS_DROP:                                /* the grooves that give way let go, and their sectors with them */
         if (yw_rs.fresh || !yw_rs.nkeep) {       /* nothing kept: no directory at all until the new one */
@@ -747,6 +756,7 @@ static int yw_sysex(const uint8_t *p, uint32_t n)
             break;
         }
         yw_attach();
+        yw_up.go = 1;
         yw_status(0x14, 0);
         app_say("YOURS", yw_cur >= 0 ? yw_name() : "?");
         break;

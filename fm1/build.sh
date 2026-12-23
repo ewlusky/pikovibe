@@ -3,14 +3,15 @@
 # PIKOVIBE, FM-1 edition: fm1/app built with fm1-base (github.com/charlesvestal/fm1-base, MPL-2.0) at a pinned
 # commit, with the felucca-bsp commit that fm1-base itself pins.
 #   fm1/build.sh bank        fm1/bank/bank.bin as C (fm1/app/pv_bank_data.c): every other step does it first
-#   fm1/build.sh check       the control map's check (tools/check_map.py), the kit page's (tools/yours_check.mjs)
-#                            and the engine's bench tests (test/test_engine.py): a C compiler, Node and Python 3 with
-#                            numpy; no FM-1, no toolchain
+#   fm1/build.sh check       the control map's check (tools/check_map.py), the kit library's (tools/kitlib.py), the
+#                            kit page's (tools/yours_check.mjs) and the engine's bench tests (test/test_engine.py):
+#                            a C compiler, Node and Python 3 with numpy; no FM-1, no toolchain
 #   fm1/build.sh prepare     fetch fm1-base and felucca-bsp into fm1/work/fm1-base (once)
 #   fm1/build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler and Python 3 with
-#                            Pillow. It runs the scripts in fm1/app/tests, and those tools/pvu.py makes (YOURS from
-#                            a computer): the log, the screenshots and the recordings are in fm1/out/host. Then forty
-#                            random players (test/random_player.py), on the same simulator with the sanitizers in it
+#                            Pillow. It runs the scripts in fm1/app/tests, and those the tools make (YOURS from
+#                            a computer and the scenes put back: tools/pvu.py; the kit library: tools/kitlib.py):
+#                            the log, the screenshots and the recordings are in fm1/out/host. Then forty random
+#                            players (test/random_player.py), on the same simulator with the sanitizers in it
 #   fm1/build.sh [package]   prepare, then the FM-1 package: fm1/out/pikovibe-fm1-<version>.fwsc. It needs
 #                            JieLi's toolchain (Linux x86-64): fm1-base's tools/setup_toolchain.sh fetches it, pinned
 #                            by hash; .github/workflows/fm1-build.yml does all of it on GitHub
@@ -54,7 +55,8 @@ bank)
 check)
     sh "$HERE/app/dicebox-check.sh"     # dicebox (app/db_*.h): copies of ewlusky/fingerpaint dicebox/, never edited here
     "${PYTHON:-python3}" "$HERE/tools/check_map.py"
-    node "$HERE/tools/yours_check.mjs"  # the kit page's core (tools/yours.html) against tools/pvu.py
+    "${PYTHON:-python3}" "$HERE/tools/kitlib.py" check "$HERE/kits"   # the kit library: each file is its index's
+    node "$HERE/tools/yours_check.mjs"  # the kit page's core (tools/yours.html) against tools/pvu.py, and the library
     "${PYTHON:-python3}" "$HERE/test/test_engine.py" ;;
 prepare)
     prepare ;;
@@ -67,10 +69,11 @@ host)
     OUT="$HERE/out/host"
     rm -rf "$OUT"
     mkdir -p "$OUT/gen"
-    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank; and the scenes
-    # put back, from app/pv_map.h)
+    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank; the scenes put
+    # back, from app/pv_map.h; and the kit library, each kit of fm1/kits sent as the page sends it, then played)
     "$(py)" "$HERE/tools/pvu.py" hostscript "$HERE/bank/bank.bin" > "$OUT/gen/16_yours_pc.txt"
     "$(py)" "$HERE/tools/pvu.py" scenescript "$HERE/bank/bank.bin" > "$OUT/gen/17_scenes_pc.txt"
+    "$(py)" "$HERE/tools/kitlib.py" hostscript "$HERE/kits" "$HERE/bank/bank.bin" > "$OUT/gen/18_library.txt"
     for t in "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt; do
         n=$(basename "$t" .txt)
         mkdir -p "$OUT/$n"

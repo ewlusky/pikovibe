@@ -1,0 +1,190 @@
+{
+ "format": 1,
+ "pvu": "PVU1",
+ "min_firmware": "4.4",
+ "kits": [
+  {
+   "id": "dusk",
+   "file": "dusk.pvu",
+   "bytes": 78336,
+   "crc32": "75f18a72",
+   "name": "DUSK",
+   "bpm": 95.0,
+   "genre": "hip-hop",
+   "about": "A band at walking pace: drums and bass, then guitar, and a fill they play into.",
+   "grooves": 2,
+   "fills": 1,
+   "pieces": 146,
+   "sections": [
+    {
+     "name": "A",
+     "beats": 8,
+     "rate": 12600,
+     "kinds": "KKS..KS.KKS.KKSK",
+     "top": -23.23
+    },
+    {
+     "name": "B",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KKS..KS.KKS.KKSK",
+     "top": -20.35
+    },
+    {
+     "name": "FILL",
+     "beats": 4,
+     "rate": 11025,
+     "kinds": "KKSKSSSS",
+     "top": -21.76
+    }
+   ],
+   "credit": ""
+  },
+  {
+   "id": "floor",
+   "file": "floor.pvu",
+   "bytes": 78848,
+   "crc32": "511f07c3",
+   "name": "FLOOR",
+   "bpm": 128.0,
+   "genre": "house",
+   "about": "A kick on every beat under a dark guitar figure: three grooves and a turnaround.",
+   "grooves": 3,
+   "fills": 1,
+   "pieces": 147,
+   "sections": [
+    {
+     "name": "A",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KSKSSSKSKSKSKSSS",
+     "top": -25.04
+    },
+    {
+     "name": "B",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KSSSSSKSKKKSKSKS",
+     "top": -25.2
+    },
+    {
+     "name": "C",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KSSSSSKSKKKSKSKS",
+     "top": -24.21
+    },
+    {
+     "name": "FILL",
+     "beats": 4,
+     "rate": 12600,
+     "kinds": "KKKSSKKK",
+     "top": -34.32
+    }
+   ],
+   "credit": ""
+  },
+  {
+   "id": "liquid",
+   "file": "liquid.pvu",
+   "bytes": 78336,
+   "crc32": "030b8578",
+   "name": "LIQUID",
+   "bpm": 174.0,
+   "genre": "drum and bass",
+   "about": "Fast breaks under pads and plucks, a glitched sax, then everything at once.",
+   "grooves": 4,
+   "fills": 1,
+   "pieces": 146,
+   "sections": [
+    {
+     "name": "A",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KSSSSSKSKKSSKSSS",
+     "top": -17.17
+    },
+    {
+     "name": "B",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KSSSSSKSKKSSKSSS",
+     "top": -16.38
+    },
+    {
+     "name": "C",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KSSSSSKSSSSSSSSS",
+     "top": -16.87
+    },
+    {
+     "name": "D",
+     "beats": 8,
+     "rate": 13230,
+     "kinds": "SKSKKSSKKKSHKSKS",
+     "top": -15.42
+    },
+    {
+     "name": "FILL",
+     "beats": 4,
+     "rate": 14700,
+     "kinds": "KSSHSSSS",
+     "top": -15.79
+    }
+   ],
+   "credit": ""
+  },
+  {
+   "id": "roller",
+   "file": "roller.pvu",
+   "bytes": 78848,
+   "crc32": "eb6a9024",
+   "name": "ROLLER",
+   "bpm": 174.0,
+   "genre": "drum and bass",
+   "about": "Deep bass under a rolling break: piano, then a crushed lead, then both.",
+   "grooves": 4,
+   "fills": 1,
+   "pieces": 147,
+   "sections": [
+    {
+     "name": "A",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KKKKKKKSSKSSKKKK",
+     "top": -10.92
+    },
+    {
+     "name": "B",
+     "beats": 8,
+     "rate": 13230,
+     "kinds": "KSKSKKKKSKKSSKKK",
+     "top": -14.95
+    },
+    {
+     "name": "C",
+     "beats": 8,
+     "rate": 11025,
+     "kinds": "KKKKKSKSSKSSKKKK",
+     "top": -8.89
+    },
+    {
+     "name": "D",
+     "beats": 8,
+     "rate": 12600,
+     "kinds": "KSSKKKSKKKKSKKKK",
+     "top": -13.54
+    },
+    {
+     "name": "FILL",
+     "beats": 4,
+     "rate": 12600,
+     "kinds": "KSSKSSSS",
+     "top": -11.21
+    }
+   ],
+   "credit": ""
+  }
+ ]
+}
