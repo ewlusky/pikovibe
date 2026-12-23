@@ -464,7 +464,8 @@ def hostscript(blob, go=False):
     w("said YOURS THINK")
     tempo = int(inf["bpm"] * 10 + 5) // 10
     if go:
-        w(f"# ... and it is the kit in hand, at the tempo it was played at ({tempo})")
+        w(f"# ... and it is the kit in hand, at the tempo it was played at ({tempo}): at the app's next frame")
+        w("wait 30")
         w("expect v.KIT 9")
         w(f"expect v.TEMPO {tempo}")
         w("expect dirty 1")
@@ -537,6 +538,7 @@ def hostscript(blob, go=False):
     w("expect_sysex " + hexs(answer(0x14, [0])))
     w("expect kits 10")
     if go:
+        w("wait 30")
         w("expect v.KIT 9")
         w(f"expect v.TEMPO {tempo}")
     w("# RESAMPLE over a kit from the computer: only on a second hold (within 4 s), then TAPE 1 is all there is")

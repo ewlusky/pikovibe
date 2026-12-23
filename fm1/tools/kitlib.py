@@ -6,7 +6,7 @@
     python3 fm1/tools/kitlib.py build LIBRARY.txt SAMPLE_DIR... -o fm1/kits [--match-to fm1/bank/bank.json]
                                       [--private DIR] [--only NAME] [--wavs DIR]
     python3 fm1/tools/kitlib.py check fm1/kits
-    python3 fm1/tools/kitlib.py hostscript fm1/kits > library.txt
+    python3 fm1/tools/kitlib.py hostscript fm1/kits fm1/bank/bank.bin > library.txt
 
 A library kit is made as the firmware's own kits are (tools/prep_bank.py: a rate for each part, the highs rebuilt,
 the coding's noise shaped, the speaker's trims, the slices' hits and kinds) and then packed as the image the FM-1 takes
@@ -35,7 +35,7 @@ words, or one of the NOT line's, stops the build: the public words say how a kit
 
 hostscript: a script for fm1-base's host simulator (fm1/build.sh host makes it and runs it): each kit of the folder
 goes to the simulated FM-1 as the kit page sends it, every answer checked; it is then the kit in hand at its own
-tempo, and it plays.
+tempo, and it plays: each groove and the fill, recorded.
 
 check: a folder's index against its files (needs no sources: fm1/build.sh check runs it): every file is there, of the
 size and the CRC the index says, passes pvu.py's check, and holds the kit the index describes.
@@ -361,17 +361,20 @@ def check(folder):
     return bad
 
 
-def hostscript(folder):
-    """-> a script for fm1-base's host simulator: each kit of the folder sent as the kit page sends it"""
+def hostscript(folder, bank):
+    """-> a script for fm1-base's host simulator: each kit of the folder sent as the kit page sends it (bank: the
+    firmware's bank.bin, for the number its sections end at)"""
     idx = json.load(open(os.path.join(folder, "index.json"), encoding="utf-8"))
+    nb0 = len(pvu.read_bank(open(bank, "rb").read())[0])  # (kit 10's sections come after the bank's)
     L = []
     w = L.append
     w("# PIKOVIBE FM-1 in the host simulator: the kit library (fm1/kits), each kit sent as the kit page sends it, every")
-    w("# answer checked; it is then the kit in hand at its own tempo, and it plays. Made by tools/kitlib.py hostscript")
-    w("# (fm1/build.sh host): not edited by hand.")
+    w("# answer checked; it is then the kit in hand at its own tempo, and it plays: every groove, then the fill. Made")
+    w("# by tools/kitlib.py hostscript (fm1/build.sh host): not edited by hand.")
     w("wait 700")
     w("master 4096")
     w("listen")
+    w("wav library.wav")
     w("expect kits 9")
     w("expect yours 0")
     for e in idx["kits"]:
@@ -388,8 +391,8 @@ def hostscript(folder):
                 w("wait 10")
             w("sysex " + pvu.hexs(f))
             w("expect_sysex " + pvu.hexs(a))
-        w("wait 10")                                     # (the engine takes the kit at its next block)
-        w("expect kits 10")
+        w("wait 40")                                     # (the engine takes the kit at its next block, and the
+        w("expect kits 10")                              # app's next frame makes it the kit in hand)
         w(f"expect yours {nb}")
         w("expect yours_from 0")
         w(f"said YOURS {e['name']}")
@@ -398,13 +401,43 @@ def hostscript(folder):
         w("sysex " + pvu.hexs(pvu.hello()))
         w("expect_sysex " + pvu.hexs(pvu.answer(0x11, [2, 0, pvu.PIECES & 127, pvu.PIECES >> 7, e["pieces"] & 127,
                                                          e["pieces"] >> 7, nb, 0] + list(e["name"].encode()))))
+        bar = 240000.0 / tempo                           # a bar, in ms
+        t = [0.0]                                        # since PLAY
+
+        def wait(ms):
+            w(f"wait {int(ms)}")
+            t[0] += int(ms)
+
         w("tap PLAY")
-        w("wait 2600")
+        wait(bar + 200)
         w("expect run 1")
         w("expect kit 9")
+        w("expect sect 0")
+        w(f"expect brk {nb0}")
         w("peakreset")
-        w("wait 1000")
+        wait(1000)
         w("expect peak_db_min -30")
+        for g in range(1, e["grooves"]):                 # OCT+: the next groove, on the next eighth note
+            w("tap OCT+")
+            wait(400)
+            w(f"expect sect {g}")
+            w(f"expect brk {nb0 + g}")
+            w("peakreset")
+            wait(bar)
+            w("expect peak_db_min -30")
+        if e["fills"]:                                   # ARP a third into a bar: the fill from the next eighth note
+            wait((0.32 - t[0] / bar) % 1.0 * bar)        # to the bar line, then the groove again
+            w("tap ARP")
+            wait(bar / 8 + 80)
+            w("expect fill 1")
+            w(f"expect brk {nb0 + e['grooves']}")
+            wait(bar)
+            w("expect fill 0")
+            w(f"expect brk {nb0 + e['grooves'] - 1}")
+        for g in range(e["grooves"] - 1, 0, -1):         # OCT-: back down to A, for the next kit
+            w("tap OCT-")
+            wait(400)
+            w(f"expect sect {g - 1}")
         w("tap PLAY")
         w("wait 300")
         w("expect run 0")
@@ -421,8 +454,8 @@ def main(argv):
             plan_kit(kit, argv[3:])
     elif len(argv) >= 3 and argv[1] == "build":
         build(argv[2:])
-    elif len(argv) == 3 and argv[1] == "hostscript":
-        sys.stdout.write(hostscript(argv[2]))
+    elif len(argv) == 4 and argv[1] == "hostscript":
+        sys.stdout.write(hostscript(argv[2], argv[3]))
     elif len(argv) == 3 and argv[1] == "check":
         bad = check(argv[2])
         for b in bad:

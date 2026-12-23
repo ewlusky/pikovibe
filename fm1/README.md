@@ -572,6 +572,8 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   a kit. The kit library is held to its index (`tools/kitlib.py check`: each file's size and sum, the FM-1's own
   check, the kit the index describes); `yours_check.mjs` reads each kit with the page's code, holds what Hear
   rebuilds of its highs to the builder's figures within 1 dB, and writes it to the model FM-1 and reads it back.
+  In the simulator each is sent as the page sends it (`kitlib.py hostscript` writes that script): it is then the
+  kit in hand, at its tempo, and it plays.
   `pvu.py scenescript` writes the script that puts scenes back there: they are read back byte for byte, they
   are there after a restart, files as 3.1 and 3.3 kept them are grown, and each thing that must be refused (it
   plays, PLAY in between, a changed byte, another mark, a later version's, a store that fails, a take in between)
@@ -667,8 +669,9 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
 - **Room in the flash.** The code that runs from RAM and the start values are stored packed and unpacked at
   power-on (fm1-base's `boot_pack`), the manual's sentences' pointers are out of the FM-1's tables, and RESAMPLE's
   coder reads the same table of steps as the player. With this version's fixes in, ROLL's characters and the
-  reading for a computer (400 bytes each) and the scenes put back (200), about 3.5 KB of the 880,572 bytes the
-  image may be are free, where 4.4 had 1.2 KB. Nothing you hear or press changes by it; the build prints
+  reading for a computer (400 bytes each), the scenes put back (200), the recording's deeper buffer (120) and the
+  kit in hand after a write (80), about 3.3 KB of the 880,572 bytes the image may be are free, where 4.4 had
+  1.2 KB. Nothing you hear or press changes by it; the build prints
   what each function takes (`tools/size_report.py`), so the next feature's cost is seen before it is built.
 
 ## Changes in 4.4

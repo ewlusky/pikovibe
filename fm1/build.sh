@@ -93,7 +93,7 @@ host)
     # library, each kit sent as the kit page sends it; and YOURS from a computer with what a kit that has come whole
     # does from 4.5: it is the kit in hand, at its own tempo)
     mkdir -p "$OUT/try"
-    "$(py)" "$HERE/tools/kitlib.py" hostscript "$HERE/kits" > "$OUT/try/18_library.txt"
+    "$(py)" "$HERE/tools/kitlib.py" hostscript "$HERE/kits" "$HERE/bank/bank.bin" > "$OUT/try/18_library.txt"
     "$(py)" "$HERE/tools/pvu.py" hostscript "$HERE/bank/bank.bin" --go > "$OUT/try/16_yours_pc_go.txt"
     for t in "$OUT"/try/*.txt; do
         n=$(basename "$t" .txt)
