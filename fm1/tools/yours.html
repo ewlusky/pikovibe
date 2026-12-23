@@ -48,8 +48,8 @@
   <p>Drums of your own as PIKOVIBE's tenth kit, kept in the FM-1 through updates and restarts. Each WAV is a loop of one
     or two bars, cut exactly at the bar line; up to four grooves (A to D) and two fills. The ghost cuts them on their
     hits as it cuts the built-in kits. Use Chrome or Edge with PIKOVIBE 4.4 or later on the FM-1, and close anything
-    else that has its MIDI port open. To write a kit the FM-1 must be stopped; keeping what it holds (PIKOVIBE 4.5 or
-    later) also works while it plays.</p>
+    else that has its MIDI port open. To write a kit or to put scenes back the FM-1 must be stopped; keeping what it
+    holds (PIKOVIBE 4.5 or later) also works while it plays.</p>
 
   <section>
     <h2>1. The FM-1</h2>
@@ -59,7 +59,7 @@
 
   <section>
     <h2>2. The loops</h2>
-    <div id="drop">Drop WAV loops here, or <input id="file" type="file" accept=".wav,.aif,.aiff,.flac,.mp3,.ogg,.pvu,audio/*" multiple></div>
+    <div id="drop">Drop WAV loops here, or <input id="file" type="file" accept=".wav,.aif,.aiff,.flac,.mp3,.ogg,.pvu,.pvs,audio/*" multiple></div>
     <table id="loops" hidden>
       <thead><tr><th>Loop</th><th>As</th><th>Bars</th><th>BPM</th><th></th><th></th></tr></thead>
       <tbody></tbody>
@@ -89,7 +89,19 @@
     <progress id="bar2" max="1" value="0"></progress>
     <div id="state2" class="info"></div>
     <p>The scenes are saved as SAVE kept them: a change not saved yet (SAVE is lit) is not in the file, so hold SAVE
-      first. This version saves the scenes; it cannot put them back yet.</p>
+      first.</p>
+  </section>
+
+  <section>
+    <h2>5. Put scenes back</h2>
+    <p>The sixteen scenes of a .pvs file saved here take the place of all sixteen on the FM-1, and it goes to the scene
+      that was in hand when they were saved. Stop it first. TOUCH stays as the panel has it. A file from an older
+      PIKOVIBE goes in too; a file that is not whole changes nothing. PIKOVIBE 4.5 or later.</p>
+    <div class="row"><input id="pvs" type="file" accept=".pvs">
+      <button id="putscenes" disabled>Put these scenes on the FM-1</button></div>
+    <div class="row"><label><input id="scenesfirst" type="checkbox" checked> Save the scenes it holds now first</label></div>
+    <progress id="bar3" max="1" value="0"></progress>
+    <div id="state3" class="info dim">No scenes file yet.</div>
   </section>
 
   <div id="log"></div>
@@ -483,18 +495,9 @@ function pvYours() {
       if (!a) throw new Error('the FM-1 did not answer')
       if (a.status) throw new Error(STATUS[a.status] || `status ${a.status}`)
     }
-    // BEGIN (again while the FM-1 lets go of the kit it had), every 512 bytes answered (sent again when an answer is
-    // lost), END (the FM-1 checks the CRC and the kit, and keeps it) -> { resent }
-    async function write(img, progress = () => {}) {
+    // what BEGIN or SCENES announced, every 512 bytes answered (sent again when an answer is lost) -> frames sent again
+    async function sendAll(img, progress, gone = (st) => STATUS[st] || st) {
       const total = img.length
-      let a = null
-      for (let t = 0; t < 40; t++) {
-        a = await ask(frame(2, [...u32(total), ...u32(crc32(img))]), 0x12, 2500)
-        if (a && a.status === 7) { await new Promise((r) => setTimeout(r, 100)); continue }
-        break
-      }
-      if (!a) throw new Error('the FM-1 did not answer (is PIKOVIBE 4.4 or later running?)')
-      if (a.status) throw new Error(`it would not begin: ${STATUS[a.status] || a.status}`)
       let resent = 0
       for (let off = 0; off < total;) {
         const n = Math.min(CHUNK, total - off)
@@ -503,13 +506,27 @@ function pvYours() {
         for (let t = 0; t < 6 && !done; t++) {
           const r = await ask(f, 0x13, 1500, (x) => x.off === off)
           if (!r || r.status === 4 || r.status === 7) { resent++; say(`again at ${off}`); continue }
-          if (r.status) throw new Error(`at byte ${off}: ${STATUS[r.status] || r.status}`)
+          if (r.status) throw new Error(`at byte ${off}: ${gone(r.status)}`)
           done = true
         }
         if (!done) throw new Error(`no good answer at byte ${off} after 6 tries`)
         off += n
         progress(off, total)
       }
+      return resent
+    }
+    // BEGIN (again while the FM-1 lets go of the kit it had), the image, END (the FM-1 checks the CRC and the kit, and
+    // keeps it) -> { resent }
+    async function write(img, progress = () => {}) {
+      let a = null
+      for (let t = 0; t < 40; t++) {
+        a = await ask(frame(2, [...u32(img.length), ...u32(crc32(img))]), 0x12, 2500)
+        if (a && a.status === 7) { await new Promise((r) => setTimeout(r, 100)); continue }
+        break
+      }
+      if (!a) throw new Error('the FM-1 did not answer (is PIKOVIBE 4.4 or later running?)')
+      if (a.status) throw new Error(`it would not begin: ${STATUS[a.status] || a.status}`)
+      const resent = await sendAll(img, progress)
       const e = await ask(frame(4), 0x14, 8000)
       if (!e) throw new Error('the FM-1 did not answer the end')
       if (e.status) throw new Error(`the FM-1 did not keep it: ${STATUS[e.status] || e.status}`)
@@ -567,7 +584,30 @@ function pvYours() {
       }
       throw new Error('the scenes kept changing while they were read')
     }
-    return { hello, erase, write, readKit, readScenes, readHead: () => readAt(0, 0, HEAD) }
+    // the sixteen scenes put back (a .pvs file's store): SCENES (again while a take is written), their bytes, END. The
+    // FM-1 checks them as it checks its own at power-on (an older version's are grown), saves them and goes to the
+    // scene that was in hand; until END has passed them nothing on it changes -> { resent }
+    async function writeScenes(store, progress = () => {}) {
+      const why = (st) => st === 1 ? 'a RESAMPLE on the FM-1 ended it: send them again'
+        : st === 2 ? 'these scenes are from a later PIKOVIBE than the FM-1 runs'
+          : st === 3 ? 'the FM-1 could not save them; its scenes are as they were'
+            : st === 6 ? 'these are not scenes this PIKOVIBE takes' : STATUS[st] || `status ${st}`
+      let a = null
+      for (let t = 0; t < 40; t++) {
+        a = await ask(frame(7, [...u32(store.length), ...u32(crc32(store))]), 0x17, 2500)
+        if (a && a.status === 7) { await pause(100); continue }
+        break
+      }
+      if (!a) throw new Error('the FM-1 did not answer (is PIKOVIBE 4.5 or later running?)')
+      if (a.status) throw new Error(why(a.status))
+      const resent = await sendAll(store, progress, why)
+      const e = await ask(frame(4), 0x14, 8000)
+      if (!e) throw new Error('the FM-1 did not answer the end: its screen says SCENES FROM THE COMPUTER if it took them')
+      if (e.status) throw new Error(why(e.status))
+      return { resent }
+    }
+    const scenesHead = async () => { const h = await readAt(1, 0, 8); return { count: h[0], cur: h[4] } }   // (the FM-1's own)
+    return { hello, erase, write, readKit, readScenes, writeScenes, scenesHead, readHead: () => readAt(0, 0, HEAD) }
   }
   return { build, readImage, pickRate, kitTakes, resample, fileRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, unpack7, u32, u14,
     STATUS, PIECES, CK, USE, PIECE, HEAD, READ_MAX, asName, sectionAudio, wav, unring, scenesFile, scenesOpen }
@@ -579,6 +619,7 @@ const $ = (id) => document.getElementById(id)
 const logLine = (s) => { $('log').textContent += s + '\n'; $('log').scrollTop = 1e9 }
 let midi = null, out = null, inp = null, fm1 = null, busy = false, image = null, imported = null, ctx = null, playing = null
 let kept = ''                 // the head of kit 10's directory as it was saved in this visit ('': not saved)
+let scenesIn = null           // a .pvs opened here: { name, store, count, cur, unix }
 const loops = []              // { name, x (mono floats), rate (theirs), seconds, bars, bpm, as ('A'..'D' | 'FILL') }
 const queue = [], waiters = []
 
@@ -657,6 +698,7 @@ async function addFiles(files) {
   if (!ctx) ctx = new AudioContext()
   for (const f of files) {
     const bytes = new Uint8Array(await f.arrayBuffer())
+    if (/\.pvs$/i.test(f.name)) { openScenes(f.name, bytes); continue }   // (scenes: to "5. Put scenes back")
     if (/\.pvu$/i.test(f.name)) {
       try {
         const k = P.readImage(bytes)
@@ -806,6 +848,7 @@ function refresh() {
   $('erase').disabled = busy || !fm1 || !fm1.sections
   $('keepkit').disabled = $('keepwav').disabled = busy || !canKeep() || !fm1.sections
   $('keepscenes').disabled = busy || !canKeep()
+  $('putscenes').disabled = busy || !canKeep() || !scenesIn
   $('firstrow').hidden = !keepFirst()
 }
 function download(bytes, name) {
@@ -866,6 +909,46 @@ $('keepscenes').onclick = () => keep(async () => {
   download(P.scenesFile(st, Math.floor(Date.now() / 1000)), `pikovibe-scenes-${stamp()}.pvs`)
   return `The sixteen scenes saved as a .pvs (${st[0]} numbers a scene; scene ${st[4] + 1} was in hand).`
 })
+function openScenes(name, bytes) {              // a .pvs: what it holds, or why it is not one
+  try {
+    scenesIn = { name, ...P.scenesOpen(bytes) }
+    $('state3').className = 'info'
+    $('state3').textContent = `${name}: sixteen scenes of ${scenesIn.count} numbers each, scene ${scenesIn.cur + 1} in hand` +
+      (scenesIn.unix ? `, saved ${new Date(scenesIn.unix * 1000).toLocaleString()}` : '') + '.'
+  } catch (e) {
+    scenesIn = null
+    $('state3').className = 'info bad'
+    $('state3').textContent = `${name}: ${e.message}`
+  }
+  $('bar3').value = 0
+  refresh()
+}
+$('pvs').onchange = async () => { const f = $('pvs').files[0]; if (f) openScenes(f.name, new Uint8Array(await f.arrayBuffer())) }
+$('putscenes').onclick = async () => {
+  if (!confirm('Replace all sixteen scenes on the FM-1 with this file\'s?')) return
+  busy = true; refresh()
+  const t0 = Date.now(), c = P.client(io, logLine)
+  $('bar3').value = 0
+  $('state3').className = 'info'
+  try {
+    const mine = await c.scenesHead()               // (said here, before anything is sent or saved)
+    if (scenesIn.count > mine.count) throw new Error(`these scenes are from a later PIKOVIBE (${scenesIn.count} numbers a scene; this FM-1 keeps ${mine.count})`)
+    if ($('scenesfirst').checked) {                 // (a read that fails stops here: nothing is put over the scenes)
+      $('state3').textContent = 'Saving the scenes it holds...'
+      download(P.scenesFile(await c.readScenes(), Math.floor(Date.now() / 1000)), `pikovibe-scenes-${stamp()}.pvs`)
+    }
+    $('state3').textContent = 'Sending...'
+    const r = await c.writeScenes(scenesIn.store, (n, total) => { $('bar3').value = n / total })
+    $('state3').className = 'info ok'
+    $('state3').textContent = `Put back in ${((Date.now() - t0) / 1000).toFixed(1)} s: the FM-1 is at scene ${scenesIn.cur + 1} of ${scenesIn.name}.` +
+      (r.resent ? ` (${r.resent} frames sent again)` : '')
+  } catch (e) {
+    $('state3').className = 'info bad'
+    $('state3').textContent = `Not put back: ${e.message}`
+  }
+  busy = false
+  await look()
+}
 $('file').onchange = () => { addFiles([...$('file').files]); $('file').value = '' }
 $('kitname').onchange = () => rebuild(true)
 const drop = $('drop')

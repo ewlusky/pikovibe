@@ -10,21 +10,27 @@
  *
  * The computer's protocol (as AFTERGLOW's bank writer, tools/bank/send.html, which is proven on the FM-1): numbers in
  * 7-bit groups, low first (5 for 32 bits, 2 for 14); data 7 bytes to 8 (a byte of the seven's top bits first).
- *   01 HELLO               -> 11: 2 (the protocol: 1 until 4.5, which had no READ), writing, pieces (2), used (2),
- *                             sections, from, the kit's name
+ *   01 HELLO               -> 11: 2 (the protocol: 1 until 4.5, which had no READ and no SCENES), writing (1 a kit,
+ *                             2 the scenes), pieces (2), used (2), sections, from, the kit's name
  *   02 BEGIN total crc     -> 12 status: the image coming, total bytes (the directory's 3,584 and whole pieces), its
  *                             CRC-32; YOURS goes (both directories erased) until END
  *   03 DATA off n bytes    -> 13 off status: n bytes (512 at most) at off; each sector erased as the data first reaches it
+ *                             (after SCENES the bytes are only gathered: nothing is written before END)
  *   04 END                 -> 14 status: the CRC checked over what came, the kit checked (pvu_check), its directory
- *                             written, and YOURS is there
+ *                             written, and YOURS is there. After SCENES: the CRC, then the scenes checked as the
+ *                             store's are at power-on (an older version's are grown, every number brought into its
+ *                             range), saved, and the FM-1 goes to them as it goes to the factory's (FX and SAVE held)
  *   05 ERASE               -> 15 status: YOURS gone
  *   06 READ what off n     -> 16 what off status [n bytes]: n bytes (256 at most) at off, for a computer to keep.
  *                             what 0: kit 10 as DATA sends one, the directory in force (off under 3,584), then the
  *                             ring's pieces by their place (a read stays inside the directory or one piece). what 1:
  *                             the sixteen scenes as SAVE keeps them. Nothing on the FM-1 changes: it may play
+ *   07 SCENES total crc    -> 17 status: the sixteen scenes coming, as READ gave them (DATA, then END), total bytes
+ *                             with this CRC-32. STOP first; nothing on the FM-1 changes before END has passed them
  * Statuses: 0 ok, 1 not writing, 2 too big or out of range, 3 the flash refused, 4 a bad frame, 5 the CRC does not
- * match, 6 the kit does not check, 7 busy (a RESAMPLE under way, the engine has not let go yet, or the last answer
- * is not out yet: ask again), 8 it plays (STOP first), 9 nothing there (READ with no kit 10). */
+ * match, 6 the kit does not check (or: these are not scenes this version takes), 7 busy (a RESAMPLE under way, the
+ * engine has not let go yet, or the last answer is not out yet: ask again), 8 it plays (STOP first), 9 nothing
+ * there (READ with no kit 10). */
 #include "fastmath.h"                       /* fm1-base's maths: the firmware links no libm */
 #include "pv_user.h"
 
@@ -32,6 +38,7 @@ static const uint8_t *yw_win;                    /* the window as the flash maps
 static int8_t yw_cur = -1;                       /* the directory copy in force (0, 1), -1: none */
 static uint8_t yw_let;                           /* pv_user was told: none (and has to take it before a sector goes) */
 static uint32_t yw_dirbuf[PVU_USE / 4u];         /* a directory being made or coming */
+typedef char yw_scenes_fit[sizeof(pk_store_t) <= PVU_USE ? 1 : -1];   /* (and the scenes, when a computer puts them back) */
 #define yw_dir ((uint8_t *)yw_dirbuf)
 
 static const uint8_t *yw_piece(uint32_t q) { return yw_win + pvu_piece_off(q); }
@@ -708,6 +715,13 @@ static int yw_sysex(const uint8_t *p, uint32_t n)
             yw_status(0x14, 1);
             break;
         }
+        if (yw_up.writing == 2u) {               /* the scenes: checked where they came in, and only then the scenes */
+            pk_store_t *sc = (pk_store_t *)(void *)yw_dirbuf;
+            yw_up.writing = 0;
+            yw_status(0x14, (uint8_t)(pk_ui.run ? 8 : pvu_crc(0, yw_dir, yw_up.total) != yw_up.crc ? 5
+                                      : !pk_form(sc, (int)yw_up.total) ? 6 : pk_all(sc)));
+            break;
+        }
         yw_up.writing = 0;
         np = (yw_up.total - PVU_USE) / PVU_PIECE;
         c = pvu_crc(0, yw_dir, PVU_USE);
@@ -800,6 +814,17 @@ static int yw_sysex(const uint8_t *p, uint32_t n)
         }
         f[o++] = 0xF7;
         (void)plat_sysex_send(f, o);
+        break;
+    }
+    case 0x07: {                                 /* SCENES total crc: the sixteen scenes coming (DATA, END) */
+        uint32_t total = n == 14u ? yw_g32(p + 4) : 0u;
+        uint8_t st = (uint8_t)(n != 14u ? 4 : total < 8u || total > sizeof pk_s ? 2 : pk_ui.run ? 8 : yw_rs.step != RS_OFF ? 7 : 0);
+        if (!st) {                               /* (a kit that was coming: no more of it, kit 10 stays empty) */
+            yw_up.total = total;
+            yw_up.crc = yw_g32(p + 9);
+            yw_up.writing = 2;
+        }
+        yw_status(0x17, st);
         break;
     }
     default:

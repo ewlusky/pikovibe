@@ -67,8 +67,10 @@ host)
     OUT="$HERE/out/host"
     rm -rf "$OUT"
     mkdir -p "$OUT/gen"
-    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank)
+    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank; and the scenes
+    # put back, from app/pv_map.h)
     "$(py)" "$HERE/tools/pvu.py" hostscript "$HERE/bank/bank.bin" > "$OUT/gen/16_yours_pc.txt"
+    "$(py)" "$HERE/tools/pvu.py" scenescript "$HERE/bank/bank.bin" > "$OUT/gen/17_scenes_pc.txt"
     for t in "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt; do
         n=$(basename "$t" .txt)
         mkdir -p "$OUT/$n"

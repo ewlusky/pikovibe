@@ -9,6 +9,8 @@
 //   node yours_send.mjs --webmidi MODULE.js [--port NAME] erase            kit 10 empty again
 //   node yours_send.mjs --webmidi MODULE.js [--port NAME] read OUT.pvu     kit 10 as a kit file (4.5 on; it may play)
 //   node yours_send.mjs --webmidi MODULE.js [--port NAME] scenes-read OUT.pvs   the sixteen scenes as a file (4.5 on)
+//   node yours_send.mjs --webmidi MODULE.js [--port NAME] scenes-write IN.pvs   that file's scenes put back: all
+//                                                                               sixteen replaced (STOP first)
 //   node yours_send.mjs pack-test OUT.pvu                                   that made-up kit, as a file
 // The port: the first whose name has "FM-1" or "PIKOVIBE" in it, unless --port names one. Exit status 1 on a refusal.
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -66,9 +68,9 @@ if (cmd === 'pack-test') {
   console.log(`${arg}: ${img.length} bytes, ${k.name}, ${k.sections.map((s) => s.name).join(', ')}`)
   process.exit(0)
 }
-if (!webmidi || !['hello', 'write', 'erase', 'read', 'scenes-read'].includes(cmd) || (/read/.test(cmd) && !arg)) {
+if (!webmidi || !['hello', 'write', 'erase', 'read', 'scenes-read', 'scenes-write'].includes(cmd) || (/read|scenes/.test(cmd) && !arg)) {
   console.error('usage: node yours_send.mjs --webmidi MODULE.js [--port NAME] hello | write KIT.pvu | write --test | erase |\n' +
-    '                                                                   read OUT.pvu | scenes-read OUT.pvs\n' +
+    '                                                                   read OUT.pvu | scenes-read OUT.pvs | scenes-write IN.pvs\n' +
     '       node yours_send.mjs pack-test OUT.pvu')
   process.exit(2)
 }
@@ -128,6 +130,14 @@ try {
     const st = await P.client(io).readScenes()
     writeFileSync(arg, P.scenesFile(st, Math.floor(Date.now() / 1000)))
     console.log(`${arg}: the sixteen scenes, ${st[0]} numbers each, scene ${st[4] + 1} the one in use`)
+  } else if (cmd === 'scenes-write') {
+    const f = P.scenesOpen(new Uint8Array(readFileSync(arg))), c = P.client(io, (s) => console.log('  ' + s))
+    const mine = await c.scenesHead()
+    console.log(`putting back ${arg}: sixteen scenes of ${f.count} numbers each (the FM-1 keeps ${mine.count}), scene ${f.cur + 1} in hand`)
+    if (f.count > mine.count) throw new Error('these scenes are from a later PIKOVIBE than the FM-1 runs')
+    const t0 = Date.now(), r = await c.writeScenes(f.store)
+    const now = await c.scenesHead()
+    console.log(`put back, ${((Date.now() - t0) / 1000).toFixed(1)} s, ${r.resent} frames sent again; the FM-1 is at scene ${now.cur + 1}`)
   }
   if (cmd === 'write' || cmd === 'erase') console.log(`${out.name}: ${show(await P.client(io).hello())}`)
 } catch (e) {
