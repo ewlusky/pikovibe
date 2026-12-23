@@ -12,6 +12,13 @@
 #                            a computer and the scenes put back: tools/pvu.py; the kit library: tools/kitlib.py):
 #                            the log, the screenshots and the recordings are in fm1/out/host. Then forty random
 #                            players (test/random_player.py), on the same simulator with the sanitizers in it
+#   fm1/build.sh rfm1        prepare, then the app as an .rfm1, a file that host apps run (RemoteFM1 on an iPad, an
+#                            iPhone or a Mac; remotefm1.com in a browser) with no FM-1: the host simulator compiled
+#                            to WebAssembly by fm1-base (tools/build.py --rfm1). It needs Emscripten (emcc), Node
+#                            and Python 3 with Pillow, and leaves fm1/out/pikovibe-fm1-<version>.rfm1, checked
+#                            against the format (fm1-base's tests/rfm1_test.mjs) and played as a host app plays it
+#                            (test/rfm1_play.mjs). The file carries the repository's CREDITS.md, LICENSE and
+#                            LICENSES/ with it
 #   fm1/build.sh [package]   prepare, then the FM-1 package: fm1/out/pikovibe-fm1-<version>.fwsc. It needs
 #                            JieLi's toolchain (Linux x86-64): fm1-base's tools/setup_toolchain.sh fetches it, pinned
 #                            by hash; .github/workflows/fm1-build.yml does all of it on GitHub
@@ -97,6 +104,30 @@ host)
     cat "$OUT/random.log"
     [ "$rc" = 0 ] || { echo "fm1/build.sh: a random player found something (its script is in $OUT/random)" >&2; exit 1; }
     echo "fm1/build.sh: $want scripts and 40 random players, every check passed" ;;
+rfm1)
+    prepare
+    bank
+    command -v emcc >/dev/null 2>&1 || { echo "fm1/build.sh rfm1: emcc (Emscripten) is not on the PATH" >&2; exit 1; }
+    rm -rf "$HERE/app/build/rfm1"
+    rm -f "$HERE"/out/*.rfm1 "$HERE"/app/build/*.rfm1
+    mkdir -p "$HERE/out"
+    if [ -f "$HERE/docs/screen.png" ]; then    # as the package: the release's, named and versioned as it is
+        (cd "$HERE" && "$(py)" "$B/tools/build.py" app --rfm1 --release "$VERSION")
+    else
+        (cd "$HERE" && "$(py)" "$B/tools/build.py" app --rfm1)
+    fi
+    rc=0
+    for f in "$HERE"/app/build/pikovibe-*.rfm1 "$HERE"/app/build/rfm1/pikovibe-*.rfm1; do
+        [ -f "$f" ] || continue
+        o="$HERE/out/pikovibe-fm1-${f##*/pikovibe-}"
+        cp "$f" "$o"
+        node "$B/tests/rfm1_test.mjs" "$o" || rc=1      # the format: fm1-base's own check of any .rfm1
+        node "$HERE/test/rfm1_play.mjs" "$o" || rc=1    # PIKOVIBE in it: a key, PLAY, STOP, SAVE, RESAMPLE, a second start
+    done
+    ls "$HERE"/out/*.rfm1 >/dev/null 2>&1 || { echo "fm1/build.sh rfm1: no .rfm1 was built" >&2; exit 1; }
+    ls -l "$HERE"/out/*.rfm1
+    sha256sum "$HERE"/out/*.rfm1 2>/dev/null || shasum -a 256 "$HERE"/out/*.rfm1
+    [ "$rc" = 0 ] || { echo "fm1/build.sh rfm1: the .rfm1 did not pass its checks" >&2; exit 1; } ;;
 package)
     prepare
     bank
@@ -110,7 +141,13 @@ package)
         cp "$HERE/app/build/pikovibe.fwsc" "$HERE/out/pikovibe-fm1-dev.fwsc"
     fi
     ls -l "$HERE"/out/*.fwsc
-    sha256sum "$HERE"/out/*.fwsc 2>/dev/null || shasum -a 256 "$HERE"/out/*.fwsc ;;
+    sha256sum "$HERE"/out/*.fwsc 2>/dev/null || shasum -a 256 "$HERE"/out/*.fwsc
+    # (the firmware hands a screen reader the link to its words file, app/web/words/<id>.json on main: a changed
+    # words.tsv makes a new file there, and that file has to be in the repository with it)
+    if [ -n "$(git -C "$HERE" status --porcelain --untracked-files=all -- app/web/words 2>/dev/null)" ]; then
+        echo "fm1/build.sh: fm1/app/web/words holds a words file that is not committed (words.tsv changed: commit it)" >&2
+        exit 1
+    fi ;;
 *)
-    echo "usage: fm1/build.sh [bank|check|prepare|host|package]" >&2; exit 2 ;;
+    echo "usage: fm1/build.sh [bank|check|prepare|host|rfm1|package]" >&2; exit 2 ;;
 esac

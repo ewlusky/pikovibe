@@ -4,6 +4,13 @@ PIKOVIBE	pico vibe
 DJ FILTER	D J filter
 BPM	B P M
 FM	F M
+CHAR	character
+3-3-2	three three two
+A/B	A B
+A KEPT	A is kept,
+A NEXT BAR	A, next bar
+A AFTER KEEP	A, after keep
+RJPASIN	R J pasin
 SPIN-UP	spin up
 1/128	hundred twenty-eighths
 1/64T	sixty-fourth triplets
@@ -16,5 +23,15 @@ SPIN-UP	spin up
 3/8	dotted quarters
 1/8T	eighth triplets
 1/8	eighths
+1/4T	quarter triplets
 1/4	quarters
 1/2	halves
+2/3	two thirds
+3/4	three quarters
+SPEED 1/2	speed half
+SPEED 1/4	speed a quarter
+B NEXT BAR	B, next bar
+B AFTER KEEP	B, after keep
+VARY SAVE: BACK TO A	vary. Save: back to A
+NEW DICE # SAVE: BACK TO A	new dice #. Save: back to A
+VERB	reverb
