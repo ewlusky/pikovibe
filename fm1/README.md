@@ -63,7 +63,7 @@ factory scenes, because a scene now names a kit and a section.
 
 **PIKOVIBE without an FM-1: an `.rfm1` file** (4.5). [RemoteFM1](https://remotefm1.com) is a free app that runs FM-1
 firmwares on an iPad, an iPhone or a Mac, as an instrument of its own or as an AUv3 instrument inside a host such as
-AUM, and in a browser at remotefm1.com. `pikovibe-fm1-<version>.rfm1` is PIKOVIBE for it: the same engine, kits,
+AUM, and in a browser at remotefm1.com. `pikovibe-fm1-<version>.rfm1` (1 MB) is PIKOVIBE for it: the same engine, kits,
 effects, scenes and screen, built from the same sources, with the app's panel in place of the FM-1's and the sound
 as the FM-1's headphones get it (stereo: the voicing for the FM-1's own speaker stays out). `fm1/build.sh rfm1`
 builds it, and the `fm1-build` workflow builds it for every push that touches `fm1/` (its `pikovibe-fm1-rfm1`

@@ -93,7 +93,6 @@ jobs:
   rfm1:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    continue-on-error: true    # (its first build: shown, not counted yet)
     steps:
       - uses: actions/checkout@v4
         with:
