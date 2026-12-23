@@ -491,7 +491,7 @@ def hostscript(blob):
     w("# the take read back: the directory and every place of the ring, the answers kept as they went out (tape.syx).")
     w("# fm1/build.sh host makes the .pvu of them that the kit page would save, and checks it as the FM-1 checks a kit")
     w("sysex_out")
-    w("sysex_log tape.syx")
+    w("sysex_log out:tape.syx")                         # (out: into this script's own folder of the build)
     for off in range(0, USE + PIECES * PIECE, READ_MAX):
         w("sysex " + hexs(read(0, off)))
         w("wait 6")
