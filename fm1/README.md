@@ -471,6 +471,17 @@ what would fold back 80 dB down or more). Hear plays each as the FM-1 will. The 
 what kit 10 holds, saves the kit as a .pvu file to send again later, and can take it off. A kit of a PIKOVIBE bank
 goes in too: `tools/pvu.py pack bank.bin --kit N` makes the .pvu. Without a browser, `tools/yours_send.mjs` sends
 a .pvu (or erases kit 10) from a command line with the page's own code, over any Web MIDI-style module for Node.
+Once a kit has come whole, the FM-1 is on it: KIT is at 10 and TEMPO at the tempo the kit was played at, so PLAY
+plays it as it was made (4.5; a 4.4 stays where it was: turn ALGORITHM to 10 and set TEMPO).
+
+**Ready-made kits** (4.5). The page's second part starts with a library of kits made for kit 10, [`kits/`](kits):
+DUSK (95, hip-hop), FLOOR (128, house), LIQUID and ROLLER (174, drum and bass). Each is a card. Hear plays the kit
+in the browser as the FM-1 will, its highs rebuilt as the FM-1 rebuilds them; the letters change the groove at the
+next bar and FILL plays the fill once. Use takes it as the kit to write. They are made as the firmware's own kits
+are (`tools/kitlib.py`): every part at the rate its own sound needs, the rates chosen together so that the kit
+fills the 147 pieces; as loud as the nine kits, and trimmed for the built-in speaker against them. A .pvu file
+dropped on the page gets a card of its own. Opened from the disk the page has no library: it comes with the page
+on the web.
 
 **Kept on a computer** (4.5). The same page saves what the FM-1 holds, over the same cable, and the FM-1 may play
 meanwhile: nothing on it changes. "Save kit 10 from the FM-1" makes a .pvu file that the page writes again, the takes
@@ -558,7 +569,10 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
   that starts anywhere, through answers lost on the way, a busy FM-1 and a take that lands meanwhile; and it puts
   scenes back, with every refusal said in words. The FM-1's own answers are held to the same frames in the simulator
   (`pvu.py hostscript` writes that script), and a take RESAMPLE made there is read back off the wire and checked as
-  a kit. `pvu.py scenescript` writes the script that puts scenes back there: they are read back byte for byte, they
+  a kit. The kit library is held to its index (`tools/kitlib.py check`: each file's size and sum, the FM-1's own
+  check, the kit the index describes); `yours_check.mjs` reads each kit with the page's code, holds what Hear
+  rebuilds of its highs to the builder's figures within 1 dB, and writes it to the model FM-1 and reads it back.
+  `pvu.py scenescript` writes the script that puts scenes back there: they are read back byte for byte, they
   are there after a restart, files as 3.1 and 3.3 kept them are grown, and each thing that must be refused (it
   plays, PLAY in between, a changed byte, another mark, a later version's, a store that fails, a take in between)
   leaves the scenes as they were.
@@ -617,6 +631,11 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   back after the factory's scenes (FX and SAVE held) or after another firmware has saved over them. The FM-1
   checks the file as it checks its own scenes at power-on, so older versions' files go in and a damaged one changes
   nothing; TOUCH stays the panel's.
+- **Ready-made kits for kit 10.** The kit page lists a library ([`kits/`](kits): DUSK, FLOOR, LIQUID, ROLLER): Hear
+  plays one in the browser as the FM-1 will, Use takes it, Write puts it on the FM-1. They are made as the nine kits
+  are, at the rates that fill kit 10's room, as loud as the nine. And a kit that has come from the computer is at
+  once the kit in hand, at its own tempo: PLAY plays it as it was made. The page asks before it writes over takes
+  it has not saved.
 - **A recording over USB without crackles.** The FM-1 keeps a block more in hand for the computer that records
   it. PIKOVIBE's busy scenes take about two thirds of a block's time, more than the recording's buffer was set for:
   its first seconds could crackle a few times (the FM-1's own outputs never did). The recording is 3 ms later for

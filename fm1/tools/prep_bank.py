@@ -3,6 +3,7 @@
 """prep_bank.py: WAV loops -> fm1/bank/bank.bin, the kits PIKOVIBE FM-1 carries in its flash.
 
     python3 fm1/tools/prep_bank.py fm1/bank/kits.txt SAMPLE_DIR... [-o fm1/bank] [--analyse] [--strict]
+                                   [--match-to BANK.json]
 
 kits.txt names the kits and, under each, its sections:
     KIT NAME [loss=DB]
@@ -25,7 +26,9 @@ than 4.0's rule (energy, -12). bank.json records each section's rate and what it
 The kits are matched by loudness: each kit's sections (A to D) are measured (BS.1770, gated) as they are and through a
 small speaker's 350 Hz high-pass, and the whole kit is moved (one gain for all its sections and fills, so its build-up
 from A to D stays) to the kits' median of the mean of the two. bank.json records each kit's lufs, lufs_speaker and
-match_db.
+match_db, and that median (target_lufs). --match-to BANK.json: the kits of this run are matched to that bank's
+target_lufs, not to each other, and their parts' speaker trims are set against that bank's parts (its
+speaker_usual_db, below): a kit made on its own (tools/kitlib.py: a kit for YOURS) is as loud as the firmware's.
 
 On the FM-1's own speaker (the jack empty: app/spk_voice.h) a part made of bass still comes out far quieter, because
 the speaker plays nothing under about 280 Hz: a jazz groove that is an upright bass loses 14 LU there, a break with
@@ -34,8 +37,8 @@ real FM-1, after the voice), and what it loses there against what the bank's par
 -6 to +6 dB, that the firmware applies on the speaker only (pv_brk_t.spk_db10, in tenths of a dB). The speaker then
 keeps the balance the headphones have, kit against kit and groove against groove. A line's spk=DB adds to its trim
 what a microphone at a real FM-1's speaker heard and the curve did not (kits.txt says when and how it was measured).
-bank.json records each part's lufs_fm1 (on the speaker, before the trim) and speaker_db, and each kit's lufs_fm1 after
-the trims.
+bank.json records each part's lufs_fm1 (on the speaker, before the trim) and speaker_db, each kit's lufs_fm1 after
+the trims, and what the bank's parts usually lose on the speaker (speaker_usual_db, their median).
 
 A section kept under 22,050 Hz has lost its top, the air of its cymbals over the cut. The engine rebuilds it as it
 plays (pv_engine.c heads()): noise over the cut (0.46 of the section's rate, moved by the speed it is read at), under a
@@ -784,6 +787,13 @@ def main():
     args = [a for a in args if a != "--analyse"]
     strict_flag = "--strict" in args
     args = [a for a in args if a != "--strict"]
+    match_to = None
+    if "--match-to" in args:
+        i = args.index("--match-to")
+        match_to = json.load(open(args[i + 1]))
+        del args[i: i + 2]
+        if "target_lufs" not in match_to or "speaker_usual_db" not in match_to:
+            raise SystemExit("--match-to: that bank.json has no target_lufs and speaker_usual_db (rebuild it once)")
     kits = parse_list(args[0])
     dirs = args[1:]
     if do_analyse:
@@ -803,6 +813,8 @@ def main():
             bs += loud_blocks(y, e["rate"], speaker=True)
         kit["lufs0"] = (lufs(bl), lufs(bs))
     target = float(np.median([(a + b) / 2 for a, b in (k["lufs0"] for k in kits)]))
+    if match_to:
+        target = float(match_to["target_lufs"])
     for kit in kits:
         a, b = kit["lufs0"]
         kit["match_db"] = round(min(MATCH_DB[1], max(MATCH_DB[0], target - (a + b) / 2)), 2)
@@ -841,6 +853,8 @@ def main():
         b["lufs"] = lufs(loud_blocks(b["out"], b["rate"]))
         b["lufs_fm1"] = lufs(loud_blocks(b["out"], b["rate"], speaker="fm1"))
     usual = float(np.median([b["lufs_fm1"] - b["lufs"] for b in brs]))
+    if match_to:
+        usual = float(match_to["speaker_usual_db"])
     for b in brs:                                          # and its trim there (pv_brk_t.spk_db10)
         b["speaker_db"] = round(min(SPK_TRIM[1], max(SPK_TRIM[0], usual - (b["lufs_fm1"] - b["lufs"]) + b["e"]["spk"])), 1)
     for k in ksum:
@@ -899,7 +913,8 @@ def main():
     for k in ksum:
         k["bytes"] = kit_bytes[k["name"]]
     with open(os.path.join(out, "bank.json"), "w") as f:
-        json.dump({"kits": ksum, "breaks": summary, "bytes": size}, f, indent=1)
+        json.dump({"kits": ksum, "breaks": summary, "bytes": size, "target_lufs": target, "speaker_usual_db": usual},
+                  f, indent=1)
         f.write("\n")
     for k in ksum:
         print(f"{k['name']:9s} {' '.join(k['sections'])}{' + FILL' * k['fills']:14s} {k['bytes'] / 1024:6.1f} KB  "

@@ -646,6 +646,7 @@ static void pk_val_text_add(pk_txt *o, int id)   /* the setting's value, added t
 #ifndef PK_HOST_CLOCK
 /* YOURS: the kit of one's own in the FM-1's flash, RESAMPLE and the computer's SysEx (the FM-1's alone) */
 static int pk_all(const pk_store_t *from);   /* (below: a file's scenes from the computer go in through it) */
+static void pk_set(int id, int v);           /* (below: a kit from the computer becomes the kit in hand) */
 #include "pv_yours.h"
 int app_sysex(const uint8_t *p, uint32_t n) { return yw_sysex(p, n); }
 #endif

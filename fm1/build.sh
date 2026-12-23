@@ -3,9 +3,9 @@
 # PIKOVIBE, FM-1 edition: fm1/app built with fm1-base (github.com/charlesvestal/fm1-base, MPL-2.0) at a pinned
 # commit, with the felucca-bsp commit that fm1-base itself pins.
 #   fm1/build.sh bank        fm1/bank/bank.bin as C (fm1/app/pv_bank_data.c): every other step does it first
-#   fm1/build.sh check       the control map's check (tools/check_map.py), the kit page's (tools/yours_check.mjs)
-#                            and the engine's bench tests (test/test_engine.py): a C compiler, Node and Python 3 with
-#                            numpy; no FM-1, no toolchain
+#   fm1/build.sh check       the control map's check (tools/check_map.py), the kit library's (tools/kitlib.py), the
+#                            kit page's (tools/yours_check.mjs) and the engine's bench tests (test/test_engine.py):
+#                            a C compiler, Node and Python 3 with numpy; no FM-1, no toolchain
 #   fm1/build.sh prepare     fetch fm1-base and felucca-bsp into fm1/work/fm1-base (once)
 #   fm1/build.sh host        prepare, then the app in fm1-base's host simulator: a C compiler and Python 3 with
 #                            Pillow. It runs the scripts in fm1/app/tests, and those tools/pvu.py makes (YOURS from
@@ -54,7 +54,8 @@ bank)
 check)
     sh "$HERE/app/dicebox-check.sh"     # dicebox (app/db_*.h): copies of ewlusky/fingerpaint dicebox/, never edited here
     "${PYTHON:-python3}" "$HERE/tools/check_map.py"
-    node "$HERE/tools/yours_check.mjs"  # the kit page's core (tools/yours.html) against tools/pvu.py
+    "${PYTHON:-python3}" "$HERE/tools/kitlib.py" check "$HERE/kits"   # the kit library: each file is its index's
+    node "$HERE/tools/yours_check.mjs"  # the kit page's core (tools/yours.html) against tools/pvu.py, and the library
     "${PYTHON:-python3}" "$HERE/test/test_engine.py" ;;
 prepare)
     prepare ;;
@@ -88,6 +89,20 @@ host)
         grep '^FAIL' "$OUT/host.log" >&2 || true
         exit 1
     fi
+    # (scripts in their first build: run and shown, with the sanitizers too, their checks not counted yet. The kit
+    # library, each kit sent as the kit page sends it; and YOURS from a computer with what a kit that has come whole
+    # does from 4.5: it is the kit in hand, at its own tempo)
+    mkdir -p "$OUT/try"
+    "$(py)" "$HERE/tools/kitlib.py" hostscript "$HERE/kits" > "$OUT/try/18_library.txt"
+    "$(py)" "$HERE/tools/pvu.py" hostscript "$HERE/bank/bank.bin" --go > "$OUT/try/16_yours_pc_go.txt"
+    for t in "$OUT"/try/*.txt; do
+        n=$(basename "$t" .txt)
+        mkdir -p "$OUT/try/$n" "$OUT/try/${n}_san"
+        echo "== on trial: $n"
+        "$HERE/app/build/host/pikovibe_host" "$t" "$OUT/try/$n" 2>&1 | grep -v '^sysex\|^F0' | sed 's/^FAIL/(trial) FAIL/' || true
+        echo "== on trial, with the sanitizers: $n"
+        "$HERE/app/build/pikovibe_san" "$t" "$OUT/try/${n}_san" 2>&1 | grep -v '^  ok\|^sysex\|^F0' | sed 's/^FAIL/(trial) FAIL/' || true
+    done
     echo "== random players (test/random_player.py)"
     rc=0
     "$(py)" "$HERE/test/random_player.py" "$HERE/app/build/pikovibe_san" "$OUT/random" 0 40 30 > "$OUT/random.log" 2>&1 || rc=$?

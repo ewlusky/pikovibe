@@ -520,5 +520,44 @@ const hex = (x) => Buffer.from(x).toString('hex')
   try { await P.client(wire(d, () => true)).writeScenes(s1) } catch (e) { none = e.message }
   ok(/4\.5 or later/.test(none), `an FM-1 that does not answer SCENES (4.4): ${none}`)
 }
+
+// ---- the kit library (fm1/kits: tools/kitlib.py builds it, the kit page lists it as cards). Each file is what its
+// line of the index says, the page reads it as a kit, it goes to the model FM-1 as the page sends it and comes back
+// the same, and what the card's Hear plays (asFm1: the part as the FM-1's engine reads it, with the highs it
+// rebuilds over the part's own cut) has those highs at the level the builder measured with the engine's sum
+{
+  const lib = join(here, '..', 'kits')
+  let index = null
+  try { index = JSON.parse(readFileSync(join(lib, 'index.json'), 'utf8')) } catch (e) {}
+  if (!index) console.log('  (no fm1/kits/index.json: the kit library is not checked)')
+  else {
+    ok(index.format === 1 && index.pvu === 'PVU1' && index.kits.length > 0, `the kit library: ${index.kits.length} kits in its index`)
+    for (const e of index.kits) {
+      const b = new Uint8Array(readFileSync(join(lib, e.file)))
+      const whole = b.length === e.bytes && P.crc32(b).toString(16).padStart(8, '0') === e.crc32
+      let k = null, said = ''
+      try { k = P.readImage(b) } catch (x) { said = x.message }
+      const fits = k && k.name === e.name && Math.abs(k.bpm - e.bpm) < 0.06 && k.sections.length === e.sections.length &&
+        k.sections.filter((s) => !s.fill).length === e.grooves && k.sections.filter((s) => s.fill).length === e.fills &&
+        e.sections.every((s, i) => s.rate === k.sections[i].rate && s.beats === k.sections[i].beats)
+      ok(whole && fits, `${e.file}: ${e.bytes} bytes with the index's sum, read by the page as ${k ? `${k.name} at ${k.bpm} BPM, ${e.grooves} grooves and ${e.fills} fill${e.fills === 1 ? '' : 's'}` : said}`)
+      if (!k) continue
+      let worst = 0
+      const tops = e.sections.map((s, i) => {
+        const r = P.asFm1(b, i, 44117.647)
+        let top = 0, dry = 0
+        for (let j = 0; j < r.x.length; j++) { top += r.top[j] * r.top[j]; dry += (r.x[j] - r.top[j]) ** 2 }
+        const got = 10 * Math.log10(Math.max(top / dry, 1e-12))
+        if (s.top !== null && s.top !== undefined) worst = Math.max(worst, Math.abs(got - s.top))
+        return s.top === null || s.top === undefined ? 'none' : got.toFixed(1)
+      })
+      ok(worst < 1, `${e.file}: Hear's rebuilt highs against the dry part, dB: ${tops.join(', ')} (the builder's figures within ${worst.toFixed(2)} dB)`)
+      const d = fm1(), c = P.client(wire(d))
+      await c.write(b)
+      const h = await c.hello(), r = await c.readKit()
+      ok(h.sections === e.sections.length && alike(r.image, b), `${e.file}: written to the model FM-1 as the page sends it and read back byte for byte (${h.sections} sections)`)
+    }
+  }
+}
 console.log(fails ? `yours_check: ${fails} failed` : 'yours_check: the kit page makes what the FM-1 takes')
 process.exit(fails ? 1 : 0)
