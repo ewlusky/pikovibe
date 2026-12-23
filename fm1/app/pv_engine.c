@@ -121,15 +121,16 @@ static void svf_set(svfc *c, float fc, float q)
 
 /* ================================================================ the settings =================================== */
 /* The manual's sentences (what a setting does, what pressure adds) are for the README, which tools/check_map.py
- * writes from pv_map.h. Nothing on the FM-1 shows them, so they stay out of its image: about 5 KB of the megabyte.
- * PV_WITH_HELP keeps them, for a host with room to show them. */
+ * writes from pv_map.h. Nothing on the FM-1 shows them, so they stay out of its image, and the fields that would
+ * point at them too: about 6 KB of the megabyte. PV_WITH_HELP keeps both, for a host with room to show them.
+ * PV_MAN(s) is a row's last field: the sentence with its comma, or nothing. */
 #ifdef PV_WITH_HELP
-#define PV_MAN(s) s
+#define PV_MAN(s) , s
 #else
-#define PV_MAN(s) ""
+#define PV_MAN(s)
 #endif
 const pv_pinfo_t pv_pinfo[P_NGLOBAL] = {
-#define X(id, page, slot, name, kind, lo, hi, def, list, help) { page, slot, kind, lo, hi, def, name, list, PV_MAN(help) },
+#define X(id, page, slot, name, kind, lo, hi, def, list, help) { page, slot, kind, lo, hi, def, name, list PV_MAN(help) },
     PV_PARAMS(X)
 #undef X
 };
@@ -139,12 +140,12 @@ const char *const pv_page_name[PG_COUNT] = {
 #undef X
 };
 const pv_fxinfo_t pv_fx[FX_COUNT] = {
-#define X(id, name, tag, group, fam, gw, glo, ghi, gsh, x0, floor, what, press, more) { name, tag, group, what, PV_MAN(press), fam, gw, glo, ghi, gsh, x0, floor },
+#define X(id, name, tag, group, fam, gw, glo, ghi, gsh, x0, floor, what, press, more) { name, tag, group, what, fam, gw, glo, ghi, gsh, x0, floor PV_MAN(press) },
     PV_FX(X)
 #undef X
 };
 const pv_pinfo_t pv_fxp[FX_COUNT][3] = {
-#define X(fx, k, name, kind, lo, hi, def, list, help) [fx][k] = { PG_KEY, k, kind, lo, hi, def, name, list, PV_MAN(help) },
+#define X(fx, k, name, kind, lo, hi, def, list, help) [fx][k] = { PG_KEY, k, kind, lo, hi, def, name, list PV_MAN(help) },
     PV_FXP(X)
 #undef X
 };
@@ -153,8 +154,8 @@ static const uint8_t KEY_DEF[PV_NKEYS] = {
     PV_KEYS(X)
 #undef X
 };
-static const pv_pinfo_t INFO_FX = { PG_KEY, 4, PK_FX, 0, FX_COUNT - 1, 0, "EFFECT", "", "the effect the key holds" };
-static const pv_pinfo_t INFO_LOCKS = { PG_KEY, 3, PK_NUM, 0, (1 << PV_NKEYS) - 1, 0, "LOCK", "", "the keys' locks, a bit a key" };
+static const pv_pinfo_t INFO_FX = { PG_KEY, 4, PK_FX, 0, FX_COUNT - 1, 0, "EFFECT", "" PV_MAN("the effect the key holds") };
+static const pv_pinfo_t INFO_LOCKS = { PG_KEY, 3, PK_NUM, 0, (1 << PV_NKEYS) - 1, 0, "LOCK", "" PV_MAN("the keys' locks, a bit a key") };
 volatile int16_t pv_val[P_COUNT];
 volatile uint8_t pv_press[PV_NKEYS];
 volatile pv_ui_t pv_ui;
@@ -292,7 +293,7 @@ static inline float fbip(int fx, int i) { return (float)fx_p[fx][i] * 0.02f; }
 static inline int fint(int fx, int i) { return fx_p[fx][i]; }
 
 /* ================================================================ the bank and the heads ========================= */
-static const int16_t STEPT[89] = {
+const int16_t pv_ima_step[89] = {                        /* (pv_engine.h: RESAMPLE's coder reads the same table) */
     7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
     118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
     1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894,
@@ -313,7 +314,7 @@ static void dec_chunk(const pv_brk_t *b, uint32_t c, int16_t *out)
         n = PV_CK;
     for (i = 0; i < n; i++) {
         int code = (i & 1u) ? d[i >> 1] >> 4 : d[i >> 1] & 15;
-        int step = STEPT[idx], diff = step >> 3;
+        int step = pv_ima_step[idx], diff = step >> 3;
         if (code & 4)
             diff += step;
         if (code & 2)
@@ -1620,6 +1621,14 @@ static void ghost_cut(float g)
     }
     g_cut_left = rn(4) == 0 ? 2 : 1;
 }
+/* The dice: the pattern the scene names, or what PLAY rolled. Asked at every block's start, and where pv_val changes
+ * under the engine's own hand before a step reads the dice: RESET and a scene landing on its bar (a block late, the
+ * first two bars after them were another pattern's). */
+static __attribute__((noinline)) void seed_now(void)
+{
+    int pn = ival(P_PATTERN);
+    rng_seed = pn ? pv_pattern_seed(pn) : seed_rolled;
+}
 /* Two bars begin: which parts of the phrase move on (DRIFT), and the ghost's dice for this one. Nothing of the ghost's
  * is carried in from the two bars before, so these two are the same every time they come round. */
 static void dice_part(void)
@@ -1647,7 +1656,6 @@ static void dice_part(void)
 static void dice_land(void)
 {
     uint32_t sh = ph_shift(), part = run ? (gstep >> 4) & ((1u << (sh - 4u)) - 1u) : 0u, k, lane;
-    int pn;
     memcpy(dvp, dv, sizeof dvp);                           /* (KEEP, taken in the next two bars, asks what was before */
     memcpy(lkvp, lkv, sizeof lkvp);                        /* this bar as it was) */
     dp_at = run ? gstep : 0u;
@@ -1667,8 +1675,7 @@ static void dice_land(void)
             lkv[k]++;
         vary_due = 0;
     }
-    pn = ival(P_PATTERN);
-    rng_seed = pn ? pv_pattern_seed(pn) : seed_rolled;
+    seed_now();
     if (run) {
         lane = dice_lane(rng_seed, 0x44524654u);
         rng = dice_roll(lane, dv[part & 7u], 64u + part) | 1u;
@@ -1840,6 +1847,24 @@ static int rev_odds(void)
  * eighths; HITS of them are, the dice ranking which first. accent_step marks the step that starts (ac_mask, a bit a
  * step of the two bars); the colours and the echo's send read the mark at each sample (ac_at). */
 static uint16_t ac_mask;
+/* The keys as the scene has them, at once: RESET (all), and the step a scene lands on, which asks the keys before
+ * keys_update has seen them (a scene's locked SUB or ACCENT missed its first one; an old one's gave a false one).
+ * An effect that is on keeps its driving key's settings for that block, as keys_update left them: the bar line is
+ * where a held roll's repeat falls too, and it is not to take another key's rate. */
+static __attribute__((noinline)) void keys_scene(int all)
+{
+    for (int i = 0; i < PV_NKEYS; i++) {
+        int fx = fx_of(pv_val[P_KEY(i)]);
+        if (fx != key_fx[i]) {                             /* (as keys_update: the ghost lets go of it) */
+            key_fx[i] = (uint8_t)fx;
+            key_gh[i] = 0;
+            g_left[i] = 0;
+        }
+        if (all || !fx_on[fx])
+            for (int k = 0; k < 3; k++)
+                fx_p[fx][k] = (int16_t)in_range(&pv_fxp[fx][k], pv_val[P_KEYP(i, k)]);
+    }
+}
 static float ac_g = 1.0f, ac_w, ac_lp[2];
 static int ac_cand(int which, const pv_brk_t *b, int slice, uint32_t st)
 {
@@ -1856,10 +1881,10 @@ static void accent_step(uint32_t st, int slice)
         ac_mask = 0;
         return;
     }
-    if (!fx_on[FX_ACCENT]) {                               /* a lock's, the ghost's or a kept pattern's first step: its */
+    if (!fx_on[FX_ACCENT] || fx_xs[FX_ACCENT] < d) {       /* a lock's, the ghost's or a kept pattern's first step: its */
         fx_on[FX_ACCENT] = 1;                              /* depth is there from the hit on (as keys_update has it a */
-        fx_x[FX_ACCENT] = fx_xs[FX_ACCENT] = d;            /* block later, and would ease it in over the hit) */
-    }
+        fx_x[FX_ACCENT] = fx_xs[FX_ACCENT] = d;            /* block later, and would ease it in over the hit); and the */
+    }                                                      /* first step after RESET, whose keys_update came before it */
     if (ac_cand(which, b, slice, st)) {                    /* ranked among the steps that may be */
         for (k = 0; k < 16u; k++)
             if (k != (st & 15u) && dice_u16(lane, 0u, k) < me &&
@@ -1907,6 +1932,8 @@ static void step_tick(void)
                 pv_val[i] = v[i];
         scene_due = 0;
         pv_ui.scene_gen++;
+        seed_now();                                        /* its PATTERN's dice and its keys from this step on */
+        keys_scene(0);
     }
     /* ... and the dice with it; KEEP holds what it took, so they wait for it to let go */
     if ((dice_due || vary_due) && !kept && (!run || (gstep & 7u) == 0u))
@@ -2618,6 +2645,8 @@ int pv_dice_next(pv_dice_t *d)                             /* (dice_pend is the 
 }
 void pv_ev_dice(const pv_dice_t *d, int pattern)
 {
+    vary_due = 0;                                          /* dice on their way land as sent: a VARY that waited (for the
+                                                            * bar, or for KEEP to let go) is forgotten, the last asked wins */
     dice_due = 0;                                          /* (the audio side never sees it half written: it only reads */
     dice_pend = *d;                                        /* it while dice_due is set, and that is set last) */
     dice_pat = (int16_t)pattern;
@@ -2658,8 +2687,10 @@ static void do_reset(void)
         for (i = 0; i < P_COUNT; i++)
             pv_val[i] = v[i];
     scene_due = 0;
-    dice_due = 0;                                          /* (NEW or A/B on its way: the scene as saved wins) */
+    dice_due = 0;                                          /* (NEW or A/B on its way: the scene as saved wins; a VARY
+                                                            * that waited ends in rules_clear below) */
     pv_ui.scene_gen++;
+    seed_now();                                            /* (the scene's PATTERN, before its dice are taken below) */
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
     kept = 0;
@@ -2679,13 +2710,8 @@ static void do_reset(void)
     ac_g = 1.0f;
     ac_w = ac_lp[0] = ac_lp[1] = 0.0f;
     ac_mask = 0;
-    for (i = 0; i < PV_NKEYS; i++) {                       /* the keys and their settings as the scene has them */
-        int fx = fx_of(pv_val[P_KEY(i)]);
-        key_fx[i] = (uint8_t)fx;
-        key_ghx[i] = 0.0f;
-        for (int k = 0; k < 3; k++)
-            fx_p[fx][k] = (int16_t)in_range(&pv_fxp[fx][k], pv_val[P_KEYP(i, k)]);
-    }
+    keys_scene(1);                                         /* the keys and their settings as the scene has them */
+    memset(key_ghx, 0, sizeof key_ghx);
     hold_heads = roll_on = rev_was = rev_now = trp_on = half_on = half_gr = stop_up = 0;
     rules_clear();
     trp_j = trp_n = 3;
@@ -3221,8 +3247,7 @@ static void time_fill(int i0, int m)
 /* ================================================================ the block ====================================== */
 void pv_begin(int n)
 {
-    int pn = ival(P_PATTERN);
-    rng_seed = pn ? pv_pattern_seed(pn) : seed_rolled;     /* the dice: the pattern the scene names, or what PLAY rolled */
+    seed_now();                                            /* the dice: the pattern the scene names, or what PLAY rolled */
     blk_n = n < 1 ? 1 : n > PV_MAXBLOCK ? PV_MAXBLOCK : n;
     vb_cur ^= 1;
     events();
@@ -4306,13 +4331,18 @@ void pv_main(int n)
         n = PV_MAXBLOCK;
     memset(BL, 0, (size_t)n * sizeof(float));
     memset(BRt, 0, (size_t)n * sizeof(float));
-    song0 = (float)(lfo_step & 255u) + (step_len > 0 ? (float)step_pos / (float)step_len : 0.0f);
-    dsong = inv_sps;
     while (i < n) {
         int m = n - i, left, trp = 0;
         float trp_at = 0.0f;
         if (step_pos >= step_len)
             step_tick();
+        if (!i) {                                          /* the block's place in the song, read after a step that begins
+                                                            * with the block: PLAY and RESET leave the count a step behind
+                                                            * till that tick, and their first block was step 255's to what
+                                                            * reads the song (ACCENT's mark, every effect that moves in time) */
+            song0 = (float)(lfo_step & 255u) + (step_len > 0 ? (float)step_pos / (float)step_len : 0.0f);
+            dsong = inv_sps;
+        }
         if (roll_on && rp_clock >= rp_next)
             rp_tick();
         if (trp_on && trp_j < trp_n && run && !nheld) {    /* TRIPLET's other hits, by the clock */

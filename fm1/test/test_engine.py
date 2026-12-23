@@ -1949,10 +1949,186 @@ def test_fixes_44():
     say("fix44_l9", *tried(l9))
 
 
+def test_fixes_45():
+    """4.5's small fixes, what 4.4's review left open: a line a fix, with the numbers that tell the engine as fixed from
+    4.4's. A scene's keys are its own from the step it lands on (a locked SUB or ACCENT missed its first step there, and
+    the scene before's gave a false one); NEW asked while a VARY waits lands as it was sent; ACCENT is at its depth on
+    the first step after PLAY and RESET; RESET and a scene landing play the scene's PATTERN from their first step. Each
+    line was measured on 4.4's engine first (commit f33ba6b's run) and on the fixed one after; what 4.4 gave is in each
+    line's words."""
+    import subprocess
+    import time
+    b = BANK[0]
+    step = RATE * 60 / round(b.bpm10 / 10) / 2
+    till = time.monotonic() + 300                            # five minutes for all of this, and no run over two
+
+    def run(script, **kw):                                   # (a run that hangs is ended, and says so)
+        real, left = subprocess.run, till - time.monotonic()
+        if left < 5:
+            raise RuntimeError("out of time")
+        subprocess.run = lambda *a, **k: real(*a, timeout=min(120.0, left), **k)
+        try:
+            return Run(script, **kw)
+        finally:
+            subprocess.run = real
+
+    def tried(fn):                                           # (passed, what was measured), or why it could not be
+        try:
+            return fn()
+        except (Exception, SystemExit) as e:
+            return False, "could not measure: " + type(e).__name__ + " " + (" ".join(str(e).split())[:160] or "(no words: the bench host crashed)")
+
+    def told(name, got, marked=True):                        # (not marked: the numbers are shown and nothing fails yet)
+        ok, words = got
+        say(name, bool(ok) or not marked, words + ("" if marked else f" (shown only, its mark is not set yet: it would say {bool(ok)})"))
+
+    def lows(m, fc=150.0):                                   # (test_sub's: zero-phase, a fourth-order slope over fc)
+        S = np.fft.rfft(m)
+        f = np.fft.rfftfreq(len(m), 1 / RATE)
+        return np.fft.irfft(S / (1.0 + (f / fc) ** 4), len(m))
+
+    def level(d, k, secs):                                   # the level of d over the first secs of step k
+        at = int(round(k * step))
+        return rms_db(d[at:at + int(secs * RATE)])
+
+    def less(x, ref):                                        # the two runs' difference, mono, as long as both are
+        n = min(len(x), len(ref))
+        return (x[:n] - ref[:n]).mean(axis=1)
+
+    def ghost(extra, then, bars):                            # test_vary's: the ghost's parts of two bars, 128 steps
+        r = run(start(0, "set GHOST 80\nset COLORS 50\nset DRIFT 0\nset PHRASE 1\n" + extra) + then + f"wait {bars * 4 + 1}b\n", block=64)
+        return parts(ghost_rows(r, 128))
+
+    cache = {}
+
+    def pattern(extra):                                      # a pattern from its own PLAY, sixteen bars
+        if extra not in cache:
+            cache[extra] = ghost(extra, "", 16)
+        return cache[extra]
+
+    # A scene asked for at beat 5 lands on step 16, the Amen's first kick. Its keys are its own from that step on
+    def keys():
+        dry = run(start(0) + "wait 21b\n").x
+        land = "wait 5b\n{}store\n{}scene\nwait 16b\n"
+
+        def sub():                                           # the scene has SUB locked on where ROLL was
+            d = lows(less(run(start(0) + land.format("fx 1 SUB\nlock 1\n", "unlock 1\nfx 1 ROLL\n")).x, dry))
+            at, later = level(d, 16, 0.15), level(d, 32, 0.15)
+            return later > -40.0 and at > later - 3.0, (
+                f"SUB locked on in the scene: the sub (the lows of the run less the dry one) in the 150 ms after the kick it "
+                f"lands on {at:.1f} dB, after the same kick two bars on {later:.1f} dB (4.4: none, -180.0, and -15.7)")
+
+        def boom():                                          # SUB was locked on, the scene has BEND (at DEPTH 0) there
+            t = run(start(0, "fx 1 SUB\nkset 1 LENGTH 0\nlock 1\n") + land.format("fx 1 BEND\nkset 1 DEPTH 0\n", "fx 1 SUB\nkset 1 LENGTH 0\n")).x
+            u = run(start(0) + land.format("fx 1 BEND\nkset 1 DEPTH 0\nlock 1\n", "unlock 1\nfx 1 ROLL\n")).x
+            d = lows(less(t, u))
+            was, at = level(d, 8, 0.06), level(d, 16, 0.06)
+            return was > -40.0 and at < was - 20.0, (
+                f"SUB locked on before a scene with another effect on its key (against the same scene landing with no SUB "
+                f"before it): the sub in the 60 ms after a kick before the scene {was:.1f} dB, after the kick the scene lands "
+                f"on {at:.1f} dB (4.4: -19.7 there too)")
+
+        def accent():                                        # the scene has ACCENT on the KICKS locked on
+            x = run(start(0) + land.format("fx 1 ACCENT\nkset 1 WHICH 1\nkset 1 HITS 8\nlock 1\n", "unlock 1\nfx 1 ROLL\n")).x
+
+            def gain(k):
+                a, z = int(k * step) + 150, int((k + 1) * step) - 150
+                return rms_db(x[a:z]) - rms_db(dry[a:z])
+
+            at, later = gain(16), gain(32)
+            return later > 1.5 and abs(at - later) < 2.0, (
+                f"ACCENT on the KICKS locked on in the scene: the kick it lands on {at:+.1f} dB against the dry, the same kick "
+                f"two bars on {later:+.1f} dB (4.4: -1.9 and +4.8)")
+
+        got = [tried(sub), tried(boom), tried(accent)]
+        return all(g[0] for g in got), "a scene lands on a kick: " + "; ".join(g[1] for g in got)
+
+    # NEW asked half a beat before the bar, a VARY already waiting for that bar: pattern 37 as its own PLAY plays it
+    def new():
+        pw = ghost("pseed 5\n", "wait 30.5b\nvary\nwait 1b\ndice 37\n", 8)
+        p5, p37 = pattern("pseed 5\n"), pattern("pseed 37\n")
+        before, after = pw[:4] == p5[:4], [pw[i] == p37[i] for i in range(4, 8)]
+        return before and all(after) and p5[4] != p37[4], (
+            f"VARY asked in bar 8 and NEW (pattern 37) after it, both for bar 9: pattern 5's eight bars before ({before}), "
+            f"then the four parts of two bars as pattern 37's own PLAY plays them: {after} (4.4: the first and the third not)")
+
+    # ACCENT locked on from PLAY (RESET is the same start, to the sample: test_reset): the first kick's first 5 ms. The
+    # limiter takes most of a louder kick's body back, so 20 ms tell little; its first milliseconds are under it
+    def accent():
+        acc = "fx 1 ACCENT\nkset 1 WHICH 1\nkset 1 HITS 8\nlock 1\n"
+        dry = run(start(0) + "wait 17b\n").x
+        x = run(start(0, acc) + "wait 17b\n").x
+
+        def gain(k, secs):
+            at = int(round(k * step))
+            n = int(secs * RATE)
+            return rms_db(x[at:at + n]) - rms_db(dry[at:at + n])
+
+        first, later = gain(0, 0.005), gain(16, 0.005)
+        return later > 3.0 and first > later - 3.0, (
+            f"ACCENT on the KICKS locked on: the first 5 ms of the first kick after PLAY {first:+.1f} dB against the dry, of "
+            f"the same kick two bars on {later:+.1f} dB (4.4: +0.0 and +6.8; their first 20 ms: {gain(0, 0.02):+.1f} and "
+            f"{gain(16, 0.02):+.1f} dB)")
+
+    # the scene names pattern 12; another was set by hand, or the dice PLAY rolled were playing
+    def seed():
+        def reset():
+            scene = "set GHOST 70\nset TEMPO 172\nset KIT 2\nset SECT 1\nset PATTERN 12\nstore\n"
+            a = run(scene + "reset\nplay\nwait 33b\n")
+            r = run(scene + "reset\nplay\nwait 4b\nset PATTERN 40\nwait 4b\nmark here\nreset\nwait 33b\n")
+            x = r.x[r.marks["here"]:]
+            n = min(len(x), len(a.x))
+            diff = np.abs(x[:n] - a.x[:n]).max(axis=1)
+            off = np.flatnonzero(diff)
+            return len(off) == 0 and n > 300000, (
+                f"RESET with PATTERN turned to 40, the scene saved at 12, against that scene's fresh start: {n} samples, "
+                f"largest difference {float(diff.max()):g}" + (f", {len(off)} samples differ, the last {off[-1] / RATE:.2f} s in"
+                                                             f" (two bars are {16 * 30 / 172:.2f} s)" if len(off) else "")
+                + " (4.4: 421,694 samples differed)")
+
+        def scene():
+            pn = ghost("pseed 5\n", "wait 31.5b\nset PATTERN 12\nstore\nset PATTERN 0\nscene\n", 8)
+            p5, p12 = pattern("pseed 5\n"), pattern("set PATTERN 12\n")
+            before, after = pn[:4] == p5[:4], [pn[i] == p12[i] for i in range(4, 8)]
+            return before and all(after) and p5[4] != p12[4], (
+                f"a scene that names pattern 12 lands on bar 9, pattern 5 playing: its eight bars before ({before}), then the "
+                f"four parts of two bars as pattern 12's own PLAY plays them: {after} (4.4: the first not)")
+
+        got = [tried(reset), tried(scene)]
+        return all(g[0] for g in got), "; ".join(g[1] for g in got)
+
+    told("fix45_keys", tried(keys))
+    told("fix45_new", tried(new))
+    told("fix45_accent", tried(accent))
+    told("fix45_seed", tried(seed))
+
+
+def test_roll_as_is():
+    """ROLL as it plays today, in numbers: its third setting is to become a list of characters, and a roll with that
+    setting at rest must come out of it the sample it went in. Each take's sum is printed (nothing is compared here:
+    the next change to the roll is held against this run's sums)."""
+    import zlib
+
+    def crc(script):
+        try:
+            x = Run(script).x
+            return "%08x over %d samples at %.1f dB" % (zlib.crc32(np.round(x * 32768.0).astype(np.int32).tobytes()) & 0xFFFFFFFF, len(x), rms_db(x.mean(axis=1)))
+        except (Exception, SystemExit) as e:
+            return "could not measure: " + type(e).__name__
+    takes = [("locked on after a bar, as a fresh key has it", start(0) + "wait 4b\nlock 1\nwait 13b\n"),
+             ("eighth triplets, bent down", start(0, "kset 1 RATE 5\nkset 1 BEND -10\n") + "wait 4b\nlock 1\nwait 13b\n"),
+             ("3/16, bent up, in the second groove", start(1, "kset 1 RATE 3\nkset 1 BEND 6\n") + "wait 6b\nlock 1\nwait 11b\n"),
+             ("the ghost's own rolls, pattern 5", start(0, "set GHOST 80\npseed 5\n") + "wait 33b\n"),
+             ("locked on from PLAY", start(0, "lock 1\n") + "wait 17b\n"),
+             ("quarters, locked on from PLAY", start(0, "kset 1 RATE 2\nlock 1\n") + "wait 17b\n")]
+    say("roll_as_is", True, "; ".join(f"{name}: {crc(script)}" for name, script in takes))
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_roulette, test_swap, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_lock_rest, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
-         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours, test_learn, test_fixes_44]
+         test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours, test_learn, test_fixes_44, test_fixes_45,
+         test_roll_as_is]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

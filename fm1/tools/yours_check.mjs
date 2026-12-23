@@ -39,6 +39,14 @@ function loop(rate, bpm, beats, seed) {
 const rate = 22050
 const secs = [loop(rate, 96, 8, 1), loop(rate, 96, 8, 7), loop(rate, 96, 4, 3)]
 ok(P.pickRate(secs.map((x) => ({ seconds: x.length / rate }))) === 11025, 'three loops of 12.5 s together: 11,025 Hz is the highest rate that fits')
+// five grooves and three fills: the kit takes the first four and the first two, in their order, and a loop it leaves
+// out has no say in the rate (until 4.5 it had: a kit that fits at 22,050 Hz went in at 11,025)
+{
+  const list = [1.5, 1.5, 1.5, 1.5, 3].map((seconds, i) => ({ seconds, fill: false, i })).concat([0.3, 0.3, 3].map((seconds, i) => ({ seconds, fill: true, i: 5 + i })))
+  const taken = P.kitTakes(list)
+  ok(taken.map((t) => t.i).join() === '0,1,2,3,5,6', 'of five grooves and three fills the kit takes the first four and the first two')
+  ok(P.pickRate(taken) === 22050 && P.pickRate(list) === 11025, `the loops left out have no say in the rate: ${P.pickRate(taken)} Hz for the six taken (with the two left out it was ${P.pickRate(list)} Hz)`)
+}
 const sections = [
   { name: 'groove one.wav', x: secs[0], rate, beats: 8, bpm: 96, fill: false },
   { name: 'Groove 2!.wav', x: secs[1].subarray(0, 50000), rate, beats: 8, bpm: 96 * secs[1].length / 50000, fill: false },

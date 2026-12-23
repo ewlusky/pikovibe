@@ -18,7 +18,8 @@ knob would always just be used to lock the effect in place"; and SELECT cycles t
 one chosen to the key being pressed.
 
 So a black key is now a slot: an effect, three settings and a lock. The library has thirty-two effects in seven kinds
-(thirty-eight in eight since 3.3; forty-one since 4.3: ROULETTE in RULE, ACCENT and SUB in LEVEL).
+(thirty-eight in eight since 3.3; forty-one since 4.3: ROULETTE in RULE, ACCENT and SUB in LEVEL; forty-two since
+4.4: SWAP in RULE).
 One effect can sit on several keys with different settings ("repeat 8" beside "repeat 6"). The lock replaced the
 latch, and the two-bar pattern loop on SEQ, which 2.0 called LOCK, is now KEEP, so that "lock" means one thing.
 Two 2.0 settings went with the fourth knob: ROLL's SWEEP and ECHO's WOBBLE.
@@ -315,7 +316,7 @@ JieLi AC791N: two pi32v2 cores at 360 MHz, a single-precision float unit, 1 MiB 
 | Timer | the 1 kHz tick reads the keys and sends them to the engine: at most 1 ms from the scan to the queue, and nothing in the main loop can add to it |
 | Second core | the reverb, when the room is not empty; a unit whose second core fails plays on with one |
 | Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed, the eight leftmost black keys among them; the three black keys on the top row are switches, so the factory scenes put ECHO, VERB and REVERSE or KILL there |
-| Flash | the bank is 729 KB and stays in the flash; with it the image needs the largest app area fm1-base gives, up to the panel calibration's place (`app_end = 0xDC000`: 880 KB) |
+| Flash | the bank is 711 KB (711,404 bytes) and stays in the flash; with it the image needs the largest app area fm1-base gives, up to the panel calibration's place (`app_end = 0xDC000`: 880 KB) |
 | Memory | 388 KB of the 475 KB are in use and 87 KB free; the engine keeps about 325 KB of it: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
 | Load | on a desk computer the engine takes about 680 instructions a sample playing plainly; an effect adds from nothing (the repeaters) to about 210 (STRETCH), most of them 30 to 130; the eleven dearest locked at once with the ghost all in and the tape running come to about 1,900. One core of the FM-1 has about 8,160 cycles a sample. The FM-1's own figure is the CPU number on its screen |
 
@@ -335,7 +336,7 @@ work on.
 | No kit is louder than another | every groove through the engine: its loud parts lie within 2.4 dB of each other |
 | RESET is complete | after anything, the next bars are the same samples as a fresh start |
 | Every setting does something, and no two the same thing | each setting is moved by itself and the change in the sound measured; no two changes are alike |
-| Every effect of the library works, at a level that fits the others | each of the forty-one is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the hundred and twenty-three settings changes its effect's sound and no two of an effect's in the same way |
+| Every effect of the library works, at a level that fits the others | each of the forty-two is put on a key and held: the sound changes, stays finite and under the limiter, lies between -24 and -8 dB RMS (KILL and STOP aside), answers pressure where the manual says so, and the break is back after it; each of the hundred and twenty-three settings changes its effect's sound and no two of an effect's in the same way |
 | A lock is a hold | a locked key gives the very samples of the same key held without pressure |
 | The dice keep their promises | `test/dicetest.c`, twenty of them: the same answer to the same question, fair bits, lanes that do not follow each other, chance exact at its ends and within six sigma between, ranks a true ordering, a density that keeps exactly its count and restores exactly, variations that hold, a wanderer with no jumps |
 | A part lock is exact, repeats, and clears | at 25, 50 and 75 % the effect sounds on exactly 2, 4 and 6 of every 8 beats and not between them; more lock only adds beats; each pattern plays twice at least, at DRIFT 0 it stays for good and at 100 none comes back; the same seed gives the same samples and another seed other beats; KEEP holds the pattern, also across an edge where the dice moved, and RESET restarts it; stopped it still comes and goes |
