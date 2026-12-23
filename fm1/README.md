@@ -58,7 +58,8 @@ way.
 
 The kits take most of the FM-1's flash (the megabyte holds 711 KB of drums), so PIKOVIBE's code reaches further up
 than most firmwares'. Installing it writes over what another firmware saved in that part of the flash on the same
-FM-1, a song FMLOOP kept, for one. The panel calibration is kept. Scenes saved with 3.0 are replaced by 3.1's
+FM-1, a song FMLOOP kept, for one, and a scene saved in PIKOVIBE takes the place of the settings another firmware
+keeps on that FM-1 (FINGERPAINT's, for one). The panel calibration is kept. Scenes saved with 3.0 are replaced by 3.1's
 factory scenes, because a scene now names a kit and a section.
 
 **PIKOVIBE without an FM-1: an `.rfm1` file** (4.5). [RemoteFM1](https://remotefm1.com) is a free app that runs FM-1
