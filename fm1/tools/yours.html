@@ -35,6 +35,7 @@
   .ok { color: var(--ok); } .bad { color: var(--bad); }
   #drop { border: 2px dashed #4a3f50; border-radius: .75rem; padding: 1.1rem; text-align: center; color: var(--dim); }
   #drop.over { border-color: var(--cyan); color: var(--fg); }
+  input[type=file] { max-width: 100%; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   td, th { padding: .3rem .35rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
   th { color: var(--dim); font-weight: 500; font-size: .85rem; }
@@ -1174,7 +1175,7 @@ const drop = $('drop')
 drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over') }
 drop.ondragleave = () => drop.classList.remove('over')
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles([...e.dataTransfer.files]) }
-$('save').onclick = () => download(image, `${fileName($('kitname').value)}.pvu`)
+$('save').onclick = () => download(image, `${fileName(imported ? imported.kit.name : $('kitname').value)}.pvu`)   // (a kit that came as a file keeps its own name)
 $('write').onclick = async () => {
   busy = true; refresh()
   const t0 = Date.now()

@@ -2181,6 +2181,7 @@ static int vb_quiet = 1 << 20;
 static uint8_t tp_buf[TP_N];
 static int16_t MU[256];
 static int tp_state, tp_div = 2, tp_w, tp_fill, tp_len, tp_org, tp_cnt, tp_last = -1, tp_left;
+static int tp_len0;                      /* the length the run-in began with (a MIDI clock's hair is held against it) */
 static place_t tp_pos;
 static float tp_acc, tp_lp, tp_level, tp_fade, tp_spd, tp_spd_was, tp_dub_acc, tp_dip = 1.0f;
 static int tp_dub_n;
@@ -4753,7 +4754,8 @@ PV_RAM void pv_end(float *l, float *r, int n)
     float pk = 0.0f, rel = f_coef(0.09f);
     if (n > PV_MAXBLOCK)
         n = PV_MAXBLOCK;
-    /* the tape's rate: the slowest that still holds BARS in its memory; a change of it starts the run-in again */
+    /* the tape's rate: the fastest that still holds BARS in its memory; a change of it starts the run-in again (under
+     * a MIDI clock: a change of more than a hair) */
     {
         static const uint8_t D[8] = { 2, 3, 4, 6, 8, 12, 16, 24 };
         static const uint8_t BARS[3] = { 1, 2, 4 };
@@ -4766,9 +4768,25 @@ PV_RAM void pv_end(float *l, float *r, int n)
             }
         if (tp_state == PV_TAPE_EMPTY || tp_state == PV_TAPE_WAIT) {
             int want = (int)(need / (float)d + 0.5f);
+            if (clk_bpm > 0.0f && d <= tp_div) {
+                /* a clock leads, and the tempo read from it moves by a hair at every beat (no clock's ticks are quite
+                 * even): while the rate in use still holds the bars (d <= tp_div, so the length stays inside the
+                 * tape's memory) and the length at that rate is within a 64th of a second of the one the run-in began
+                 * with, the length follows the clock and the run-in goes on, so REC finds its bars (if every hair
+                 * began it again, the tape would never have heard them all, and REC would arm it for good). The room
+                 * is in time, not a share of the length: the FM-1 reads the tempo over eight beats, so ticks that land
+                 * up to R late move the length by up to BARS times R whatever the tempo, and a 64th lets them land
+                 * 4 ms late with BARS 4 and 8 ms with BARS 2. A loop made across a real change smaller than that is
+                 * out by the change, at its oldest end only */
+                int w = (int)(need / (float)tp_div + 0.5f), off = w > tp_len0 ? w - tp_len0 : tp_len0 - w;
+                if (off * tp_div * 64 <= (int)SR) {
+                    d = tp_div;
+                    tp_len = want = w;
+                }
+            }
             if (d != tp_div || want != tp_len) {
                 tp_div = d;
-                tp_len = want;
+                tp_len0 = tp_len = want;
                 tp_fill = 0;
                 tp_cnt = 0;
                 tp_acc = 0.0f;

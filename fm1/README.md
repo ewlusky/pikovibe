@@ -58,7 +58,8 @@ way.
 
 The kits take most of the FM-1's flash (the megabyte holds 711 KB of drums), so PIKOVIBE's code reaches further up
 than most firmwares'. Installing it writes over what another firmware saved in that part of the flash on the same
-FM-1, a song FMLOOP kept, for one. The panel calibration is kept. Scenes saved with 3.0 are replaced by 3.1's
+FM-1, a song FMLOOP kept, for one, and a scene saved in PIKOVIBE takes the place of the settings another firmware
+keeps on that FM-1 (FINGERPAINT's, for one). The panel calibration is kept. Scenes saved with 3.0 are replaced by 3.1's
 factory scenes, because a scene now names a kit and a section.
 
 **PIKOVIBE without an FM-1: an `.rfm1` file** (4.5). [RemoteFM1](https://remotefm1.com) is a free app that runs FM-1
@@ -123,7 +124,8 @@ RemoteFM1 app itself.
     play over them joins in; an effect you press over them is heard and not kept, so the loop stays as it was. SEQ
     again sets it free.
 11. **REC** grabs the bars you just heard as a tape loop that keeps running in time. REC again adds a layer. Hold REC
-    and the loop is wiped. Turn ALGORITHM and play another kit over your own loop.
+    and the loop is wiped. Turn ALGORITHM and play another kit over your own loop. (Just after a wipe, a new BARS or a
+    new tempo, the tape has not heard its bars yet: REC then says TAPE ARMED, and the loop is on as soon as it has.)
 12. **Hold HOME** and everything is back as the scene was saved: each key's effect, settings and lock, KEEP let go,
     the ghost and every echo cleared, the bar starting again. **Hold SAVE** and the scene is what you have now.
     **Tap SAVE** for A/B: what plays now is kept as A, and you go on changing it (that is B). Tap again and A is back
@@ -531,6 +533,15 @@ eight beats, timed where they landed, to the hundredth of a beat a minute (TEMPO
 the steps are pulled gently to the clock's bar lines, counted from its START; START and CONTINUE start PIKOVIBE and
 STOP stops it. When the clock stops for a second, TEMPO stays where the clock left it.
 
+The tape and RESAMPLE work under a clock as they do without one. No clock's ticks are quite even, so the tempo read
+from one moves by a hair at every beat: the tape keeps the bars it has heard through that, and its loop is as long
+as the bars are at the tempo of the moment REC makes it. A clock that really changes tempo (enough to make the loop
+a 64th of a second longer or shorter) starts the tape's bars again, as a turn of TEMPO does: REC just then says TAPE
+ARMED, and the loop is on when the bars are in. A clock that stops, or SYNC switched off, hands the tempo back to
+TEMPO's whole number, a hair from the clock's, and that starts them again too. So does, now and then, a rough
+clock, one whose ticks land more than 4 ms off their time with BARS at 4 (8 ms at 2, 16 ms at 1): its loop comes
+once the clock has held still for the bars, and fewer BARS help.
+
 ## What it does with the FM-1's chip
 
 | The board has | PIKOVIBE uses it for |
@@ -686,6 +697,11 @@ and musl's, whose runtime is compiled in. `test/rfm1_play.mjs` looks for each of
   break stands and no slice is held. (Of 200 random players 19 left 4.4 sounding; of 2,000 none does now.)
 - **The tape's loop is in step after PLAY and RESET**, whenever REC was pressed: it came back up to 3.7 beats out of step
   with the break unless REC had been pressed on the bar.
+- **The tape makes its loop under a MIDI clock.** With a clock leading, REC only armed the tape (TAPE ARMED, never
+  LOOP ON), so there was no loop and nothing for RESAMPLE: the tempo read from the clock moves by a hair at every
+  beat, and each move started the tape's bars again. The loop's length now follows such moves, and only a real
+  change of tempo starts the bars again. Found on an FM-1; it had been so since the clock came in 4.0, and the
+  simulator's clock was perfectly even, so no test showed it (a script now plays a clock whose ticks are not).
 - **RESAMPLE does not keep a silent loop** (REC with nothing playing): it was kept as a groove, brought up to the kits'
   loudness, and the oldest groove went for it. It says THE LOOP IS SILENT.
 - Four of the factory's scenes use the effects of 4.3 and 4.4: SWAP in THINK (scene 2), ACCENT in SCORPIO (4), SUB
