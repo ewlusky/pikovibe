@@ -538,6 +538,7 @@ STOP stops it. When the clock stops for a second, TEMPO stays where the clock le
 | Key velocity and pressure, read from the key matrix with no change to the hardware (20 of the 27 keys) | Slices that answer how hard they are hit; eight effect keys that answer how hard they are leant on |
 | A floating-point unit | The whole engine in floating point: interpolated tape speed, smooth filters, real saturation, forty-two effects, the top of each part rebuilt over its cut as it plays |
 | Two processor cores | The reverb runs on the second core beside everything else (a unit whose second core fails plays on with one) |
+| Memory that code can run from | What every block runs is copied there at power-on, so a block does not wait for the flash's cache: the longest takes 59 % of its time on an FM-1, where it took 73 % |
 | Stereo output | WIDTH (each slice placed by its kind, in two bands), a ping-pong echo, a stereo comb and room, PAN, UNISON |
 | The headphone jack's switch | Stereo on headphones. With the jack empty, the built-in speaker (which plays the left channel only, nothing under about 280 Hz, and peaks at 560-700 Hz) gets the sound in mono with a voice of its own: the bass it cannot play taken out, the peak halved, 7 dB more and a limiter near the top of MASTER, each groove and fill trimmed for it |
 | Audio in blocks of 128 frames, half the usual | A key reaches the sound one block sooner |
@@ -701,12 +702,22 @@ and musl's, whose runtime is compiled in. `test/rfm1_play.mjs` looks for each of
   turned PLAIN on and put the locks its press had let go over the factory's scene.
 - The kit page: loops it leaves out (more than four grooves, more than two fills) no longer count when it picks
   the kit's rate, and it marks them.
+- **What every block runs, runs from RAM.** The FM-1 reads its code from the flash through a 32 KB cache, and the
+  engine's code for a block is larger than that: where a build's code happened to land in the flash decided how
+  long its longest block took (1,933 us in 4.4, then 2,222 us and 2,119 us in two builds of 4.5, the same work in
+  each). That code, 49 KB of it, is now copied to memory at power-on and runs there. On an FM-1, both builds in
+  the same hour with the same script: the longest block takes 1,715 us (59 % of a block's time) where it took
+  2,119 us (73 %), a block is a fifth shorter on average, and none takes over 2 ms where three did. Nothing you
+  hear changes by it: it is the same code in another place, and the bench and the simulator give line for line
+  what they gave. After an install the FM-1 was back in 27 seconds where it took 25
+  ([DESIGN.md](DESIGN.md), "What every block runs, from RAM").
 - **Room in the flash.** The code that runs from RAM and the start values are stored packed and unpacked at
   power-on (fm1-base's `boot_pack`), the manual's sentences' pointers are out of the FM-1's tables, and RESAMPLE's
   coder reads the same table of steps as the player. With this version's fixes in, ROLL's characters and the
   reading for a computer (400 bytes each), the scenes put back (200), the recording's deeper buffer (120) and the
-  kit in hand after a write (80), about 3.3 KB of the 880,572 bytes the image may be are free, where 4.4 had
-  1.2 KB. Nothing you hear or press changes by it; the build prints
+  kit in hand after a write (80), about 3.3 KB of the 880,572 bytes the image may be were free, where 4.4 had
+  1.2 KB; and the block's code, stored packed for RAM (above), takes 22 KB less of the flash than it did there:
+  25 KB are free. Nothing you hear or press changes by it; the build prints
   what each function takes (`tools/size_report.py`), so the next feature's cost is seen before it is built.
 
 ## Changes in 4.4

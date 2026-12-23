@@ -321,7 +321,7 @@ JieLi AC791N: two pi32v2 cores at 360 MHz, a single-precision float unit, 1 MiB 
 | Second core | the reverb, when the room is not empty; a unit whose second core fails plays on with one |
 | Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed, the eight leftmost black keys among them; the three black keys on the top row are switches, so the factory scenes put ECHO, VERB and REVERSE or KILL there |
 | Flash | the bank is 711 KB (711,404 bytes) and stays in the flash; with it the image needs the largest app area fm1-base gives, up to the panel calibration's place (`app_end = 0xDC000`: 880 KB) |
-| Memory | 475 KB. Before 4.5 moved what every block runs into RAM, 406 KB of it were in use and 69 KB free; that code takes its room from the free part (below, "What every block runs, from RAM"), and the build keeps 8 KB spare. The engine keeps about 325 KB of it: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
+| Memory | 475 KB: 455 KB in use and 20 KB free, 8 KB of that the spare the build insists on. 55 KB of it is code: what every block runs (49 KB; below, "What every block runs, from RAM") and fm1-base's own that writes the flash. Before 4.5 put the block's code there, 406 KB were in use and 69 KB free. The engine keeps about 325 KB of it: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
 | Load | on a desk computer the engine takes about 680 instructions a sample playing plainly; an effect adds from nothing (the repeaters) to about 210 (STRETCH), most of them 30 to 130; the eleven dearest locked at once with the ghost all in and the tape running come to about 1,900. One core of the FM-1 has about 8,160 cycles a sample. The FM-1's own figure is the CPU number on its screen |
 
 Held back for later: the 396 MHz clock, and sound coming in over USB as something for the effect keys and the tape to
@@ -472,8 +472,28 @@ code calls nothing in the flash directly, the flash nothing in RAM, and only the
 (`ram_code_allow`) call through a pointer. Tables and constants stay in the flash, read as data.
 
 The sound is not touched. The marks are nothing on the bench, in the simulator, in a .rfm1 and in the VIBE edition:
-the engine they compile is, token for token, the one before. On the FM-1 the same code runs from another place; the
-memory it takes was free. What the blocks gain is for the next run on an FM-1 to say: there is no figure yet.
+the engine they compile is, token for token, the one before, and the bench's and the simulator's outputs are line
+for line what they were. On the FM-1 the same code runs from another place; the memory it takes was free.
+
+What it takes and what it gives, from the build and from an FM-1 (23 December 2026, both builds on the same unit in
+the same hour, the same script, MASTER at 0):
+
+| | The block's code in the flash | In RAM |
+|---|---|---|
+| Code that runs from RAM | 5,568 B (fm1-base's own) | 54,984 B: 49,416 B of the engine's in 25 functions (the compiler made the other marked ones part of their callers) |
+| Memory free | 69,408 B | 20,000 B (the build insists on 8,192) |
+| The image, of the 880,572 B it may be | 877,240 B, 3,332 B free | 855,208 B, 25,364 B free: code for RAM is stored packed (55,244 B as 30,348) |
+| Back after power-on | 25 s after an install's restart | 27 s |
+| The longest block, of 2,901 us | 2,119 us (73.0 %), scene 12 over 30 s | 1,715 us (59.1 %), the same window |
+| A block on average, by window | 869 to 1,144 us | 685 to 940 us: 16 to 27 % less in each of the 24, 20 % over all |
+| The sixteen scenes' longest blocks | 1,385 to 1,966 us | 988 to 1,647 us |
+| Blocks over 2 ms / late | 3 / 0 | 0 / 0 |
+
+Where a build's code landed in the flash had moved its longest block by up to 15 % from one build to the next (1,933 us
+in 4.4, then 2,222 us and 2,119 us in two builds of 4.5, with the same work in a block each time). The block's code
+no longer has a place in the flash to land in. Not every longest block is shorter for it: scenes 3, 12 and 13 have
+theirs within 1 % of what they were (1,366, 1,584 and 1,455 us), so what makes those long is not the block's code.
+The step, which stays in the flash, is the first place to look; that is not measured.
 
 ### Beside CHOPPAH
 
