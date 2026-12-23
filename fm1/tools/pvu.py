@@ -572,9 +572,8 @@ def hostscript(blob):
     return "\n".join(L) + "\n"
 
 
-def scenescript(blob, trial=False):
-    """-> the host simulator's script: the sixteen scenes put back from a computer (trial: with the lines at its end
-    that only show what the FM-1 answers)"""
+def scenescript(blob):
+    """-> the host simulator's script: the sixteen scenes put back from a computer"""
     params, fresh, fx, fxp = scene_map()
     at = {p[0]: i for i, p in enumerate(params)}
     ng, count = len(params), len(fresh)
@@ -803,18 +802,23 @@ def scenescript(blob, trial=False):
     w("sysex_out")
     ask(end(), answer(0x14, [1]))
     there(e31, "(as they were)")
-    if trial:
-        w("# (on trial, shown only) SCENES every other millisecond around the moment a take starts: when is it 7?")
-        w("sysex_out")
-        w("press GLO")
-        w("wait 590")
-        for _ in range(48):
-            w("sysex " + hexs(scenes(s2)))
-            w("wait 1")
-        w("release GLO")
-        w("wait 2000")
-        w("expect yours_job 0")
-        w("sysex_out")
+    w("# SCENES while a take is written: busy (7). (GLO's hold starts the take 600 ms after the press, and writing")
+    w("# these two bars takes it more than 80 ms.) The page asks again; once the take is kept, SCENES is taken")
+    w("sysex_out")
+    w("press GLO")
+    w("wait 630")
+    ask(scenes(s2), answer(0x17, [7]))
+    w("release GLO")
+    w("wait 2000")
+    w("expect yours_job 0")
+    w("expect yours 2")
+    send(s2)
+    w("said SCENES FROM THE COMPUTER")
+    e2 = kept(s2)
+    there(e2, "the twelfth scene of the second file")
+    now(e2)
+    w("expect kits 10")
+    w("expect yours 2")
     return "\n".join(L) + "\n"
 
 
@@ -840,7 +844,7 @@ def main(argv):
         sys.stdout.write(hostscript(open(argv[2], "rb").read()))
         return 0
     if argv[1] == "scenescript":
-        sys.stdout.write(scenescript(open(argv[2], "rb").read(), "--trial" in argv))
+        sys.stdout.write(scenescript(open(argv[2], "rb").read()))
         return 0
     if argv[1] == "pack":
         a = argv[2:]

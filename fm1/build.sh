@@ -67,8 +67,10 @@ host)
     OUT="$HERE/out/host"
     rm -rf "$OUT"
     mkdir -p "$OUT/gen"
-    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank)
+    # (scripts made here: YOURS from a computer, every frame as the kit page sends it, from the bank; and the scenes
+    # put back, from app/pv_map.h)
     "$(py)" "$HERE/tools/pvu.py" hostscript "$HERE/bank/bank.bin" > "$OUT/gen/16_yours_pc.txt"
+    "$(py)" "$HERE/tools/pvu.py" scenescript "$HERE/bank/bank.bin" > "$OUT/gen/17_scenes_pc.txt"
     for t in "$HERE"/app/tests/*.txt "$OUT"/gen/*.txt; do
         n=$(basename "$t" .txt)
         mkdir -p "$OUT/$n"
@@ -86,13 +88,6 @@ host)
         grep '^FAIL' "$OUT/host.log" >&2 || true
         exit 1
     fi
-    # (a script in its first build: run and shown, with the sanitizers too, its checks not counted yet)
-    mkdir -p "$OUT/try/17_scenes_pc" "$OUT/try/17_scenes_pc_san"
-    "$(py)" "$HERE/tools/pvu.py" scenescript "$HERE/bank/bank.bin" --trial > "$OUT/try/17_scenes_pc.txt"
-    echo "== on trial: 17_scenes_pc"
-    "$HERE/app/build/host/pikovibe_host" "$OUT/try/17_scenes_pc.txt" "$OUT/try/17_scenes_pc" 2>&1 | sed 's/^FAIL/(trial) FAIL/' || true
-    echo "== on trial, with the sanitizers: 17_scenes_pc"
-    "$HERE/app/build/pikovibe_san" "$OUT/try/17_scenes_pc.txt" "$OUT/try/17_scenes_pc_san" 2>&1 | grep -v '^  ok\|^sysex\|^F0' | sed 's/^FAIL/(trial) FAIL/' || true
     echo "== random players (test/random_player.py)"
     rc=0
     "$(py)" "$HERE/test/random_player.py" "$HERE/app/build/pikovibe_san" "$OUT/random" 0 40 30 > "$OUT/random.log" 2>&1 || rc=$?
