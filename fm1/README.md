@@ -617,6 +617,11 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   back after the factory's scenes (FX and SAVE held) or after another firmware has saved over them. The FM-1
   checks the file as it checks its own scenes at power-on, so older versions' files go in and a damaged one changes
   nothing; TOUCH stays the panel's.
+- **A recording over USB without crackles.** The FM-1 keeps a block more in hand for the computer that records
+  it. PIKOVIBE's busy scenes take about two thirds of a block's time, more than the recording's buffer was set for:
+  its first seconds could crackle a few times (the FM-1's own outputs never did). The recording is 3 ms later for
+  it. The development readout counts the times the buffer ran dry (`usb 1 dry 0` after `big 0 late 0`: a computer
+  records, and none since power-on).
 - A roll, a BOUNCE or a BUILD locked on from PLAY or RESET is on the bar's grid. It was a step off it: a roll in
   quarters or halves fell on the "and"s, eighth triplets a sixth of a beat off.
 - **STOP is silence, whatever is locked.** A lock on ROLL, BOUNCE, BUILD or NOISE played on by itself after STOP, at full
