@@ -26,7 +26,7 @@ cpu2_fallback = true           # a unit whose second core fails plays on with on
 cpu2_stack = 4096
 ram_layout = "packed"          # one memory budget: the tape loop, the echo and the room take most of it
 boot_pack = true               # the code that runs from RAM and the start values stored packed, unpacked at power-on:
-                               # about 2.9 KB of flash back (the unpacker is fm1-base's, and in the image either way)
+                               # less of the flash is taken (the unpacker is fm1-base's, and in the image either way)
 app_end = 0xDC000              # the kits take 711 KB: the app area runs up to the panel calibration's place (app.bin
                                # up to 880,572 B). An install writes over what another firmware kept below this
 tagline = "breaks, cut live"

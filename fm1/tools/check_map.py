@@ -286,8 +286,9 @@ def check(text, app, engine, doc):
             bad("%s: its depth or its floor is out of range" % f["id"])
         if f["floor"] and not f["press"]:
             bad("%s: it answers pressure and the manual does not say how" % f["id"])
-        if not re.search(r"\b(fx_on|fx_xs|fx_x)\[%s\]|\bfx_step\(%s\)" % (f["id"], f["id"]), engine) and \
-                not re.search(r"\bcase %s:" % f["id"], engine):   # (a rule: by its case; SUB: by the keys at the step)
+        if not re.search(r"\b(fx_on|fx_xs|fx_x)\[%s\]|\bfx_step\)?\(%s\)" % (f["id"], f["id"]), engine) and \
+                not re.search(r"\bcase %s:" % f["id"], engine):   # (a rule: by its case; SUB: by the keys at the step;
+                                                                 # fx_step called from the flash is PV_FAR(fx_step)(...))
             bad("%s is read by nobody (pv_engine.c)" % f["id"])
     seen = set()
     for p in fxps:
@@ -525,9 +526,27 @@ BREAKS = [
     ("the manual out of step", "doc", "| PLAY | Start and stop.", "| PLAY | Stop and start.", "README.md's tables are not pv_map.h's"),
 ]
 
+# And the other way about: one thing written two ways, and the check must take the one as it takes the other.
+#   (what it is, which text, one way to write it, the other: whichever the text has is changed for the other)
+SAMES = [
+    ("an effect read through a far call (SUB's one read)", "engine", "= fx_step(FX_SUB)", "= PV_FAR(fx_step)(FX_SUB)"),
+]
+
 
 def selftest(texts):
     wrong = 0
+    for what, which, one, other in SAMES:
+        t = dict(texts)
+        if one not in t[which]:
+            one, other = other, one
+        if one not in t[which]:
+            print("check_map: selftest: cannot rewrite the %s (%r is not there any more, either way)" % (which, one))
+            wrong += 1
+            continue
+        t[which] = t[which].replace(one, other)
+        if check(t["map"], t["app"], t["engine"], t["doc"])[0] != check(texts["map"], texts["app"], texts["engine"], texts["doc"])[0]:
+            print("check_map: selftest: %s is not taken as the same" % what)
+            wrong += 1
     for what, which, old, new, want in BREAKS:
         t = dict(texts)
         if old not in t[which]:

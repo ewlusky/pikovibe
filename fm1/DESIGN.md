@@ -321,7 +321,7 @@ JieLi AC791N: two pi32v2 cores at 360 MHz, a single-precision float unit, 1 MiB 
 | Second core | the reverb, when the room is not empty; a unit whose second core fails plays on with one |
 | Keys | velocity and pressure from fm1-base's touch library: twenty keys are sensed, the eight leftmost black keys among them; the three black keys on the top row are switches, so the factory scenes put ECHO, VERB and REVERSE or KILL there |
 | Flash | the bank is 711 KB (711,404 bytes) and stays in the flash; with it the image needs the largest app area fm1-base gives, up to the panel calibration's place (`app_end = 0xDC000`: 880 KB) |
-| Memory | 388 KB of the 475 KB are in use and 87 KB free; the engine keeps about 325 KB of it: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
+| Memory | 475 KB. Before 4.5 moved what every block runs into RAM, 406 KB of it were in use and 69 KB free; that code takes its room from the free part (below, "What every block runs, from RAM"), and the build keeps 8 KB spare. The engine keeps about 325 KB of it: the tape loop's ring, the echo and room lines, the heads' caches, and 60 KB of delay lines for the library (OCTAVE, UNISON, WOW and FM, FLANGE) |
 | Load | on a desk computer the engine takes about 680 instructions a sample playing plainly; an effect adds from nothing (the repeaters) to about 210 (STRETCH), most of them 30 to 130; the eleven dearest locked at once with the ghost all in and the tape running come to about 1,900. One core of the FM-1 has about 8,160 cycles a sample. The FM-1's own figure is the CPU number on its screen |
 
 Held back for later: the 396 MHz clock, and sound coming in over USB as something for the effect keys and the tape to
@@ -443,10 +443,10 @@ crashed.
 ### What every block runs, from RAM (4.5)
 
 The FM-1 runs its code from the flash, read through a 32 KB cache, and code that is not in the cache waits for the
-flash. Where the code lands in the image is then part of a block's time: a playing block does the same work in 4.5 as
-in 4.4, and its longest on the same test went from 1,933 us to 2,222 us (76.6 % of the block). FMLOOP, on the same
-chip and the same fm1-base, put the code that makes its sound in RAM in its 2.5.1, and its longest block fell from
-72.5 % of its time to 46.2 %.
+flash. Where the code lands in the image is then part of a block's time: before this, a playing block of 4.5 did the
+same work as one of 4.4, and its longest on the same test had gone from 1,933 us to 2,222 us (76.6 % of the block).
+FMLOOP, on the same chip and the same fm1-base, put the code that makes its sound in RAM in its 2.5.1, and its longest
+block fell from 72.5 % of its time to 46.2 %.
 
 So what every block runs is copied to RAM at power-on and runs there (fm1-base's section `.app_ram`; the engine marks
 it `PV_RAM`, and `fm1.toml` asks for it, for the FM-1 alone):
