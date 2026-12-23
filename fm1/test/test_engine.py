@@ -2099,7 +2099,7 @@ def test_fixes_45():
 
     told("fix45_keys", tried(keys))
     told("fix45_new", tried(new))
-    told("fix45_accent", tried(accent), marked=False)
+    told("fix45_accent", tried(accent))
     told("fix45_seed", tried(seed))
 
 
@@ -2115,10 +2115,12 @@ def test_roll_as_is():
             return "%08x over %d samples at %.1f dB" % (zlib.crc32(np.round(x * 32768.0).astype(np.int32).tobytes()) & 0xFFFFFFFF, len(x), rms_db(x.mean(axis=1)))
         except (Exception, SystemExit) as e:
             return "could not measure: " + type(e).__name__
-    takes = [("locked on from PLAY, as a fresh key has it", start(0, "lock 1\n") + "wait 17b\n"),
-             ("eighth triplets, bent down", start(0, "kset 1 RATE 5\nkset 1 BEND -10\nlock 1\n") + "wait 17b\n"),
-             ("3/16, bent up, in the second groove", start(1, "kset 1 RATE 3\nkset 1 BEND 6\nlock 1\n") + "wait 17b\n"),
-             ("the ghost's own rolls, pattern 5", start(0, "set GHOST 80\npseed 5\n") + "wait 33b\n")]
+    takes = [("locked on after a bar, as a fresh key has it", start(0) + "wait 4b\nlock 1\nwait 13b\n"),
+             ("eighth triplets, bent down", start(0, "kset 1 RATE 5\nkset 1 BEND -10\n") + "wait 4b\nlock 1\nwait 13b\n"),
+             ("3/16, bent up, in the second groove", start(1, "kset 1 RATE 3\nkset 1 BEND 6\n") + "wait 6b\nlock 1\nwait 11b\n"),
+             ("the ghost's own rolls, pattern 5", start(0, "set GHOST 80\npseed 5\n") + "wait 33b\n"),
+             ("locked on from PLAY", start(0, "lock 1\n") + "wait 17b\n"),
+             ("quarters, locked on from PLAY", start(0, "kset 1 RATE 2\nlock 1\n") + "wait 17b\n")]
     say("roll_as_is", True, "; ".join(f"{name}: {crc(script)}" for name, script in takes))
 
 
