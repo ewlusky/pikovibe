@@ -583,14 +583,17 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   it landed on, and the scene before's could sound once more there; and the scene's PATTERN took a block to arrive,
   so the first two bars after a scene landed, and after RESET, could be another pattern's.
 - NEW asked while a VARY waits for the bar lands as the pattern it is (it landed varied once, and stayed so).
-- ACCENT locked on is at its depth on the first step after PLAY and RESET (it eased in over that hit).
+- ACCENT locked on is there from the first sample after PLAY and RESET: it eased in over that hit, and the first
+  few milliseconds after PLAY were read as the step before the one. That held for every effect that moves in time
+  (CHOP, PUMP, PAN, WAH, KILL's FLICK, RING's MELODY): each starts on the one now.
 - SAVE held first and FX after it is the factory's scenes too, and only that: FX's own long hold came 40 ms later,
   turned PLAIN on and put the locks its press had let go over the factory's scene.
 - The kit page: loops it leaves out (more than four grooves, more than two fills) no longer count when it picks
   the kit's rate, and it marks them.
 - **Room in the flash.** The code that runs from RAM and the start values are stored packed and unpacked at
   power-on (fm1-base's `boot_pack`), the manual's sentences' pointers are out of the FM-1's tables, and RESAMPLE's
-  coder reads the same table of steps as the player. Nothing you hear or press changes by it; the build prints
+  coder reads the same table of steps as the player. With this version's fixes in, about 4.6 KB of the 880,572
+  bytes the image may be are free, where 4.4 had 1.2 KB. Nothing you hear or press changes by it; the build prints
   what each function takes (`tools/size_report.py`), so the next feature's cost is seen before it is built.
 
 ## Changes in 4.4

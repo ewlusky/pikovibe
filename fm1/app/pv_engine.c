@@ -4331,6 +4331,10 @@ void pv_main(int n)
         n = PV_MAXBLOCK;
     memset(BL, 0, (size_t)n * sizeof(float));
     memset(BRt, 0, (size_t)n * sizeof(float));
+    if (step_pos >= step_len)                              /* a step that begins with the block: before the song's place */
+        step_tick();                                       /* is read (PLAY and RESET leave the count a step behind till
+                                                            * this tick: their first block was step 255's to what reads
+                                                            * the song, ACCENT's mark and every effect that moves in time) */
     song0 = (float)(lfo_step & 255u) + (step_len > 0 ? (float)step_pos / (float)step_len : 0.0f);
     dsong = inv_sps;
     while (i < n) {

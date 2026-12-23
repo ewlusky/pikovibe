@@ -115,6 +115,11 @@ jobs:
       - name: Build the package
         run: sh fm1/build.sh package
 
+      # (boot_pack: the code for RAM and the start values are stored packed. fm1-base's own test packs this build's two
+      # images again and unpacks them on the runner with the source the FM-1 unpacks them with: each byte must come back)
+      - name: The packed images unpack to what was packed
+        run: sh fm1/work/fm1-base/tests/boot_pack_test.sh "$PWD/fm1/app/build"
+
       # (what the image is made of: the largest pieces of code by name and the room left. It only prints)
       - name: The image's largest pieces
         if: always()
