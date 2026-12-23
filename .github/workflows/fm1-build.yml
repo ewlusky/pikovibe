@@ -115,6 +115,11 @@ jobs:
       - name: Build the package
         run: sh fm1/build.sh package
 
+      # (what the image is made of: the largest pieces of code by name and the room left. It only prints)
+      - name: The image's largest pieces
+        if: always()
+        run: python3 fm1/tools/size_report.py fm1/app/build 40 || true
+
       - name: The package and its SHA-256
         run: |
           ls -l fm1/out/

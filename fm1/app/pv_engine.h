@@ -21,18 +21,25 @@
 #define PV_MAXBLOCK 256
 #define PV_SCENES 16
 
-/* a setting's place and range (pv_map.h); help, and an effect's press, are "" unless built with PV_WITH_HELP */
+/* a setting's place and range (pv_map.h); help, and an effect's press, are there only when built with PV_WITH_HELP
+ * (nothing on the FM-1 reads them: 201 pointers at nothing were 0.8 KB of its flash) */
 typedef struct {
     int8_t page, slot, kind;
     int16_t lo, hi, def;
-    const char *name, *list, *help;
+    const char *name, *list;
+#ifdef PV_WITH_HELP
+    const char *help;
+#endif
 } pv_pinfo_t;
 extern const pv_pinfo_t pv_pinfo[P_NGLOBAL];
 extern const char *const pv_page_name[PG_COUNT];
 /* an effect of the library, and its settings (name 0: it has no such setting) */
 typedef struct {
-    const char *name, *tag, *group, *what, *press;
+    const char *name, *tag, *group, *what;
     uint8_t fam, gw, glo, ghi, gsh, x0, floor;
+#ifdef PV_WITH_HELP
+    const char *press;
+#endif
 } pv_fxinfo_t;
 extern const pv_fxinfo_t pv_fx[FX_COUNT];
 extern const pv_pinfo_t pv_fxp[FX_COUNT][3];
@@ -73,6 +80,7 @@ int pv_nkits_bank(void);                 /* the bank's alone: kit pv_nkits_bank(
  * once it is, and from then on nothing reads what was given before. Main loop. */
 void pv_user(const uint8_t *bank, const uint8_t *(*piece)(uint32_t q));
 int pv_user_now(void);
+extern const int16_t pv_ima_step[89];    /* the bank's coding: IMA ADPCM's steps (the reader's, and RESAMPLE's coder's) */
 /* the tape's loop as it stands, for RESAMPLE: 0 = there is one (playing, or taking a layer) */
 typedef struct {
     const uint8_t *buf;                  /* mu-law, a byte a sample */

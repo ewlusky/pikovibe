@@ -1048,10 +1048,13 @@ static void pk_act(int a, int on, uint32_t now)
         pk_say_num("RESET: SCENE", "", pk_s.cur + 1);
         break;
     case A_SAVE:
-        if (pk_ui.btn >> B_FX & 1u)                  /* with FX held too: the factory's scenes */
+        if (pk_ui.btn >> B_FX & 1u) {                /* with FX held too: the factory's scenes */
+            pk_ui.bt_long[B_FX] = 1;                 /* (FX's own hold has had its job: pressed after SAVE, its PLAIN
+                                                      * would come 40 ms on and put the old locks over them) */
             pk_restore();
-        else
+        } else {
             pk_save();
+        }
         break;
     case A_AB:
         pk_ab_tap();

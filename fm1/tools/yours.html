@@ -22,6 +22,7 @@
   button { background: #2c2531; border: 1px solid #4a3f50; border-radius: .5rem; padding: .4rem .85rem; cursor: pointer; }
   button.main { background: var(--pink); color: #1c0910; border-color: var(--pink); font-weight: 600; }
   button:disabled { opacity: .45; cursor: default; }
+  tr.out { opacity: .45; }
   select, input[type=text], input[type=number] { background: #221c26; border: 1px solid #4a3f50; border-radius: .5rem; padding: .3rem .45rem; }
   input[type=number] { width: 5.5rem; }
   input[type=text] { width: 9rem; }
@@ -284,12 +285,13 @@ function pvYours() {
     }
     return 0
   }
+  // what a kit takes of a list in its order: four grooves and two fills at most. list: [{ fill }]
+  const kitTakes = (list) => [...list.filter((s) => !s.fill).slice(0, 4), ...list.filter((s) => s.fill).slice(0, 2)]
   const asName = (s, n = 11) => s.toUpperCase().replace(/\.[A-Z0-9]+$/, '').replace(/[^A-Z0-9 #'.-]+/g, ' ').trim().slice(0, n) || 'LOOP'
 
   // sections: [{ name, x (mono floats at rate), rate, beats, bpm, fill }] grooves first -> the image (Uint8Array)
   function build(sections, kitName) {
-    const grooves = sections.filter((s) => !s.fill).slice(0, 4), fills = sections.filter((s) => s.fill).slice(0, 2)
-    const order = [...grooves, ...fills]
+    const order = kitTakes(sections), grooves = order.filter((s) => !s.fill), fills = order.filter((s) => s.fill)
     if (!grooves.length) throw new Error('a kit needs a groove (a loop that is not a fill)')
     // (the FM-1 checks a kit at the very end, after the old one is gone: a tempo it would refuse stops here)
     if (order.some((s) => !(Math.round(s.bpm * 10) >= 300 && Math.round(s.bpm * 10) <= 3300))) throw new Error('a tempo outside 30 to 330 BPM: mend its Bars or BPM')
@@ -436,7 +438,7 @@ function pvYours() {
     }
     return { hello, erase, write }
   }
-  return { build, readImage, pickRate, resample, fileRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, u32, STATUS, PIECES, CK, USE, PIECE, asName }
+  return { build, readImage, pickRate, kitTakes, resample, fileRate, mark, imaEncode, imaDecode, answer, client, crc32, frame, pack7, u32, STATUS, PIECES, CK, USE, PIECE, asName }
 }
 // ---- end core ----
 
@@ -573,9 +575,10 @@ function row(l, i) {
 }
 function draw(l) {
   const cv = l.canvas, s = l.section
-  if (!cv || !s || !s.slices) return
+  if (!cv) return
   const g = cv.getContext('2d'), W = cv.width, H = cv.height
   g.clearRect(0, 0, W, H)
+  if (!s || !s.slices) return                   // (a loop the kit leaves out: nothing to show)
   g.fillStyle = '#5fe0e8'
   s.slices.env.forEach((v, i) => { const h = Math.max(1, v / 255 * H); g.fillRect(i * W / 120, (H - h) / 2, W / 120, h) })
   const n = s.x.length, colours = ['#555', '#ff6096', '#f3ecef', '#5fe0e8']
@@ -607,10 +610,17 @@ function rebuild(keep) {                        // keep: the rows stay as they a
     return refresh()
   }
   if (!loops.length) { $('kit').className = 'info dim'; $('kit').textContent = 'No loops yet.'; return refresh() }
-  const parts = loops.map((l) => ({ l, seconds: l.bars === 4 ? (l.x.length >> 1) / l.rate : l.seconds }))   // (as render takes it)
-  const rate = P.pickRate(parts)
+  // the kit takes four grooves (by their letters) and two fills; a loop it leaves out has no say in the kit's rate
+  const order = P.kitTakes([...loops.filter((l) => l.as !== 'FILL').sort((a, b) => a.as.localeCompare(b.as)), ...loops.filter((l) => l.as === 'FILL')]
+    .map((l) => ({ l, fill: l.as === 'FILL', seconds: l.bars === 4 ? (l.x.length >> 1) / l.rate : l.seconds }))).map((t) => t.l)   // (seconds: as render takes it)
+  loops.forEach((l, i) => {
+    l.out = !order.includes(l)
+    if (l.out) l.section = null
+    tb.rows[i].classList.toggle('out', l.out)
+    tb.rows[i].title = l.out ? 'left out: a kit takes four grooves and two fills' : ''
+  })
+  const rate = P.pickRate(order.map((l) => ({ seconds: l.bars === 4 ? (l.x.length >> 1) / l.rate : l.seconds })))
   if (!rate) { $('kit').innerHTML = '<span class="bad">These loops are too long for the FM-1 together, even at 8 kHz: leave one out.</span>'; return refresh() }
-  const order = [...loops.filter((l) => l.as !== 'FILL').sort((a, b) => a.as.localeCompare(b.as)), ...loops.filter((l) => l.as === 'FILL')]
   try {
     const sections = []
     for (const l of order) {
@@ -626,8 +636,7 @@ function rebuild(keep) {                        // keep: the rows stay as they a
     $('kit').textContent = `Kit ${k.name}: ${k.sections.filter((s) => !s.fill).length} grooves, ${k.sections.filter((s) => s.fill).length} fills, ` +
       `at ${rate.toLocaleString()} Hz (${k.used} of ${P.PIECES} pieces).` + (rate < 22050 ? ' Fewer or shorter loops go in at a higher rate.' : '') +
       (loops.some((l) => l.bars === 4) ? '\nA loop of four bars: its first two.' : '') +
-      (order.filter((l) => l.as !== 'FILL').length > 4 || order.filter((l) => l.as === 'FILL').length > 2
-        ? '\nFour grooves and two fills at most: the rest are left out.' : '')
+      (order.length < loops.length ? '\nFour grooves and two fills at most: the dimmed ones are left out.' : '')
   } catch (e) {
     $('kit').innerHTML = `<span class="bad">${e.message}</span>`
   }

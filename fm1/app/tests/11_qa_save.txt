@@ -87,3 +87,25 @@ expect scene 1
 wait 100
 expect s.GHOST 30
 expect s.TEMPO 165
+# SAVE held first and FX after it are the factory's scenes too, and only that. Until 4.5 FX's own long hold came
+# 40 ms after SAVE's, turned PLAIN on and put the locks FX's press had let go over the factory's scene. Scene 1 was
+# saved with GHOST 30 above; the factory's has 25 and no lock.
+key b0 down 100 60
+wait 40
+turn K4 2 20
+key b0 up
+wait 40
+expect v.locks 1
+expect v.GHOST 30
+press SAVE
+wait 40
+press FX
+wait 800
+release FX
+release SAVE
+wait 300
+expect scene 1
+expect v.GHOST 25
+expect s.GHOST 25
+expect plain 0
+expect v.locks 0

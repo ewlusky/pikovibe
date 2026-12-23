@@ -16,7 +16,9 @@ manner of the Erica Synths Pikocore XL. Every press it makes shows on the key li
 place the sound is really read from, so rolls, reverses, brakes and scratches all show. One button keeps what just
 happened going round, one grabs it to tape, and one puts everything back.
 
-This is version 4.4 (the change list is at the end): kit 10, YOURS, a kit of your own in the FM-1's spare flash
+This is version 4.5 (the change list is at the end): STOP is silence whatever is locked, the tape's loop comes back
+in step, a scene's keys and dice are its own from the step it lands on, and there is room in the flash again for what
+comes next. Since 4.4, kit 10, YOURS, a kit of your own in the FM-1's spare flash
 (RESAMPLE the tape's loop into it, or write one from a computer), a ghost that learns from how you play, and SWAP, a
 kit made of the parts of others. Since 4.3, A/B on a tap of SAVE, VARY and NEW for the dice, an idle ghost,
 ROULETTE (two breaks, turn and turn about), ACCENT (an accent lane) and SUB, a sine under every kick. Since 4.2, the cymbals' air rebuilt over every part kept at a low rate, a
@@ -54,7 +56,7 @@ MIDIWeb app on an iPhone), plug the FM-1 in by USB and press Install under PIKOV
 its update mode and writes the package; the FM-1 comes back as PIKOVIBE. Any other FM-1 firmware goes back on the same
 way.
 
-The kits take most of the FM-1's flash (the megabyte holds 729 KB of drums), so PIKOVIBE's code reaches further up
+The kits take most of the FM-1's flash (the megabyte holds 711 KB of drums), so PIKOVIBE's code reaches further up
 than most firmwares'. Installing it writes over what another firmware saved in that part of the flash on the same
 FM-1, a song FMLOOP kept, for one. The panel calibration is kept. Scenes saved with 3.0 are replaced by 3.1's
 factory scenes, because a scene now names a kit and a section.
@@ -70,7 +72,9 @@ factory scenes, because a scene now names a kit and a section.
    keeps them.
 5. **Hold a black key and twist K4 to the right**: the effect is locked on and you can let go. The key's light stays
    at half and its box on the screen turns amber. Hold the key and twist K4 to the left to let it go, or tap **FX**
-   and every locked key lets go at once.
+   and every locked key lets go at once. While the groove is stopped, a lock on an effect that sounds by itself or
+   holds the sound (ROLL, BOUNCE, BUILD, NOISE, STOP, SCRATCH, STRETCH, HALF) rests, so STOP is silence; it is
+   there again under a white key, and with PLAY.
    **Turn K4 one click at a time instead** and the lock goes OFF, 25%, 50%, 75%, ON. In between, the effect comes
    and goes by itself: it is there for two, four or six of every eight beats, on beats the dice picked. The key's
    light blinks the pattern, its box on the screen fills on those beats, and under K4 eight pips show them. The
@@ -563,7 +567,7 @@ by lane, and a change that is heard twice before the next), to Vald Labs' [Vekte
 (chance by the beat); the code is written here.
 The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
 
-## Since 4.4 (in the sources; no package yet)
+## Changes in 4.5
 
 - **STOP is silence, whatever is locked.** A lock on ROLL, BOUNCE, BUILD or NOISE played on by itself after STOP, at full
   level, and a slice let go under a locked STOP, SCRATCH, STRETCH or HALF never ended. Such a lock rests now while the
@@ -572,7 +576,22 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   with the break unless REC had been pressed on the bar.
 - **RESAMPLE does not keep a silent loop** (REC with nothing playing): it was kept as a groove, brought up to the kits'
   loudness, and the oldest groove went for it. It says THE LOOP IS SILENT.
-- SWAP is on the keys of scene 2, ACCENT of scene 4; SUB is locked on in scene 7 and ROULETTE in scene 12.
+- Four of the factory's scenes use the effects of 4.3 and 4.4: SWAP in THINK (scene 2), ACCENT in SCORPIO (4), SUB
+  locked on in RUSH (7), ROULETTE locked on in MASH (12). Scenes you have saved stay yours; FX and SAVE held bring
+  the factory's.
+- **A scene is all there from the step it lands on.** A SUB or ACCENT locked on in the scene missed the first kick
+  it landed on, and the scene before's could sound once more there; and the scene's PATTERN took a block to arrive,
+  so the first two bars after a scene landed, and after RESET, could be another pattern's.
+- NEW asked while a VARY waits for the bar lands as the pattern it is (it landed varied once, and stayed so).
+- ACCENT locked on is at its depth on the first step after PLAY and RESET (it eased in over that hit).
+- SAVE held first and FX after it is the factory's scenes too, and only that: FX's own long hold came 40 ms later,
+  turned PLAIN on and put the locks its press had let go over the factory's scene.
+- The kit page: loops it leaves out (more than four grooves, more than two fills) no longer count when it picks
+  the kit's rate, and it marks them.
+- **Room in the flash.** The code that runs from RAM and the start values are stored packed and unpacked at
+  power-on (fm1-base's `boot_pack`), the manual's sentences' pointers are out of the FM-1's tables, and RESAMPLE's
+  coder reads the same table of steps as the player. Nothing you hear or press changes by it; the build prints
+  what each function takes (`tools/size_report.py`), so the next feature's cost is seen before it is built.
 
 ## Changes in 4.4
 
