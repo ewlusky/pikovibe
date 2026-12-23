@@ -29,7 +29,7 @@ key b0 down 100 90
 wait 600
 expect press0 >95
 shot roll_hard.png
-# held, K1 to K3 are ROLL's own RATE, BEND and RAMP, not the page's GHOST, DJ FILTER and DRIVE
+# held, K1 to K3 are ROLL's own RATE, BEND and CHAR, not the page's GHOST, DJ FILTER and DRIVE
 turn K1 2
 expect v.key1.1 8
 expect v.GHOST 0

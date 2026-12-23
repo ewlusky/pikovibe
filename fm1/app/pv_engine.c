@@ -911,6 +911,14 @@ static void resync(void)
 static const float ROLL_STEPS[17] = { 4.0f, 3.0f, 2.0f, 1.5f, 1.0f, 0.666667f, 0.5f, 0.333333f, 0.25f, 0.166667f, 0.125f,
                                       0.083333f, 0.0625f, 0.0625f, 0.0625f, 0.0625f, 0.0625f };
 static const float BOUNCE_OVER[3] = { 4.0f, 8.0f, 16.0f };
+/* the step the dice go by (the rules', a roll's character): the clock's, or under KEEP the step of the kept two bars
+ * that this one repeats */
+static inline uint32_t kept_step(uint32_t s) { return kept ? keep_t - ((keep_t - s) & KM) : s; }
+static inline uint32_t rule_step(void) { return kept_step(gstep); }
+/* ROLL's characters, K3's list (pv_map.h): what the repeats do as they go. FADE is left of EVEN and SWELL at the far
+ * right, where the knob had the fade and the swell when it was RAMP: a scene saved before 4.5 keeps the one it had. */
+enum { RC_FADE = -1, RC_EVEN, RC_SLOWS, RC_SWING, RC_GALLOP, RC_332, RC_PAIR, RC_DICE, RC_ANY, RC_SWELL };
+static int8_t rp_ch, rp_any, rp_beat;    /* the character of the roll that runs, ANY's pick for it, the beat it began in */
 /* the repeat about to sound: the steps until the next, its level and its pitch in semitones */
 static float rp_interval(float *amp, float *st)
 {
@@ -936,25 +944,51 @@ static float rp_interval(float *amp, float *st)
         *amp = 0.8f + 0.2f * u;
         *st = fpct(FX_BUILD, 2) * 12.0f * u;
     } else {
-        int idx = fint(FX_ROLL, 0) + (int)(fx_x[FX_ROLL] * 4.99f);
-        float bend = fbip(FX_ROLL, 1), ramp = fbip(FX_ROLL, 2);
+        int idx = fint(FX_ROLL, 0) + (int)(fx_x[FX_ROLL] * 4.99f), ch = fint(FX_ROLL, 2);
+        float bend = fbip(FX_ROLL, 1);
+        if (ch == RC_ANY)
+            ch = rp_any;
+        rp_ch = (int8_t)ch;
+        if (ch == RC_SLOWS) {                              /* a rate slower every beat of the bar (a repeat that falls on
+                                                            * the beat's line is on the next rate's grid too: no stub), and
+                                                            * from the top after two bars. Pressure pushes back: lean on it
+                                                            * and it holds its speed */
+            idx -= ((int)(rp_clock * 0.5f) - rp_beat) & 7;
+            if (idx < 0)
+                idx = 0;
+        }
         iv = ROLL_STEPS[idx > 16 ? 16 : idx];
         *st = f_clamp(bend * 2.0f * k, -24.0f, 24.0f);     /* up to two semitones a repeat */
-        if (ramp != 0.0f) {                                /* RAMP: over the steps since the first repeat, two bars at most */
-            float u = (float)k * iv / (16.0f * (ramp < 0.0f ? -ramp : ramp));
-            *amp = ramp < 0.0f ? f_exp2(-5.0f * u) : f_clamp(0.06f + 0.94f * u, 0.06f, 1.0f);
-        } else {
-            *amp = 1.0f;
-        }
+        if (ch == RC_FADE)                                 /* sixteen repeats down to a whisper, or up from one: counted */
+            *amp = f_exp2(-0.3125f * k);                   /* in repeats, so a faster roll fades faster */
+        else if (ch == RC_SWELL)
+            *amp = f_clamp(0.06f + 0.05875f * k, 0.06f, 1.0f);
     }
     return iv < lo ? lo : iv;
 }
 static void rp_tick(void)
 {
-    float amp, st, iv = rp_interval(&amp, &st);
-    int xf = (int)(iv * sps * 0.25f);
-    trig(roll_brk, roll_slice, roll_start, amp < 0.03f ? 0.03f : amp, sl_pan(brk_at(roll_brk), roll_slice, 3),
-         f_exp2(st * (1.0f / 12.0f)), 1.0f, xf > XF ? XF : xf < 16 ? 16 : xf);
+    float amp, st, iv = rp_interval(&amp, &st), start = roll_start;
+    int xf = (int)(iv * sps * 0.25f), c = (int)(rp_clock / iv + 0.0005f), s = roll_slice;   /* c: its place on the grid */
+    int ch = rp_mode == FX_ROLL ? rp_ch : RC_EVEN;
+    uint32_t fig = 0xFFu;                                  /* the places of every eight that sound */
+    if (ch == RC_GALLOP) {                                 /* da, da-da */
+        fig = 0xDDu;
+    } else if (ch == RC_332) {                             /* three, three, two */
+        fig = 0x49u;
+    } else if (ch == RC_DICE) {                            /* the pattern's: a figure a bar, four bars of them, back */
+        fig = rng_seed >> (((rule_step() >> 3) & 3u) * 5u);   /* with RESET, other ones with NEW, KEEP's under KEEP */
+        fig |= (fig >> 9) | 1u;
+    } else if (ch == RC_PAIR && (roll_k & 1)) {            /* every second repeat is the slice a beat away, when the */
+        const pv_brk_t *b = brk_at(roll_brk);              /* kit has a drum there */
+        if (b->kind[(s ^ 2) & (PV_NSL - 1)] != PV_KIND_REST) {
+            s = (s ^ 2) & (PV_NSL - 1);
+            start = sl_start(b, s);
+        }
+    }
+    if (!roll_k || ((fig >> (c & 7)) & 1u))                /* (a repeat left out lets the one before ring on) */
+        trig(roll_brk, s, start, amp < 0.03f ? 0.03f : amp, sl_pan(brk_at(roll_brk), s, 3),
+             f_exp2(st * (1.0f / 12.0f)), 1.0f, xf > XF ? XF : xf < 16 ? 16 : xf);
     roll_k++;
     if (rp_mode == FX_BOUNCE) {                            /* as the gaps come; a new round starts on its line */
         float over = BOUNCE_OVER[fint(FX_BOUNCE, 0)], edge = ((float)(int)(rp_clock / over + 0.0005f) + 1.0f) * over;
@@ -962,18 +996,26 @@ static void rp_tick(void)
         if (rp_next > edge - 0.3f * iv)                    /* no stub before the line */
             rp_next = edge;
     } else {                                               /* on the grid of its interval */
-        rp_next = ((float)(int)(rp_clock / iv + 0.0005f) + 1.0f) * iv;
+        rp_next = ((float)c + 1.0f) * iv;
+        if (ch == RC_SWING && !(c & 1))                    /* long, short: every second one a third late */
+            rp_next += iv * 0.333333f;
     }
 }
 /* a repeater begins: it takes the slice that sounds */
 static void rp_begin(int mode)
 {
     head_t *h = &HD[cur];
+    uint32_t g = step_len > 0 ? gstep : gstep + 1u, r;      /* (PLAY and RESET: the count is a step behind till the first
+                                                            * tick, and a repeater locked on from them was a step off
+                                                            * the bar's grid: a roll in quarters fell on the "and"s) */
     rp_mode = mode;
     roll_k = 0;
     rp_run = 0.0f;
     bld_u = 0.0f;
-    rp_clock = (float)(gstep & 15u) + (step_len > 0 ? (float)step_pos / (float)step_len : 0.0f);
+    rp_clock = (float)(g & 15u) + (step_len > 0 ? (float)step_pos / (float)step_len : 0.0f);
+    rp_beat = (int8_t)(rp_clock * 0.5f);
+    r = (rng_seed >> ((kept_step(g) >> 3) & 15u)) & 7u;    /* ANY's pick: a character a bar of sixteen from the pattern's */
+    rp_any = (int8_t)(r == 0u ? RC_FADE : r == 7u ? RC_SWELL : (int)r);   /* dice, never EVEN, the same each time round */
     if (h->on && h->gt > 0.0f) {
         roll_brk = h->bi;
         roll_slice = h->slice;
@@ -1097,14 +1139,11 @@ static inline uint32_t dice_var_at(uint32_t step)
     return (kept && step < dp_at ? dvp : dv)[((step & ((1u << ph_shift()) - 1u)) >> 4) & 7u];
 }
 /* a rule's own dice, for the part of the phrase it is in */
-static inline uint32_t rule_step(void);
 static inline uint32_t rule_lane(uint32_t tag) { return dice_lane(rng_seed + 0x9e3779b1u * dice_var_at(rule_step()), tag); }
 static inline uint32_t rule_p(float p)                     /* a chance 0..1 as the dice take it: 0 never, 65536 always */
 {
     return p <= 0.0f ? 0u : p >= 1.0f ? 65536u : (uint32_t)(p * 65536.0f);
 }
-/* the step the rules go by: the clock's, or under KEEP the step of the kept two bars that this one repeats */
-static inline uint32_t rule_step(void) { return kept ? keep_t - ((keep_t - gstep) & KM) : gstep; }
 /* HUMAN: a hit of the ghost's or of a rule's as a hand would play it at this step, softer and duller by dice that come
  * round with the phrase; mostly nearly as it was, now and then a ghost note, and less so on the beat */
 static float human(float amp)

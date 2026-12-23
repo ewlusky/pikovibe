@@ -2124,11 +2124,163 @@ def test_roll_as_is():
     say("roll_as_is", True, "; ".join(f"{name}: {crc(script)}" for name, script in takes))
 
 
+def test_roll_chars():
+    """ROLL's characters, K3 with the key held (CHAR): what the repeats do as they go. A line a character, measured
+    where the head is moved (a repeat: while a repeater runs nothing else moves it) and in the sound. ROLL is locked
+    on a bar in, on the Amen's kick at step 8, in sixteenths unless a line says otherwise."""
+    b = BANK[0]
+    step = RATE * 60 / round(b.bpm10 / 10) / 2               # samples a step (an eighth note)
+    t0 = int(round(8 * step))                                # where the roll begins
+    MARKED = False                                           # (False: the numbers are shown and nothing fails yet)
+
+    def told(name, got):
+        ok, words = got
+        say(name, bool(ok) or not MARKED, words + ("" if MARKED else f" (shown only, its mark is not set yet: it would say {bool(ok)})"))
+
+    def tried(fn):
+        try:
+            return fn()
+        except (Exception, SystemExit) as e:
+            return False, "could not measure: " + type(e).__name__ + " " + (" ".join(str(e).split())[:160] or "(no words: the bench host crashed)")
+
+    def take(sets, bars=3, block=16):
+        return Run(start(0, sets) + "wait 4b\nlock 1\n" + f"wait {bars * 4}b\n", block=block)
+
+    def moves(r, a=0.0, z=1e9, base=None):
+        """the places (in steps from the roll's begin, or from base) at which the head was moved, from a to z"""
+        h, f = r.t["head_fine"].astype(np.float64) / 256.0, r.t["frame"].astype(np.float64)
+        d = np.diff(h)
+        k = np.flatnonzero((d < 0) | (d > 4 * r.block)) + 1
+        at = (f[k] - r.block - (t0 if base is None else base)) / step
+        return at[(at >= a) & (at < z)]
+
+    def level(r, k, iv=0.5):                                 # the k-th repeat's level
+        a, z = t0 + int((k * iv) * step) + 64, t0 + int(((k + 1) * iv) * step) - 64
+        return rms_db(r.mono[a:z])
+
+    even = {}
+
+    def plain():
+        if "r" not in even:
+            even["r"] = take("")
+        return even["r"]
+
+    def grid():                                              # EVEN: sixteen to the bar, and the bar after it
+        m = moves(plain(), 0.25, 16.25)
+        gaps = np.diff(m)
+        return len(m) == 32 and float(np.abs(gaps - 0.5).max()) < 0.02, (
+            f"EVEN: {len(m)} repeats in two bars, the gaps between them {float(gaps.min()):.3f} to {float(gaps.max()):.3f} of a step")
+
+    def fade():
+        f, sw, e = take("kset 1 CHAR -1\n"), take("kset 1 CHAR 8\n"), plain()
+        f0, f12, s0, s15, e0, e12 = level(f, 0), level(f, 12), level(sw, 0), level(sw, 15), level(e, 0), level(e, 12)
+        return f12 < f0 - 12.0 and s0 < s15 - 12.0 and abs(e12 - e0) < 3.0, (
+            f"FADE: the first repeat {f0:.1f} dB, the thirteenth {f12:.1f}; SWELL: the first {s0:.1f}, the sixteenth {s15:.1f}; "
+            f"EVEN: {e0:.1f} and {e12:.1f}")
+
+    def old():                                               # what RAMP had saved: left is FADE, far right SWELL
+        a = np.array_equal(take("kraw 1 3 -20\n", block=256).x, take("kset 1 CHAR -1\n", block=256).x)
+        z = np.array_equal(take("kraw 1 3 20\n", block=256).x, take("kset 1 CHAR 8\n", block=256).x)
+        d = not np.array_equal(take("kset 1 CHAR -1\n", block=256).x, take("kset 1 CHAR 8\n", block=256).x)
+        return a and z and d, f"a number RAMP saved: -20 plays as FADE ({a}), +20 as SWELL ({z}), and the two are not one ({d})"
+
+    def slows():
+        m = moves(take("kset 1 CHAR 1\n", bars=5), 0.02, 32.0) + 0.01   # (a repeat on a beat's line is seen a block early)
+        per = [int(((m >= 2 * k) & (m < 2 * k + 2)).sum()) for k in range(8)]
+        gaps = np.diff(m)
+        again = m[(m >= 16.0) & (m < 18.0)]
+        return per[0] >= 3 and per[0] > per[2] > per[5] and float(gaps.min()) > 0.15 and len(again) >= 3, (
+            f"SLOWS: repeats a beat, eight beats: {per}, the shortest gap {float(gaps.min()):.3f} of a step, and after two "
+            f"bars from the top: {len(again)} in the beat")
+
+    def swing():
+        g = np.diff(moves(take("kset 1 CHAR 2\n"), 0.25, 8.25))
+        lo, hi = g[1::2], g[0::2]
+        if float(lo.mean()) > float(hi.mean()):
+            lo, hi = hi, lo
+        return len(g) >= 14 and abs(float(hi.mean()) / float(lo.mean()) - 2.0) < 0.25 and float(np.ptp(hi)) < 0.03 and float(np.ptp(lo)) < 0.03, (
+            f"SWING: the gaps take turns, {float(hi.mean()):.3f} and {float(lo.mean()):.3f} of a step ({len(g)} of them in a bar)")
+
+    def figures():
+        g, t, e = take("kset 1 CHAR 3\n"), take("kset 1 CHAR 4\n"), plain()
+        ng, nt, ne = len(moves(g, 7.75, 15.75)), len(moves(t, 7.75, 15.75)), len(moves(e, 7.75, 15.75))
+        tg = sorted(set(int(round(v * 2)) % 8 for v in moves(t, 7.75, 15.75)))
+        gg = sorted(set(int(round(v * 2)) % 8 for v in moves(g, 7.75, 15.75)))
+        return ne == 16 and ng == 12 and nt == 6 and tg == [0, 3, 6] and gg == [0, 2, 3, 4, 6, 7], (
+            f"in the roll's second bar EVEN has {ne} repeats, GALLOP {ng} at the places {gg} of every eight, 3-3-2 {nt} at {tg}")
+
+    def pair():
+        r = take("kset 1 CHAR 5\n")
+        f = r.t["frame"]
+        sl = r.t["slice"][(f > t0 + 0.6 * step) & (f < t0 + 8 * step)]
+        runs = [int(sl[0])] + [int(v) for u, v in zip(sl[:-1], sl[1:]) if v != u]
+        ok, bad, jump, quiet, worst = follow(Run(start(0, "kset 1 CHAR 5\n") + "wait 4b\nlock 1\nwait 12b\n", block=32, bank=NOTOP))
+        share = ok / max(1, ok + bad)
+        return set(runs) == {8, 10} and len(runs) >= 14 and share >= 0.97 and ok > 300, (
+            f"PAIR: the slices that sound in the roll's first bar: {runs[:8]}... ({len(runs)} turns); the playhead goes where "
+            f"the sound goes in {100 * share:.2f} % of {ok + bad} windows (worst match {worst:.2f}, {jump} more hold a jump)")
+
+    def dice():
+        def bar2(seed):
+            r = take(f"pseed {seed}\nkset 1 CHAR 6\n", bars=5)
+            return r, [sorted(set(int(round(v * 2)) % 8 for v in moves(r, 8.0 * k - 0.25, 8.0 * k + 7.75))) for k in range(1, 4)]
+        (a, fa), (a2, _), (c, fc), (d, fd) = bar2(5), bar2(5), bar2(37), bar2(12)
+        same = np.array_equal(a.x, a2.x)
+        differ = len({str(fa), str(fc), str(fd)})
+        return same and differ >= 2 and all(0 in bar and 2 <= len(bar) for bar in fa + fc + fd), (
+            f"DICE: the places of every eight that sound, bar by bar: pattern 5 {fa}, pattern 37 {fc}, pattern 12 {fd}; "
+            f"the same pattern twice is the same sound ({same})")
+
+    def any_():
+        e = take("pseed 5\n", block=256).x
+        runs = {n: take(f"pseed {n}\nkset 1 CHAR 7\n", block=256).x for n in (5, 37, 12, 3, 40)}
+        again = take("pseed 5\nkset 1 CHAR 7\n", block=256).x
+        never = all(not np.array_equal(x, e) for x in runs.values())
+        kinds = len({x[t0:t0 + int(16 * step)].tobytes() for x in runs.values()})
+        r = Run(start(0, "pseed 5\nkset 1 CHAR 7\n") + "wait 4b\nlock 1\nwait 8b\nmark here\nreset\nwait 4b\nlock 1\nwait 8b\n")
+        back = np.array_equal(r.x[r.marks["here"]:][:int(11.5 * 2 * step)], r.x[:int(11.5 * 2 * step)])
+        return never and kinds >= 2 and np.array_equal(again, runs[5]) and back, (
+            f"ANY: five patterns give {kinds} different rolls, none of them EVEN's ({never}); the same pattern twice is the "
+            f"same roll ({np.array_equal(again, runs[5])}), and after RESET again ({back})")
+
+    def keep():                                              # KEEP's two bars: DICE's two figures of them, round and round
+        def bars(script):
+            r = Run(start(0, "pseed 5\nkset 1 CHAR 6\n") + "wait 4b\nlock 1\n" + script, block=16)
+            return [sorted(set(int(round(v * 2)) % 8 for v in moves(r, 8.0 * k - 0.25, 8.0 * k + 7.75))) for k in range(4, 11)]
+        kept, free = bars("wait 12b\nkeep\nwait 36b\n"), bars("wait 48b\n")
+        held = all(kept[i] == kept[i + 2] for i in range(len(kept) - 2))
+        moved = any(free[i] != free[i + 2] for i in range(len(free) - 2))
+        four = all(free[i] == free[i + 4] for i in range(len(free) - 4))
+        return held and moved and four, (
+            f"DICE under KEEP: the figures bar by bar {kept[:4]} (every second one the same: {held}); left free "
+            f"{free[:4]}... (four bars of them, then again: {four}; two alike would tell nothing: {not moved})")
+
+    def play():                                              # locked on from PLAY, in quarters: on the beats
+        r = Run(start(0, "kset 1 RATE 2\nlock 1\n") + "wait 9b\n", block=16)
+        m = moves(r, 0.5, 16.0, base=0)
+        off = np.abs(m / 2.0 - np.round(m / 2.0)) * 2.0
+        return len(m) >= 6 and float(off.max()) < 0.05, (
+            f"quarters, locked on from PLAY: the repeats fall at the steps {[round(float(v), 2) for v in m[:6]]} "
+            f"(until 4.5 a step late: 1, 3, 5)")
+
+    told("roll_grid", tried(grid))
+    told("roll_fade", tried(fade))
+    told("roll_old", tried(old))
+    told("roll_slows", tried(slows))
+    told("roll_swing", tried(swing))
+    told("roll_figures", tried(figures))
+    told("roll_pair", tried(pair))
+    told("roll_dice", tried(dice))
+    told("roll_any", tried(any_))
+    told("roll_keep", tried(keep))
+    told("roll_play", tried(play))
+
+
 TESTS = [test_playhead_plain, test_playhead_played, test_playhead_ghost, test_slip, test_reset, test_ghost, test_keep,
          test_controls, test_library, test_roulette, test_swap, test_accent, test_sub, test_keys, test_dice, test_speaker, test_top, test_odds, test_lock_rest, test_levels, test_tape, test_scene, test_sections, test_fill, test_rules,
          test_pattern, test_vary, test_autofill, test_blocks, test_pieces, test_idle,
          test_hands, test_qa_release, test_qa_glide, test_qa_nofill_tap, test_yours, test_learn, test_fixes_44, test_fixes_45,
-         test_roll_as_is]
+         test_roll_as_is, test_roll_chars]
 
 if __name__ == "__main__":
     want = sys.argv[1:]

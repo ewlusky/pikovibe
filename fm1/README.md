@@ -288,7 +288,7 @@ Any of them can sit on any black key. K1 to K3 are the effect's own settings whi
 
 | Effect | Kind | What it does | Pressing harder | Its knobs while the key is held | Ghost |
 |---|---|---|---|---|---|
-| ROLL | CUT | The slice that sounds repeats. The repeats keep to the bar's grid, so 3/16 or a triplet rate lands back on the one. | faster | K1 **RATE** (1/2, 3/8, 1/4, 3/16, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64, 1/64T, 1/128, starts at 1/16): how often it repeats; pressure makes it faster<br>K2 **BEND** (-50 to +50, starts at 0): each repeat lower (left) or higher (right)<br>K3 **RAMP** (-50 to +50, starts at 0): the repeats fade away (left) or swell up from quiet (right), slower further out: up to two bars | ROLLS |
+| ROLL | CUT | The slice that sounds repeats. The repeats keep to the bar's grid, so 3/16 or a triplet rate lands back on the one. CHAR gives the roll a character; with ANY the pattern's dice pick one each time a roll begins, the same each time round. | faster | K1 **RATE** (1/2, 3/8, 1/4, 3/16, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64, 1/64T, 1/128, starts at 1/16): how often it repeats; pressure makes it faster<br>K2 **BEND** (-50 to +50, starts at 0): each repeat lower (left) or higher (right)<br>K3 **CHAR** (FADE, EVEN, SLOWS, SWING, GALLOP, 3-3-2, PAIR, DICE, ANY, SWELL, starts at EVEN): what the repeats do as they go. EVEN: as they are. FADE away, or SWELL up from quiet, over sixteen repeats. SLOWS: a rate slower every beat, from the top again after two bars. SWING: long, short. GALLOP and 3-3-2 leave repeats out in those figures. PAIR takes turns with the slice a beat away. DICE: the pattern's dice write the figure. ANY: they pick the character | ROLLS |
 | BOUNCE | CUT | Repeats like a bouncing ball. They speed up over the first half of OVER and slow down over the second, quieter in the middle, as the Pocket Operator's bouncing ball. | (no change) | K1 **OVER** (1/2, 1 BAR, 2 BARS, starts at 1 BAR): it speeds up over the first half of this and slows down over the second<br>K2 **TOP** (1/16, 1/32, 1/64, 1/128, starts at 1/64): the fastest it gets<br>K3 **BEND** (-50 to +50, starts at 0): the pitch falls (left) or climbs (right) with the speed | ROLLS |
 | BUILD | CUT | A riser: repeats double, the lows drain. Quarters, eighths, sixteenths, thirty-seconds over OVER while a high-pass climbs. Let go on the one. The ghost leaves this one to you. | (no change) | K1 **OVER** (1 BAR, 2 BARS, 4 BARS, 8 BARS, starts at 2 BARS): how long the build takes to reach the top<br>K2 **LIFT** (0 to 100, starts at 70): how far the lows drain away on the way up<br>K3 **RISE** (0 to 100, starts at 30): how far the pitch climbs | never |
 | TRIPLET | CUT | The beat in triplets. Three of every four sixteenths, evenly spaced across the beat (the Pocket Operator's 6/8). | (no change) | K1 **PICK** (1 2 3, 1 2 4, 1 3 4, 2 3 4, starts at 1 2 3): which three of a beat's four sixteenths play<br>K2 **GRID** (1/8T, 1/16T, 1/4T, starts at 1/8T): three a beat, six a beat, or three across two beats<br>K3 **ACCENT** (0 to 100, starts at 30): the first of every three loud, the other two softer, down to ghost notes | ROLLS |
@@ -569,6 +569,19 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
 
 ## Changes in 4.5
 
+- **ROLL has characters.** Hold ROLL and turn K3: where RAMP was there is CHAR, what the repeats do as they go.
+  EVEN is the roll as it was. FADE and SWELL are RAMP's two ends, over sixteen repeats. SLOWS runs down, a rate
+  slower every beat, and starts again after two bars; lean on the key and it holds its speed. SWING is long, short.
+  GALLOP and 3-3-2 leave repeats out in those figures, and the one before rings on. PAIR takes turns with the slice
+  a beat away: kick, snare, kick, snare. With DICE the pattern's dice write the figure, a bar at a time, and with ANY
+  they pick the character each time a roll begins: both are the same every time round, come back with RESET and
+  change with NEW. Every character goes with every RATE and every BEND. The ghost's rolls have the key's character
+  too: RUSH (scene 7) has ANY on its second roll, GLITCH (scene 14) DICE.
+  A scene saved before 4.5 keeps what it had: RAMP to the left is FADE, RAMP at 0 EVEN, RAMP at 8 or more SWELL
+  (FADE sits left of EVEN and SWELL at the far right for that). Only a RAMP of 1 to 7, a swell of a beat at most,
+  now plays the character of that number.
+- A roll, a BOUNCE or a BUILD locked on from PLAY or RESET is on the bar's grid. It was a step off it: a roll in
+  quarters or halves fell on the "and"s, eighth triplets a sixth of a beat off.
 - **STOP is silence, whatever is locked.** A lock on ROLL, BOUNCE, BUILD or NOISE played on by itself after STOP, at full
   level, and a slice let go under a locked STOP, SCRATCH, STRETCH or HALF never ended. Such a lock rests now while the
   break stands and no slice is held. (Of 200 random players 19 left 4.4 sounding; of 2,000 none does now.)

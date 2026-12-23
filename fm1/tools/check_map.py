@@ -102,7 +102,7 @@ def value_text(p, v):
     if kind in ("PK_BI", "PK_ST"):
         return "%+d" % v if v else "0"
     if kind == "PK_LIST":
-        return p["list"].split("|")[v]
+        return p["list"].split("|")[v - p["lo"]]             # (as app.c's pk_val_text: counted from the lowest)
     if kind == "PK_NOTE":
         return ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][v % 12] + str(v // 12 - 1)
     if p.get("id") == "P_PATTERN" and v == 0:                  # (as app.c's pk_val_text writes it)
@@ -498,7 +498,7 @@ BREAKS = [
     ("two settings of an effect on one knob", "map", 'X(FX_ROLL,    1, "BEND",', 'X(FX_ROLL,    0, "BEND",', "two settings on knob 1"),
     ("an effect's settings that skip a knob", "map", 'X(FX_BEND,    1, "GLIDE",', 'X(FX_BEND,    2, "GLIDE",', "FX_BEND: its settings skip a knob"),
     ("a setting's name too long for its cell", "map", '"FEEDBACK", PK_PCT', '"FEEDBACKS", PK_PCT', "does not fit its knob's cell"),
-    ("an effect's setting nobody reads", "engine", "fbip(FX_ROLL, 2)", "fbip(FX_ROLL, 1)", "FX_ROLL RAMP is read by nobody"),
+    ("an effect's setting nobody reads", "engine", "fint(FX_ROLL, 2)", "fint(FX_ROLL, 1)", "FX_ROLL CHAR is read by nobody"),
     ("a setting read that the library does not list", "engine", "fint(FX_TRIPLET, 0)", "fint(FX_TRIPLET, 3)",
      "reads setting 4 of FX_TRIPLET, which the library does not list"),
     ("an effect nobody reads", "engine", "fx_xs[FX_RADIO]", "fx_xs[FX_WAH]", "FX_RADIO is read by nobody"),

@@ -12,6 +12,7 @@
  *   set NAME VALUE          a panel setting by its name in pv_map.h without the P_ (GHOST, KIT, SECT ...), in display units
  *   fx KEY EFFECT           black key KEY takes the effect (ROLL, WAH ...), with the effect's own defaults
  *   kset KEY NAME VALUE     a setting of the effect on the key, by its name on the screen (RATE, DEPTH ...)
+ *   kraw KEY 1|2|3 VALUE    the key's first, second or third setting as a scene holds it: any number, as it is
  *   lock KEY [1|2|3] | unlock KEY | unlock      the key's lock on (or a part lock: a quarter, a half, three quarters
  *                           of the beats), off; every lock off
  *                           KEY is 1..11 from the left, or an effect's name: the first key that holds it
@@ -303,6 +304,13 @@ int main(int argc, char **argv)
                 return 2;
             }
             pv_val[P_KEYP(k, i)] = (int16_t)pv_clamp(P_KEYP(k, i), atoi(w[3]));
+        } else if (!strcmp(w[0], "kraw") && nw > 3) {        /* as a scene of another version may hold it */
+            int i = atoi(w[2]);
+            if (i < 1 || i > 3) {
+                fprintf(stderr, "pvhost: a key has settings 1 to 3, not %s\n", w[2]);
+                return 2;
+            }
+            pv_val[P_KEYP(pad(w[1]), i - 1)] = (int16_t)atoi(w[3]);
         } else if (!strcmp(w[0], "lock") && nw > 1)
             lock_set(pad(w[1]), nw > 2 ? atoi(w[2]) : PV_LOCK_ON);
         else if (!strcmp(w[0], "unlock"))
