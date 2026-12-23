@@ -1955,7 +1955,8 @@ def test_fixes_45():
     the scene before's gave a false one); NEW asked while a VARY waits lands as it was sent; ACCENT is at its depth on
     the first step after PLAY and RESET; RESET and a scene landing play the scene's PATTERN from their first step. Each
     line was measured on 4.4's engine first (commit f33ba6b's run) and on the fixed one after; what 4.4 gave is in each
-    line's words."""
+    line's words. The last line is the tape under a MIDI clock (an FM-1 showed that fault, 23 December 2026): it is
+    shown only until a build has measured it, and what the engine gave before is from a model of it, not from a run."""
     import subprocess
     import time
     b = BANK[0]
@@ -2097,10 +2098,42 @@ def test_fixes_45():
         got = [tried(reset), tried(scene)]
         return all(g[0] for g in got), "; ".join(g[1] for g in got)
 
+    # The tape under a MIDI clock (pvhost's "clock BPM"). The firmware hands the engine the clock's tempo at every beat,
+    # a hair from the last one, as no clock's ticks are quite even: REC must find its bars all the same and the loop
+    # must stay on the beat. A clock that really changes tempo, and another BARS, must start the tape's bars again
+    def clock():
+        hair = [0, 3, -2, 1, -3, 2, 0, -1, 3, -3, 1, 2]      # ten-thousandths: a new tempo each beat, 0.06 % end to end
+        bpm = round(b.bpm10 / 10)
+
+        def beats(n, at=1.0):                                # (wait 1b is a beat at TEMPO, which pvhost leaves at bpm)
+            return "".join(f"clock {bpm * at * (1 + hair[i % 12] * 1e-4):.4f}\nwait 1b\n" for i in range(n))
+
+        r = run(start(0, "set BARS 1\n") + beats(12) + "tape\nwait 2k\nmark on\n" + beats(32) + "mark held\nwipe\n"
+                + beats(12) + beats(1, 1.05) + "tape\nwait 2k\nmark armed\n" + beats(5, 1.05) + "mark notyet\n"
+                + beats(4, 1.05) + "mark there\nwipe\n"
+                + beats(10, 1.05) + "set BARS 0\n" + beats(1, 1.05) + "tape\nwait 2k\nmark bars\n", block=32)
+        t = r.t
+        row = {m: min(int(np.searchsorted(t["frame"], r.marks[m])), len(t["frame"]) - 1)
+               for m in ("on", "held", "armed", "notyet", "there", "bars")}
+        at = [int(t["tape"][k]) for k in row.values()]       # 0 empty, 1 armed, 2 the loop is on
+        one = np.flatnonzero((np.diff(t["steps"]) != 0) & (t["steps"][1:] % 8 == 0) & (t["tape"][1:] == 2)) + 1
+        one = one[(one > row["on"]) & (one < row["held"])]
+        worst = float("nan")
+        if len(one) > 3:                                     # (a loop of two bars: its place on each bar's one)
+            pos = t["tape_pos"][one].astype(float) / 65535.0
+            worst = float(np.abs(((pos - pos[2]) * 2 + 0.5) % 1.0 - 0.5)[2:].max() * 4 * 60 / bpm * 1000)
+        return at == [2, 2, 1, 1, 2, 1] and len(one) >= 6 and worst < 1.5, (
+            f"a clock at {bpm} whose tempo moves by a hair at every beat: REC twelve beats in gives the loop ({at[0]}: "
+            f"2 is on), still on eight bars later ({at[1]}) and within {worst:.2f} ms of the beat on {len(one)} bars' "
+            f"ones; wiped, the clock 5 % faster and REC a beat later: armed ({at[2]}: 1 is armed), armed six beats on "
+            f"({at[3]}), the loop at ten ({at[4]}); another BARS under the clock starts the bars again ({at[5]}) "
+            "(before the fix, by a model of the engine: armed and never on, 1 at all six)")
+
     told("fix45_keys", tried(keys))
     told("fix45_new", tried(new))
     told("fix45_accent", tried(accent))
     told("fix45_seed", tried(seed))
+    told("fix45_clock_tape", tried(clock), marked=False)
 
 
 def test_roll_as_is():

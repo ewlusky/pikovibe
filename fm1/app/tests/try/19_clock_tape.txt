@@ -1,0 +1,248 @@
+# PIKOVIBE FM-1 4.5 in the host simulator: the tape under a MIDI clock whose ticks are not even, as a computer's
+# are over USB (on an FM-1, 23 December 2026: 120 BPM from a PC, the ticks 19.9 to 21.8 ms apart). Here the
+# ticks come 20, 21 and 22 ms apart and every beat lands up to a millisecond early or late, so the tempo read
+# from the last eight beats moves by a hair at every beat (119.94 to 120.06). REC must give its loop all the
+# same, RESAMPLE must take it, and a clock that really changes tempo (to 126) must start the tape's run-in again.
+# (12_holds has a clock too, a perfectly even one: there the tempo read never moves.)
+wait 700
+master 4096
+listen
+expect sync 1
+expect tape 0
+# START, then twenty beats at 120 (scene 1: BARS is 2, four seconds of tape)
+midi FA
+clock 18 21
+clock 1 22
+clock 5 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 19 21
+clock 1 22
+clock 4 20
+clock 16 21
+clock 1 22
+clock 7 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 20 21
+clock 1 22
+clock 3 20
+clock 17 21
+clock 1 22
+clock 6 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 18 21
+clock 1 22
+clock 5 20
+# the clock is followed: PLAY from its START, TEMPO its tempo to the whole number
+expect run 1
+expect v.TEMPO 120
+expect tape 0
+clock 19 21
+clock 1 22
+clock 4 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 17 21
+clock 1 22
+clock 6 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 19 21
+clock 1 22
+clock 4 20
+clock 16 21
+clock 1 22
+clock 7 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 19 21
+clock 1 22
+clock 4 20
+clock 17 21
+clock 1 22
+clock 6 20
+clock 1 19
+# ten seconds in, REC: the two bars just heard are there, so the loop is on at once (before the fix it said
+# TAPE ARMED here and never LOOP ON, as the FM-1 did: each beat's new tempo, a hair from the last, began the
+# tape's run-in again)
+press REC
+clock 1 21
+clock 1 19
+release REC
+clock 16 21
+clock 1 22
+clock 4 20
+expect tape 2
+said TAPE LOOP ON
+clock 17 21
+clock 1 22
+clock 6 20
+clock 1 19
+# RESAMPLE takes it (GLO held), under the clock
+press GLO
+clock 18 21
+clock 1 22
+clock 4 20
+clock 10 21
+clock 1 19
+release GLO
+clock 8 21
+clock 1 22
+clock 4 20
+said RESAMPLE TAKING THE LOOP
+clock 18 21
+clock 1 22
+clock 5 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 18 21
+clock 1 22
+clock 5 20
+expect yours_job 0
+said TAPE 1 KIT 10, GROOVE A
+expect yours 1
+expect tape 2
+expect run 1
+clock 17 21
+clock 1 22
+clock 6 20
+clock 1 19
+# REC held wipes it; the tape hears two bars again at 120
+press REC
+clock 17 21
+clock 1 22
+clock 5 20
+clock 10 21
+clock 1 19
+release REC
+clock 6 21
+clock 1 22
+clock 6 20
+expect tape 0
+clock 18 21
+clock 1 22
+clock 5 20
+clock 19 21
+clock 1 22
+clock 4 20
+clock 19 21
+clock 1 22
+clock 4 20
+clock 17 21
+clock 1 22
+clock 6 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 19 21
+clock 1 22
+clock 4 20
+clock 17 21
+clock 1 22
+clock 6 20
+clock 19 21
+clock 1 22
+clock 4 20
+clock 18 21
+clock 1 22
+clock 5 20
+clock 17 21
+clock 1 22
+clock 6 20
+clock 19 21
+clock 1 22
+clock 4 20
+# the clock goes to 126 (ticks 19, 20 and 21 ms apart): the tempo read gets there over eight beats, and
+# the run-in starts again as it goes. REC a second in is ARMED, and the loop comes two bars after the tempo
+# has settled
+clock 17 20
+clock 1 21
+clock 6 19
+clock 18 20
+clock 1 21
+clock 5 19
+clock 1 18
+press REC
+clock 1 20
+clock 1 18
+release REC
+clock 14 20
+clock 1 21
+clock 6 19
+expect tape 1
+said TAPE ARMED
+clock 19 20
+clock 1 21
+clock 4 19
+clock 18 20
+clock 1 21
+clock 5 19
+clock 18 20
+clock 1 21
+clock 5 19
+clock 17 20
+clock 1 21
+clock 6 19
+clock 19 20
+clock 1 21
+clock 4 19
+clock 18 20
+clock 1 21
+clock 5 19
+clock 18 20
+clock 1 21
+clock 5 19
+clock 17 20
+clock 1 21
+clock 6 19
+clock 18 20
+clock 1 21
+clock 5 19
+clock 20 20
+clock 1 21
+clock 3 19
+clock 18 20
+clock 1 21
+clock 5 19
+# (the estimate has been at 126 since the eighth beat after the change: two bars from there)
+expect tape 1
+clock 16 20
+clock 1 21
+clock 7 19
+clock 19 20
+clock 1 21
+clock 4 19
+clock 17 20
+clock 1 21
+clock 6 19
+clock 20 20
+clock 1 21
+clock 3 19
+expect tape 2
+said TAPE LOOP ON
+expect v.TEMPO 126
+expect run 1
+# STOP stops it; the loop stays
+midi FC
+wait 40
+expect run 0
+expect tape 2
+expect cuts 0

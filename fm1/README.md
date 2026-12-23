@@ -123,7 +123,8 @@ RemoteFM1 app itself.
     play over them joins in; an effect you press over them is heard and not kept, so the loop stays as it was. SEQ
     again sets it free.
 11. **REC** grabs the bars you just heard as a tape loop that keeps running in time. REC again adds a layer. Hold REC
-    and the loop is wiped. Turn ALGORITHM and play another kit over your own loop.
+    and the loop is wiped. Turn ALGORITHM and play another kit over your own loop. (Just after a wipe, another BARS or
+    another tempo the tape has not heard its bars yet: REC then says TAPE ARMED, and the loop is on as soon as it has.)
 12. **Hold HOME** and everything is back as the scene was saved: each key's effect, settings and lock, KEEP let go,
     the ghost and every echo cleared, the bar starting again. **Hold SAVE** and the scene is what you have now.
     **Tap SAVE** for A/B: what plays now is kept as A, and you go on changing it (that is B). Tap again and A is back
@@ -531,6 +532,12 @@ eight beats, timed where they landed, to the hundredth of a beat a minute (TEMPO
 the steps are pulled gently to the clock's bar lines, counted from its START; START and CONTINUE start PIKOVIBE and
 STOP stops it. When the clock stops for a second, TEMPO stays where the clock left it.
 
+The tape and RESAMPLE work under a clock as they do without one. No clock's ticks are quite even, so the tempo read
+from one moves by a hair at every beat: the tape keeps the bars it has heard through that, and its loop is as long
+as the bars are at the tempo of the moment REC makes it. A clock that really changes tempo (by more than a fifth of
+a percent) starts the tape's bars again, as a turn of TEMPO does: REC just then says TAPE ARMED, and the loop is on
+when the bars are in.
+
 ## What it does with the FM-1's chip
 
 | The board has | PIKOVIBE uses it for |
@@ -686,6 +693,11 @@ and musl's, whose runtime is compiled in. `test/rfm1_play.mjs` looks for each of
   break stands and no slice is held. (Of 200 random players 19 left 4.4 sounding; of 2,000 none does now.)
 - **The tape's loop is in step after PLAY and RESET**, whenever REC was pressed: it came back up to 3.7 beats out of step
   with the break unless REC had been pressed on the bar.
+- **The tape makes its loop under a MIDI clock.** With a clock leading, REC only armed the tape (TAPE ARMED, never
+  LOOP ON), so there was no loop and nothing for RESAMPLE: the tempo read from the clock moves by a hair at every
+  beat, and each move started the tape's bars again. The loop's length now follows such moves, and only a real
+  change of tempo starts the bars again. Found on an FM-1; it had been so since the clock came in 4.0, and the
+  simulator's clock was perfectly even, so no test showed it (script 19's is not).
 - **RESAMPLE does not keep a silent loop** (REC with nothing playing): it was kept as a groove, brought up to the kits'
   loudness, and the oldest groove went for it. It says THE LOOP IS SILENT.
 - Four of the factory's scenes use the effects of 4.3 and 4.4: SWAP in THINK (scene 2), ACCENT in SCORPIO (4), SUB

@@ -26,6 +26,8 @@
  *   key N down [VEL] | key N up        a white key, 1..16
  *   pad KEY down [PRESSURE] | pad KEY up | press KEY PRESSURE     a black key; pressure 0..127
  *   keep | fill on | fill off | tape | wipe
+ *   clock BPM               a MIDI clock's tempo, as the firmware hands it to the engine at every beat of the clock
+ *                           (pv_clock; 0: no clock, TEMPO rules). wait's beats stay TEMPO's
  *   hands [on|off]          keys go by the hands' queue (pv_hand_*) from here on, as the firmware sends its own
  *   wait X                  let time pass: 2.5s seconds, 4b beats at the tempo now, 16e eighth notes, 10k blocks
  *   user FILE [AT] | user none    YOURS: a computer's image of the kit (tools/pvu.py), its pieces from the ring's
@@ -354,6 +356,8 @@ int main(int argc, char **argv)
             pv_ev_tape();
         else if (!strcmp(w[0], "wipe"))
             pv_ev_wipe();
+        else if (!strcmp(w[0], "clock") && nw > 1)       /* a MIDI clock's tempo, as the firmware hands it over */
+            pv_clock((float)atof(w[1]));
         else if (!strcmp(w[0], "user") && nw > 1) {      /* YOURS from a computer's image (none: gone) */
             int e = strcmp(w[1], "none") ? user_load(w[1], nw > 2 ? (uint32_t)atoi(w[2]) : 0u) : (pv_user(0, 0), 0);
             if (e) {
