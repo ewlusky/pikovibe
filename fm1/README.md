@@ -476,10 +476,18 @@ a .pvu (or erases kit 10) from a command line with the page's own code, over any
 meanwhile: nothing on it changes. "Save kit 10 from the FM-1" makes a .pvu file that the page writes again, the takes
 RESAMPLE made too, which cannot be made again (put back, they play as they were, and the next RESAMPLE starts a new
 kit of takes). "Its grooves as WAV" gives each groove as the FM-1 holds it, at the kit's rate. "Save the scenes" keeps
-the sixteen scenes as SAVE kept them in a .pvs file (a change not saved yet is not in it; this version saves the
-scenes, putting them back comes with a later one). Before the page writes over a kit of takes or takes it off, it
-saves that kit first, unless you untick the box. `tools/yours_send.mjs read OUT.pvu` and `scenes-read OUT.pvs` do the
-same from a command line, and `tools/pvu.py check` checks either file.
+the sixteen scenes as SAVE kept them in a .pvs file (a change not saved yet is not in it). Before the page writes
+over a kit of takes or takes it off, it saves that kit first, unless you untick the box. `tools/yours_send.mjs read
+OUT.pvu` and `scenes-read OUT.pvs` do the same from a command line, and `tools/pvu.py check` checks either file.
+
+**Scenes put back** (4.5). The page's fifth part takes a .pvs file and puts its sixteen scenes in the place of all
+sixteen on the FM-1 (it saves the ones there first, unless you untick the box). Stop the FM-1 first. It checks the
+file as it checks its own scenes at power-on, so a file saved by an older PIKOVIBE goes in too, with what that
+version did not have yet as a fresh scene has it; a file that is not whole, or one from a later PIKOVIBE, changes
+nothing. Then the screen says SCENES FROM THE COMPUTER and the FM-1 is at the scene that was in hand when the file
+was saved. TOUCH stays as the panel has it. It is the way back after FX and SAVE held (the factory's scenes), and
+after another firmware has saved its own settings where PIKOVIBE keeps its scenes. `tools/yours_send.mjs
+scenes-write IN.pvs` does the same from a command line.
 
 A scene with KIT at 10 plays whatever YOURS holds; with none there it plays kit 9.
 
@@ -547,9 +555,13 @@ sh fm1/build.sh           # the FM-1 package, fm1/out/pikovibe-fm1-<version>.fws
 - `tools/yours_check.mjs` holds the kit page's own code to `tools/pvu.py`, which writes kit 10's bytes as the FM-1
   checks them: a kit the page makes passes that check, its frames are pvu.py's byte for byte, and what Hear plays is
   what the engine decodes. Against a model of the FM-1's side it reads a kit and the scenes back whole: from a ring
-  that starts anywhere, through answers lost on the way, a busy FM-1 and a take that lands meanwhile. The FM-1's own
-  answers are held to the same frames in the simulator (`pvu.py hostscript` writes that script), and a take RESAMPLE
-  made there is read back off the wire and checked as a kit.
+  that starts anywhere, through answers lost on the way, a busy FM-1 and a take that lands meanwhile; and it puts
+  scenes back, with every refusal said in words. The FM-1's own answers are held to the same frames in the simulator
+  (`pvu.py hostscript` writes that script), and a take RESAMPLE made there is read back off the wire and checked as
+  a kit. `pvu.py scenescript` writes the script that puts scenes back there: they are read back byte for byte, they
+  are there after a restart, files as 3.1 and 3.3 kept them are grown, and each thing that must be refused (it
+  plays, PLAY in between, a changed byte, another mark, a later version's, a store that fails, a take in between)
+  leaves the scenes as they were.
 - `test/random_player.py` hands the simulated FM-1 to forty players who press, hold, turn and play anything for half a
   minute, with a MIDI clock, a computer's kits (damaged ones too), headphones, a flash that refuses and the power gone at any
   moment. Then the hands are off. It fails when PLAY does not stop what plays, when anything sounds 15 seconds after STOP
@@ -600,7 +612,11 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   as a .pvu file it writes again (the takes RESAMPLE made too), its grooves as WAV, and the sixteen scenes as a .pvs
   file, read over USB while the FM-1 plays or stands. Before the page writes over a kit of takes, or takes it off,
   it saves that kit first. (The FM-1's side is one more message, READ; a 4.4 says so and the page's buttons stay
-  grey.) Putting the scenes back comes with a later version.
+  grey.)
+- **Scenes put back.** The page's fifth part puts a .pvs file's sixteen scenes back on the FM-1, stopped: the way
+  back after the factory's scenes (FX and SAVE held) or after another firmware has saved over them. The FM-1
+  checks the file as it checks its own scenes at power-on, so older versions' files go in and a damaged one changes
+  nothing; TOUCH stays the panel's.
 - A roll, a BOUNCE or a BUILD locked on from PLAY or RESET is on the bar's grid. It was a step off it: a roll in
   quarters or halves fell on the "and"s, eighth triplets a sixth of a beat off.
 - **STOP is silence, whatever is locked.** A lock on ROLL, BOUNCE, BUILD or NOISE played on by itself after STOP, at full

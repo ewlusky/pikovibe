@@ -193,12 +193,14 @@ ok(worstErr < 1e-4, `the resampler: a tone inside comes through as it was, seam 
   ok(got.join() === '44100,96000,48000,44100,32000,44100,24000,0,0,0,0', `the rate a file names (WAV, WAV after a LIST, AIFF, FLAC, Ogg, MP3 after ID3, MPEG 2, none, empty, and a WebM and an MP4 with a chance MPEG head inside): ${got.join(', ')}`)
 }
 
-// ---- kit 10 and the scenes read back (4.5: READ). A model of the FM-1's side of the protocol (pv_yours.h: HELLO,
-// BEGIN, DATA, END, ERASE, READ) over a model of its flash; the page's own client runs against it, and what comes
-// back goes through pvu.py. (The FM-1's own READ is held to pvu.py's frames in the simulator, tests/16_yours_pc.)
+// ---- kit 10 and the scenes read back, the scenes put back (4.5: READ, SCENES). A model of the FM-1's side of the
+// protocol (pv_yours.h: HELLO, BEGIN, DATA, END, ERASE, READ, SCENES) over a model of its flash; the page's own
+// client runs against it, and what comes back goes through pvu.py. (The FM-1's own READ and SCENES are held to
+// pvu.py's frames in the simulator: 16_yours_pc, 17_scenes_pc.)
 const PY = process.env.PYTHON || 'python3'
 const py2 = (code) => execFileSync(PY, ['-c', `import sys; sys.path.insert(0, ${JSON.stringify(here)})\nimport pvu\n` + code], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim()
 const COUNT = Number(py2('print(pvu.scene_numbers())'))   // the numbers a scene holds, counted in pv_map.h
+const TOUCH = Number(py2('print([p[0] for p in pvu.scene_map()[0]].index("P_TOUCH"))'))   // where TOUCH is among them
 const SEC = 0x1000, PER = 7
 const view = (u) => new DataView(u.buffer, u.byteOffset, u.byteLength)
 const alike = (x, y) => x.length === y.length && x.every((v, i) => v === y[i])
@@ -206,7 +208,7 @@ const g32 = (p, i) => (p[i] | (p[i + 1] << 7) | (p[i + 2] << 14) | (p[i + 3] << 
 function fm1() {
   const fl = new Uint8Array(23 * SEC).fill(0xff)
   const d = { fl, cur: -1, writing: 0, total: 0, crc: 0, erased: 0, dir: new Uint8Array(P.USE), take: 0, full: 0, out: [], longest: 0, reads: 0,
-    onRead: null, scenes: new Uint8Array(8 + 32 * COUNT) }
+    onRead: null, scenes: new Uint8Array(8 + 32 * COUNT), run: 0, failSave: 0, onData: null, datas: 0, took: 0 }
   view(d.scenes).setUint32(0, 0x504b5700 + COUNT, true)
   d.pieceOff = (q) => (2 + Math.floor(q / PER)) * SEC + (q % PER) * P.PIECE
   const whole = (c) => {
@@ -252,6 +254,8 @@ function fm1() {
         if (n < 11) { say(0x13, [4]); break }
         const off = g32(p, 4), cnt = p[9] | (p[10] << 7), bytes = P.unpack7(p.subarray(11))
         let st = 0
+        if (d.onData) d.onData(d.datas)
+        d.datas++
         if (!d.writing) st = 1
         else if (!cnt || cnt > P.PIECE || bytes.length !== cnt) st = 4
         else if (off > d.total || cnt > d.total - off) st = 2
@@ -268,6 +272,21 @@ function fm1() {
       }
       case 4: {
         if (!d.writing) { say(0x14, [1]); break }
+        if (d.writing === 2) {                      // the scenes: checked where they came in, and only then the scenes
+          d.writing = 0
+          const s = d.dir.subarray(0, d.total), count = d.total >= 8 ? view(s).getUint32(0, true) - 0x504b5700 : -1
+          const st = d.run ? 8 : P.crc32(s) !== d.crc ? 5 : ![COUNT, 70, 68].includes(count) || d.total !== 8 + 32 * count ? 6 : d.failSave ? 3 : 0
+          if (!st) {
+            d.took = count                          // (an older version's: grown by the FM-1; the simulator holds it to that)
+            if (count === COUNT) {
+              const touch = view(d.scenes).getInt16(8 + 2 * TOUCH, true)
+              d.scenes = Uint8Array.from(s)
+              for (let i = 0; i < 16; i++) view(d.scenes).setInt16(8 + 2 * (COUNT * i + TOUCH), touch, true)   // TOUCH is the panel's
+            }
+          }
+          say(0x14, [st])
+          break
+        }
         d.writing = 0
         const np = (d.total - P.USE) / P.PIECE, all = new Uint8Array(d.total), v = view(d.dir)
         all.set(d.dir)
@@ -299,6 +318,14 @@ function fm1() {
         if (!st && (p[4] > 1 || !cnt || cnt > 256 || off > room || cnt > room - off)) st = 2
         if (!st && d.full) { st = 7; d.full-- }   // (the last answer is not out yet)
         say(0x16, st ? [...p.subarray(4, 10), st] : [...p.subarray(4, 10), 0, p[10], p[11], ...P.pack7(src.subarray(off, off + cnt))])
+        break
+      }
+      case 7: {                                   // SCENES total crc -> 17 status: the scenes coming (DATA, END)
+        const total = n === 14 ? g32(p, 4) : 0
+        const st = n !== 14 ? 4 : total < 8 || total > d.scenes.length ? 2 : d.run ? 8 : d.take ? 7 : 0
+        if (st === 7) d.take--
+        if (!st) { d.total = total; d.crc = g32(p, 9); d.writing = 2 }
+        say(0x17, [st])
         break
       }
     }
@@ -432,6 +459,66 @@ const hex = (x) => Buffer.from(x).toString('hex')
   view(d.scenes).setUint32(0, 0x12345678, true)
   try { await c.readScenes() } catch (e) { other = e.message }
   ok(/not PIKOVIBE scenes/.test(other), `scenes without PIKOVIBE's mark are not kept (${other})`)
+}
+{
+  // the sixteen scenes put back: the page's frames are pvu.py's, the FM-1 holds what was sent (TOUCH apart), and
+  // every refusal is said in words while the scenes stay as they were
+  const made = (cur, seed) => {                   // scenes with numbers of their own (TOUCH 3 in all sixteen)
+    const s = new Uint8Array(8 + 32 * COUNT), v = view(s)
+    v.setUint32(0, 0x504b5700 + COUNT, true)
+    s[4] = cur
+    for (let i = 0; i < 16 * COUNT; i++) v.setInt16(8 + 2 * i, i % COUNT === TOUCH ? 3 : (i * seed) % 97, true)
+    return s
+  }
+  const d = fm1(), w = wire(d), c = P.client(w)
+  for (let i = 0; i < 16; i++) view(d.scenes).setInt16(8 + 2 * (COUNT * i + TOUCH), 2, true)
+  const s1 = made(5, 7), want = Uint8Array.from(s1)
+  for (let i = 0; i < 16; i++) view(want).setInt16(8 + 2 * (COUNT * i + TOUCH), 2, true)
+  const head = await c.scenesHead()
+  w.sent.length = 0; w.got.length = 0
+  let steps = 0
+  const r = await c.writeScenes(s1, () => steps++)
+  ok(head.count === COUNT && head.cur === 0 && alike(d.scenes, want) && r.resent === 0 && steps === 5, `the scenes put back: ${s1.length} bytes in ${steps} DATA frames, and the FM-1 holds them, TOUCH still its own; scene ${d.scenes[4] + 1} in hand`)
+  writeFileSync(join(dir, 'put.bin'), s1)
+  const pyf = py2(`fr = pvu.scenes_frames(open(${JSON.stringify(join(dir, 'put.bin'))}, 'rb').read())\nprint("\\n".join(a.hex() + " " + b.hex() for a, b in fr))`).split('\n').map((l) => l.split(' '))
+  ok(pyf.length === w.sent.length && pyf.every((l, i) => l[0] === hex(w.sent[i]) && l[1] === hex(w.got[i])), `${w.sent.length} frames (SCENES, DATA, END), the page's and pvu.py's the same, and the answers the ones the simulator holds the FM-1 to`)
+  ok(alike(await c.readScenes(), want), 'read back, they are the ones put back')
+  const s2 = made(11, 13)
+  const lost = await P.client(wire(d, (n) => n === 3 || n === 5)).writeScenes(s2)
+  ok(lost.resent === 2 && d.scenes[4] === 11, `two answers lost on the way: sent again (${lost.resent}), and the scenes are whole`)
+  d.take = 3
+  await c.writeScenes(s1)
+  ok(d.scenes[4] === 5 && d.take === 0, 'the FM-1 busy with a take three times: SCENES asked again, then sent')
+  const was = Uint8Array.from(d.scenes), said = []
+  const refuse = async (what, store, set, re) => {
+    set(true)
+    let m = 'taken'
+    try { await P.client(wire(d)).writeScenes(store) } catch (e) { m = e.message }
+    set(false)
+    said.push(`${what}: ${m}`)
+    return re.test(m) && alike(d.scenes, was) && d.writing === 0
+  }
+  const later = new Uint8Array(8 + 32 * (COUNT + 1)), marked = Uint8Array.from(s2), short = s2.subarray(0, s2.length - 2)
+  view(later).setUint32(0, 0x504b5700 + COUNT + 1, true)
+  view(marked).setUint32(0, 0x504b5700 + COUNT - 1, true)
+  const all = [
+    await refuse('while it plays', s2, (on) => { d.run = on ? 1 : 0 }, /press PLAY/),
+    await refuse('PLAY pressed while they come', s2, (on) => { d.onData = on ? (n) => { if (n === 2) d.run = 1 } : null; d.datas = 0; if (!on) d.run = 0 }, /press PLAY/),
+    await refuse('a later version\'s', later, () => {}, /later PIKOVIBE/),
+    await refuse('another mark', marked, () => {}, /not scenes this PIKOVIBE takes/),
+    await refuse('two bytes short', short, () => {}, /not scenes this PIKOVIBE takes/),
+    await refuse('the store fails', s2, (on) => { d.failSave = on ? 1 : 0 }, /could not save/),
+    await refuse('a take starts while they come', s2, (on) => { d.onData = on ? (n) => { if (n === 3) d.writing = 0 } : null; d.datas = 0 }, /RESAMPLE/),
+    await refuse('a byte changed on the way', s2, (on) => { d.onData = on ? (n) => { if (n === 4) d.dir[77] ^= 1 } : null; d.datas = 0 }, /CRC/),
+  ]
+  ok(all.every(Boolean), `refused, the scenes as they were each time:\n        ${said.join('\n        ')}`)
+  const old = new Uint8Array(8 + 32 * 70)
+  view(old).setUint32(0, 0x504b5700 + 70, true)
+  await c.writeScenes(old)
+  ok(d.took === 70, 'scenes as 3.3 kept them (70 numbers a scene) are sent as they are: the FM-1 grows them')
+  let none = ''
+  try { await P.client(wire(d, () => true)).writeScenes(s1) } catch (e) { none = e.message }
+  ok(/4\.5 or later/.test(none), `an FM-1 that does not answer SCENES (4.4): ${none}`)
 }
 console.log(fails ? `yours_check: ${fails} failed` : 'yours_check: the kit page makes what the FM-1 takes')
 process.exit(fails ? 1 : 0)

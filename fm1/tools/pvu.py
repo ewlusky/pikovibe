@@ -6,6 +6,7 @@
     python3 fm1/tools/pvu.py check yours.pvu | scenes.pvs
     python3 fm1/tools/pvu.py info yours.pvu | scenes.pvs
     python3 fm1/tools/pvu.py hostscript BANK.bin > yours_pc.txt
+    python3 fm1/tools/pvu.py scenescript BANK.bin > scenes_pc.txt
     python3 fm1/tools/pvu.py unlog READ.syx OUT.pvu
 
 pack: a kit of a PVB2 bank (tools/prep_bank.py's bank.bin; --kit picks one of several, 0 by default) becomes the
@@ -15,7 +16,8 @@ FILL2), in that order, so that a kit fits the 147 pieces (75,264 bytes) there ar
 it (pvu_check), and how much of the ring it takes. The kit page (web) makes the same image from a WAV.
 hostscript: a script for fm1-base's host simulator (fm1/build.sh host makes it and runs it with the hand-written
 ones): a kit of the bank sent as the kit page sends it, over the FM-1's SysEx (F0 7D 50 56: app/pv_yours.h), and
-every answer checked; then the kit read back (READ, from 4.5), every answer checked too. unlog: the FM-1's READ
+every answer checked; then the kit read back (READ, from 4.5), every answer checked too. scenescript: another, the
+sixteen scenes put back (SCENES, from 4.5), read back, and everything the FM-1 must refuse. unlog: the FM-1's READ
 answers as they went out (the simulator's sysex_log, or a capture) become the .pvu the kit page would save, and it is
 checked. A .pvs is the sixteen scenes as the kit page saves them (a head of 32 bytes, then the FM-1's own store).
 """
@@ -321,6 +323,65 @@ def scenes_check(f):
     return bad, dict(count=count, scenes=nsc, cur=st[4] if len(st) > 4 else None, unix=unix)
 
 
+def scenes(store):
+    """SCENES: the sixteen scenes coming, as READ gave them (their bytes follow in DATA frames, then END)"""
+    return frame(0x07, u32(len(store)) + u32(crc(store)))
+
+
+def scenes_frames(store):
+    """-> [(frame, its answer when all goes well)]: SCENES, every 512 bytes, END"""
+    out = [(scenes(store), answer(0x17, [0]))]
+    for off in range(0, len(store), PIECE):
+        out.append((data(store, off), answer(0x13, u32(off) + bytes([0]))))
+    out.append((end(), answer(0x14, [0])))
+    return out
+
+
+def scene_map():
+    """app/pv_map.h as far as a scene's numbers go -> (the panel's settings [(id, lo, hi, default)], a fresh scene's
+    numbers as pv_defaults makes them, the library's effects in order, {(effect, setting): (lo, hi, default)})"""
+    from check_map import macro                          # (the one reader of that file's tables)
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "pv_map.h")).read()
+    params = [(r[0], int(r[5]), int(r[6]), int(r[7])) for r in macro(text, "PV_PARAMS")]
+    fx = [r[0] for r in macro(text, "PV_FX")]
+    fxp = {(r[0], int(r[1])): (int(r[4]), int(r[5]), int(r[6])) for r in macro(text, "PV_FXP")}
+    fresh = [p[3] for p in params]
+    for _, f in sorted((int(r[0]), r[1]) for r in macro(text, "PV_KEYS")):
+        fresh += [fx.index(f)] + [fxp.get((f, i), (0, 0, 0))[2] for i in range(3)]
+    return params, fresh + [0, 0, 0], fx, fxp
+
+
+def scenes_store(rows, cur=0):
+    """sixteen scenes' numbers -> the store's object as the FM-1 keeps it (app.c's pk_store_t)"""
+    return struct.pack("<IB3x", PK_MAGIC + len(rows[0]), cur) + b"".join(struct.pack("<%dh" % len(r), *r) for r in rows)
+
+
+def scenes_rows(store):
+    count = struct.unpack_from("<I", store, 0)[0] - PK_MAGIC
+    return [list(struct.unpack_from("<%dh" % count, store, 8 + 2 * count * i)) for i in range(SCENES)]
+
+
+NG33 = 23                     # the panel's settings 3.1 to 3.3 had (pv_map.h's PV_NGLOBAL_33); a scene of 3.1 held 68
+                              # numbers, of 3.2 and 3.3 70 (the part locks more); the keys' came right after the panel's
+
+
+def scenes_as(store, frm):
+    """this version's scenes as 3.1 (frm 68) or 3.2 and 3.3 (70) kept them: what the app's "as31" and "as33" write"""
+    ng = len(scene_map()[0])
+    return scenes_store([[r[j if j < NG33 else j + ng - NG33] for j in range(frm)] for r in scenes_rows(store)], store[4])
+
+
+def scenes_grown(old):
+    """an older version's scenes as this one takes them (pv_scenes_grow): the same scenes, and what that version did
+    not have yet as a fresh scene has it"""
+    params, fresh = scene_map()[:2]
+    ng, rows = len(params), []
+    for r in scenes_rows(old):
+        o = [j if j < NG33 else j - (ng - NG33) for j in range(len(fresh))]
+        rows.append([fresh[j] if NG33 <= j < ng else r[o[j]] if o[j] < len(r) else 0 for j in range(len(fresh))])
+    return scenes_store(rows, old[4])
+
+
 def send_frames(img):
     """-> [(frame, its answer when all goes well)]: BEGIN, every 512 bytes, END (a BEGIN answered 7, busy: the FM-1
     lets go of the kit there was; the sender asks again a moment later)"""
@@ -511,8 +572,254 @@ def hostscript(blob):
     return "\n".join(L) + "\n"
 
 
+def scenescript(blob, trial=False):
+    """-> the host simulator's script: the sixteen scenes put back from a computer (trial: with the lines at its end
+    that only show what the FM-1 answers)"""
+    params, fresh, fx, fxp = scene_map()
+    at = {p[0]: i for i, p in enumerate(params)}
+    ng, count = len(params), len(fresh)
+    crush = fx.index("FX_CRUSH")
+    touch = fresh[at["P_TOUCH"]]                         # (the panel's, as the factory's scenes have it: NORMAL)
+
+    def rows(ghost, cur):                                # sixteen scenes, each with numbers of its own
+        out = []
+        for i in range(SCENES):
+            r = list(fresh)
+            r[at["P_TEMPO"]] = 100 + 4 * i
+            r[at["P_KIT"]] = i % 9
+            r[at["P_GHOST"]] = ghost(i)
+            r[at["P_DRIFT"]] = 5 * i + 10
+            r[at["P_TOUCH"]] = 3                         # FIRM in the file: the FM-1 keeps its panel's
+            r[ng + 4 * 2: ng + 4 * 3] = [crush, fxp[(fx[crush], 0)][2], fxp[(fx[crush], 1)][1], fxp[(fx[crush], 2)][2]]
+            r[count - 3] = 1 << 8                        # the ninth key locked on
+            r[count - 1] = 1 << 1                        # the second part locked at 50 %
+            out.append(r)
+        return scenes_store(out, cur)
+
+    def kept(store):                                     # what the FM-1 holds once it has taken them: TOUCH its own
+        rw = scenes_rows(store)
+        for r in rw:
+            r[at["P_TOUCH"]] = touch
+        return scenes_store(rw, store[4])
+
+    s1, s2, s3 = rows(lambda i: 3 * i + 2, 5), rows(lambda i: 90 - i, 11), rows(lambda i: 50 + i, 14)
+    thk = pack(blob, kit=1)
+    L = []
+    w = L.append
+    hello0 = answer(0x11, [2, 0, 147 & 127, 147 >> 7, 0, 0, 0, 0])
+    hello2 = answer(0x11, [2, 2, 147 & 127, 147 >> 7, 0, 0, 0, 0])
+
+    def ask(f, a):
+        w("sysex " + hexs(f))
+        w("expect_sysex " + hexs(a))
+
+    def send(store, last=0, change=None, upto=None):     # SCENES, its DATA, END (answered `last`)
+        w("sysex_out")                                   # (what went out before: forgotten, so each answer is this send's)
+        fr = scenes_frames(store)
+        for i, (f, a) in enumerate(fr[:upto]):
+            if change is not None and i == 1 + change // PIECE:
+                bad = bytearray(store)
+                bad[change] ^= 0x55
+                f = data(bytes(bad), change // PIECE * PIECE)
+            ask(f, answer(0x14, [last]) if i == len(fr) - 1 else a)
+        w("wait 10")                                     # (the engine goes to the scene at its next block)
+
+    def there(store, say):                               # the scenes are these: the one in hand, its numbers, its start
+        k = scenes_rows(store)[store[4]]
+        w(f"# {say}")
+        w(f"expect scene {store[4] + 1}")
+        w(f"expect s.TEMPO {k[at['P_TEMPO']]}")
+        w(f"expect s.GHOST {k[at['P_GHOST']]}")
+        w("sysex_out")
+        ask(read(1, 0), read_answer(1, 0, store[:READ_MAX]))
+        w("wait 6")
+
+    def whole(store):                                    # ... read back whole
+        w("sysex_out")
+        for off in range(0, len(store), READ_MAX):
+            n = min(READ_MAX, len(store) - off)
+            ask(read(1, off, n), read_answer(1, off, store[off:off + n]))
+            w("wait 6")
+
+    def now(store):                                      # what plays is the scene in hand
+        k = scenes_rows(store)[store[4]]
+        for n in ("TEMPO", "KIT", "GHOST", "DRIFT", "TOUCH"):
+            w(f"expect v.{n} {k[at['P_' + n]]}")
+        w(f"expect v.key3 {k[ng + 8]}")
+        w(f"expect v.key3.2 {k[ng + 10]}")
+        w(f"expect v.locks {k[count - 3]}")
+        w("expect v.lock9 4")
+        w(f"expect v.lock2 {2 if k[count - 1] else 0}")
+        w("expect dirty 0")
+
+    w("# PIKOVIBE FM-1 in the host simulator: the sixteen scenes put back from a computer, as the kit page sends a")
+    w("# .pvs (SysEx F0 7D 50 56 07 SCENES, then DATA and END: app/pv_yours.h). Made by tools/pvu.py scenescript from")
+    w("# app/pv_map.h and bank.bin (fm1/build.sh host): not edited by hand.")
+    w("wait 700")
+    w("master 4096")
+    w("listen")
+    w("expect scene 1")
+    w("expect v.GHOST 25")
+    w(f"# sixteen scenes, each with a tempo, a kit, a GHOST and a DRIFT of its own, CRUSH on the third key, the ninth")
+    w(f"# locked on, the second part locked, TOUCH at FIRM, the sixth in hand: {len(s1)} bytes in {len(scenes_frames(s1)) - 2} DATA frames. While")
+    w("# they come HELLO says so (writing 2), and nothing changes before END")
+    w("sysex_out")
+    fr = scenes_frames(s1)
+    ask(*fr[0])
+    ask(hello(), hello2)
+    for f, a in fr[1:-1]:
+        ask(f, a)
+    w("expect scene 1")
+    w("expect v.GHOST 25")
+    ask(*fr[-1])
+    w("wait 10")
+    w("said SCENES FROM THE COMPUTER")
+    e1 = kept(s1)
+    there(e1, "the FM-1 is at the file's scene, and TOUCH is still the panel's (NORMAL)")
+    now(e1)
+    ask(hello(), hello0)
+    w("# read back whole: the file's bytes, TOUCH apart")
+    whole(e1)
+    w("# the next scene is the file's seventh; a restart: the sixth again, as it was put back")
+    w("turn PRESET 1")
+    w("expect scene 7")
+    w("wait 100")
+    w(f"expect v.GHOST {3 * 6 + 2}")
+    w(f"expect v.TEMPO {100 + 4 * 6}")
+    w("reboot")
+    w("wait 700")
+    w("listen")
+    there(e1, "after the restart")
+    now(e1)
+    w("# what is refused, and each time the scenes stay as they are. While it plays: STOP first (8)")
+    w("tap PLAY")
+    w("wait 300")
+    w("sysex_out")
+    ask(scenes(s2), answer(0x17, [8]))
+    ask(hello(), hello0)
+    w("tap PLAY")
+    w("wait 300")
+    w("expect run 0")
+    there(e1, "(as they were)")
+    w("# PLAY between the last DATA and END: 8, and END once more: not writing (1)")
+    send(s2, upto=-1)
+    w("tap PLAY")
+    w("wait 300")
+    w("sysex_out")
+    ask(end(), answer(0x14, [8]))
+    w("tap PLAY")
+    w("wait 300")
+    w("expect run 0")
+    w("sysex_out")
+    ask(end(), answer(0x14, [1]))
+    there(e1, "(as they were)")
+    w("# a byte changed on the way: the CRC (5)")
+    send(s2, last=5, change=1000)
+    there(e1, "(as they were)")
+    w("# scenes with a mark no version had (77 numbers), and ones two bytes short: not scenes this version takes (6)")
+    send(struct.pack("<I", PK_MAGIC + count - 1) + s2[4:], last=6)
+    send(s2[:-2], last=6)
+    there(e1, "(as they were)")
+    w("# scenes of a later version (79 numbers), and no scenes at all: out of range (2); a frame cut short: 4; DATA")
+    w("# after any of them: not writing (1)")
+    w("sysex_out")
+    ask(frame(0x07, u32(8 + 2 * SCENES * (count + 1)) + u32(0)), answer(0x17, [2]))
+    ask(frame(0x07, u32(4) + u32(0)), answer(0x17, [2]))
+    ask(frame(0x07, u32(len(s2))), answer(0x17, [4]))
+    ask(data(s2, 0), answer(0x13, u32(0) + bytes([1])))
+    w("# DATA past the scenes' end is refused (2), so nothing but the scenes' own bytes is ever taken; END: the CRC")
+    w("sysex_out")
+    ask(scenes(s3), answer(0x17, [0]))
+    off = len(s3) - 100
+    ask(frame(0x03, u32(off) + bytes([PIECE & 127, PIECE >> 7]) + seven(bytes(PIECE))), answer(0x13, u32(off) + bytes([2])))
+    ask(data(thk, USE), answer(0x13, u32(USE) + bytes([2])))
+    ask(end(), answer(0x14, [5]))
+    there(e1, "(as they were)")
+    w("# the store does not take them (a flash that fails): 3, SAVE FAILED, and the scenes are the store's again")
+    w("flash_fail 1")
+    send(s2, last=3)
+    w("said SAVE FAILED")
+    w("flash_fail 0")
+    there(e1, "(as they were)")
+    now(e1)
+    w("# SCENES while a kit is on its way from the computer: the scenes take over (the kit's DATA is then out of")
+    w("# range), and kit 10 stays empty")
+    w("sysex_out")
+    w("sysex " + hexs(begin(thk)))
+    w("wait 10")
+    ask(begin(thk), answer(0x12, [0]))
+    ask(data(thk, 0), answer(0x13, u32(0) + bytes([0])))
+    fr = scenes_frames(s3)
+    ask(*fr[0])
+    ask(hello(), hello2)
+    ask(data(thk, USE), answer(0x13, u32(USE) + bytes([2])))
+    for f, a in fr[1:]:
+        ask(f, a)
+    w("wait 10")
+    w("said SCENES FROM THE COMPUTER")
+    e3 = kept(s3)
+    there(e3, "the fifteenth scene of these")
+    now(e3)
+    w("expect kits 9")
+    w("expect yours 0")
+    w("# scenes as 3.3 kept them (70 numbers a scene, no DICE and FILL pages): taken, each key's numbers in their new")
+    w("# places, what 3.3 did not have as a fresh scene has it (DRIFT 25)")
+    o33 = scenes_as(s1[:4] + bytes([9]) + s1[5:], 70)
+    send(o33)
+    w("said SCENES FROM THE COMPUTER")
+    e33 = kept(scenes_grown(o33))
+    there(e33, "the tenth scene of the first file")
+    now(e33)
+    whole(e33)
+    w("# ... and as 3.1 kept them (68 numbers: no part locks)")
+    o31 = scenes_as(s1[:4] + bytes([2]) + s1[5:], 68)
+    send(o31)
+    e31 = kept(scenes_grown(o31))
+    there(e31, "the third scene")
+    now(e31)
+    whole(e31)
+    w("reboot")
+    w("wait 700")
+    w("listen")
+    there(e31, "after the restart")
+    now(e31)
+    w("# a RESAMPLE take that starts while scenes are on their way ends the transfer (the two share a buffer): END")
+    w("# is then answered 1, and the scenes are as they were")
+    w("tap PLAY")
+    w(f"wait {8 * 60000 // scenes_rows(e31)[e31[4]][at['P_TEMPO']] + 700}")   # (two bars of it, for REC to grab)
+    w("tap REC")
+    w("wait 300")
+    w("tap PLAY")
+    w("wait 300")
+    w("expect run 0")
+    send(s2, upto=-1)
+    w("press GLO")
+    w("wait 700")
+    w("release GLO")
+    w("said TAKING THE LOOP")
+    w("wait 2000")
+    w("expect yours_job 0")
+    w("expect yours 1")
+    w("sysex_out")
+    ask(end(), answer(0x14, [1]))
+    there(e31, "(as they were)")
+    if trial:
+        w("# (on trial, shown only) SCENES every other millisecond around the moment a take starts: when is it 7?")
+        w("sysex_out")
+        w("press GLO")
+        w("wait 590")
+        for _ in range(48):
+            w("sysex " + hexs(scenes(s2)))
+            w("wait 1")
+        w("release GLO")
+        w("wait 2000")
+        w("expect yours_job 0")
+        w("sysex_out")
+    return "\n".join(L) + "\n"
+
+
 def main(argv):
-    if len(argv) < 3 or argv[1] not in ("pack", "check", "info", "hostscript", "unlog") or (argv[1] == "unlog" and len(argv) < 4):
+    if len(argv) < 3 or argv[1] not in ("pack", "check", "info", "hostscript", "scenescript", "unlog") or (argv[1] == "unlog" and len(argv) < 4):
         print(__doc__)
         return 2
     if argv[1] == "unlog":
@@ -531,6 +838,9 @@ def main(argv):
         return 0
     if argv[1] == "hostscript":
         sys.stdout.write(hostscript(open(argv[2], "rb").read()))
+        return 0
+    if argv[1] == "scenescript":
+        sys.stdout.write(scenescript(open(argv[2], "rb").read(), "--trial" in argv))
         return 0
     if argv[1] == "pack":
         a = argv[2:]

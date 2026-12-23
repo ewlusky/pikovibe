@@ -143,36 +143,44 @@ static void pk_factory(void)
         pv_fix(pk_s.scn[i]);
 }
 
-static void pk_load(void)                /* the saved scenes, or the factory's when there are none or they are another version's */
+/* Scenes as the store or a file from the computer gave them, n bytes in s (which has room for a whole pk_store_t):
+ * 1 when they are scenes this version takes, its own or an older version's that are grown here, every number of
+ * theirs brought into its range; 0: not scenes (what s holds is then worth nothing). */
+static int pk_form(pk_store_t *s, int n)
 {
-    int i, from, n = plat_store_load(OBJ_SCENES, &pk_s, sizeof pk_s);
+    int i, from;
     for (from = PK_COUNT_31; from <= PV_COUNT_33; from += PV_COUNT_33 - PK_COUNT_31)
-        if (n == (int)(sizeof pk_s - sizeof(int16_t) * PV_SCENES * (uint32_t)(P_COUNT - from))
-            && pk_s.magic == 0x504B5700u + (uint32_t)from) {
-            pv_scenes_grow(&pk_s.scn[0][0], PV_SCENES, from);        /* an older version's: the same scenes, and what
+        if (n == (int)(sizeof *s - sizeof(int16_t) * PV_SCENES * (uint32_t)(P_COUNT - from))
+            && s->magic == 0x504B5700u + (uint32_t)from) {
+            pv_scenes_grow(&s->scn[0][0], PV_SCENES, from);          /* an older version's: the same scenes, and what
                                                                       * it did not have yet as a fresh scene has it */
-            pk_s.magic = PK_MAGIC;
-            n = (int)sizeof pk_s;
+            s->magic = PK_MAGIC;
+            n = (int)sizeof *s;
             break;
         }
-    if (n != (int)sizeof pk_s || pk_s.magic != PK_MAGIC) {
-        pk_factory();
-        return;
-    }
-    if (pk_s.cur >= PV_SCENES)
-        pk_s.cur = 0;
+    if (n != (int)sizeof *s || s->magic != PK_MAGIC)
+        return 0;
+    if (s->cur >= PV_SCENES)
+        s->cur = 0;
     for (i = 0; i < PV_SCENES; i++) {
 #ifndef PK_HOST_CLOCK
-        int kit = pk_s.scn[i][P_KIT], sect = pk_s.scn[i][P_SECT];
+        int kit = s->scn[i][P_KIT], sect = s->scn[i][P_SECT];
 #endif
-        pv_fix(pk_s.scn[i]);
+        pv_fix(s->scn[i]);
 #ifndef PK_HOST_CLOCK
         if (kit == pv_nkits_bank() && pv_nkits() == kit) {   /* YOURS, and there is none just now: the scene goes on */
-            pk_s.scn[i][P_KIT] = (int16_t)kit;               /* naming it (the last kit plays for it), or the next */
-            pk_s.scn[i][P_SECT] = (int16_t)clamp(sect, 0, PV_KIT_NSEC - 1);   /* SAVE would write it out of every scene */
+            s->scn[i][P_KIT] = (int16_t)kit;                 /* naming it (the last kit plays for it), or the next */
+            s->scn[i][P_SECT] = (int16_t)clamp(sect, 0, PV_KIT_NSEC - 1);   /* SAVE would write it out of every scene */
         }
 #endif
     }
+    return 1;
+}
+
+static void pk_load(void)                /* the saved scenes, or the factory's when there are none or they are another version's */
+{
+    if (!pk_form(&pk_s, plat_store_load(OBJ_SCENES, &pk_s, sizeof pk_s)))
+        pk_factory();
 }
 
 /* ------------------------------------------------------------------- text --- */
@@ -628,6 +636,7 @@ static void pk_val_text_add(pk_txt *o, int id)   /* the setting's value, added t
 
 #ifndef PK_HOST_CLOCK
 /* YOURS: the kit of one's own in the FM-1's flash, RESAMPLE and the computer's SysEx (the FM-1's alone) */
+static int pk_all(const pk_store_t *from);   /* (below: a file's scenes from the computer go in through it) */
 #include "pv_yours.h"
 int app_sysex(const uint8_t *p, uint32_t n) { return yw_sysex(p, n); }
 #endif
@@ -817,27 +826,37 @@ static void pk_save(void)                /* the settings as they are become the 
     }
 }
 
-/* FX and SAVE held: the factory's sixteen scenes again, as this version has them (an update keeps the scenes that
- * were saved, so this is the way to its new ones). TOUCH is the panel's and stays. */
-static void pk_restore(void)
+static void pk_hand(int cur, int touch)  /* the scene in hand, and TOUCH, which is the panel's, in all sixteen */
 {
-    int i, cur = pk_s.cur, touch = pv_val[P_TOUCH];
-    pk_ab.on = 0;
-    pk_factory();
+    int i;
     pk_s.cur = (uint8_t)cur;
     for (i = 0; i < PV_SCENES; i++)
         pk_s.scn[i][P_TOUCH] = (int16_t)touch;
+}
+
+/* All sixteen scenes anew. from 0 (FX and SAVE held): the factory's, as this version has them (an update keeps the
+ * scenes that were saved, so this is the way to its new ones); the scene in hand keeps its number. Else a file's
+ * from the computer (pv_yours.h; pk_form has passed them), with the scene that was in hand when they were saved.
+ * TOUCH is the panel's and stays. 0, or 3: the store did not take them, and the scenes are again the ones it has. */
+static int pk_all(const pk_store_t *from)
+{
+    int was = pk_s.cur, cur = from ? from->cur : was, touch = pv_val[P_TOUCH];
+    pk_ab.on = 0;
+    if (from)
+        pk_s = *from;
+    else
+        pk_factory();
+    pk_hand(cur, touch);
     if (plat_store_save(OBJ_SCENES, &pk_s, sizeof pk_s) != 0) {
         pk_load();                                   /* (nothing was written: the scenes are the store's again, or */
-        pk_s.cur = (uint8_t)cur;                     /* the next save would write the factory's over them) */
-        for (i = 0; i < PV_SCENES; i++)
-            pk_s.scn[i][P_TOUCH] = (int16_t)touch;
+        pk_hand(was, touch);                         /* the next save would write the new ones over them) */
         app_say("SAVE", "FAILED");
-        return;
+        return 3;
     }
     pk_ui.plain = 0;                                 /* (the reset ends PLAIN, as RESET's own does) */
     pv_ev_reset(pk_s.scn[cur]);
-    app_say("FACTORY", "SCENES");
+    app_say(from ? "SCENES" : "FACTORY", from ? "FROM THE COMPUTER" : "SCENES");
+    return 0;
 }
 
 static uint32_t pk_dice(void)            /* new dice for the ghost */
@@ -1053,7 +1072,7 @@ static void pk_act(int a, int on, uint32_t now)
         if (pk_ui.btn >> B_FX & 1u) {                /* with FX held too: the factory's scenes */
             pk_ui.bt_long[B_FX] = 1;                 /* (FX's own hold has had its job: pressed after SAVE, its PLAIN
                                                       * would come 40 ms on and put the old locks over them) */
-            pk_restore();
+            (void)pk_all(0);
         } else {
             pk_save();
         }

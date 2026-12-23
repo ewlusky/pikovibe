@@ -86,6 +86,13 @@ host)
         grep '^FAIL' "$OUT/host.log" >&2 || true
         exit 1
     fi
+    # (a script in its first build: run and shown, with the sanitizers too, its checks not counted yet)
+    mkdir -p "$OUT/try/17_scenes_pc" "$OUT/try/17_scenes_pc_san"
+    "$(py)" "$HERE/tools/pvu.py" scenescript "$HERE/bank/bank.bin" --trial > "$OUT/try/17_scenes_pc.txt"
+    echo "== on trial: 17_scenes_pc"
+    "$HERE/app/build/host/pikovibe_host" "$OUT/try/17_scenes_pc.txt" "$OUT/try/17_scenes_pc" 2>&1 | sed 's/^FAIL/(trial) FAIL/' || true
+    echo "== on trial, with the sanitizers: 17_scenes_pc"
+    "$HERE/app/build/pikovibe_san" "$OUT/try/17_scenes_pc.txt" "$OUT/try/17_scenes_pc_san" 2>&1 | grep -v '^  ok\|^sysex\|^F0' | sed 's/^FAIL/(trial) FAIL/' || true
     echo "== random players (test/random_player.py)"
     rc=0
     "$(py)" "$HERE/test/random_player.py" "$HERE/app/build/pikovibe_san" "$OUT/random" 0 40 30 > "$OUT/random.log" 2>&1 || rc=$?
