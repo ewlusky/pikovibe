@@ -185,10 +185,11 @@ jobs:
       - name: The packed images unpack to what was packed
         run: sh fm1/work/fm1-base/tests/boot_pack_test.sh "$PWD/fm1/app/build"
 
-      # (what the image is made of: the largest pieces of code by name and the room left. It only prints)
+      # (what the image is made of: the largest pieces of code by name and the room left. It only prints. 120 of them:
+      # down to about 100 bytes, so each piece of the engine that runs from RAM is named with its size, "(.ram_text)")
       - name: The image's largest pieces
         if: always()
-        run: python3 fm1/tools/size_report.py fm1/app/build 40 || true
+        run: python3 fm1/tools/size_report.py fm1/app/build 120 || true
 
       - name: The package and its SHA-256
         run: |
