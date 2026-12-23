@@ -497,7 +497,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 #ifdef APP_LOG
 /* the readout's lines (main loop), each since the last readout: "blk max 812 avg 640 of 2901 n 1723" (microseconds; a
  * block's budget at 44,117.647 Hz), "over 0 cpu 22 two 1", "kit 1 sect 0 run 1 spk 1", "big 0 late 0" (blocks over
- * 2 ms, over 90 %), then the longest block's parts: "w beg 9 hd 512 co 280 mn 4" (pv_begin, the heads, the colours,
+ * 2 ms, over 90 %; 4.5: "usb 1 dry 0" on that line, a computer records over USB and how often its ring has run dry
+ * since power-on, each a hold in the recording), then the longest block's parts: "w beg 9 hd 512 co 280 mn 4" (pv_begin, the heads, the colours,
  * the rest of pv_main), "w job 30 end 60 out 70 on2 1" (the room or the wait for it, pv_end, the speaker and the
  * output; the second core), "w trig 1 step 1 dec 2" (slices started, steps, pieces of ADPCM decoded in it) */
 void app_log(void (*line)(const char *t))
@@ -548,6 +549,14 @@ void app_log(void (*line)(const char *t))
     pk_ti(&t, (int32_t)big);
     pk_ts(&t, " late ");
     pk_ti(&t, (int32_t)late);
+    {
+        plat_usb_audio_stats_t u;
+        plat_usb_audio_stats(&u);
+        pk_ts(&t, " usb ");
+        pk_ti(&t, u.in_alt);
+        pk_ts(&t, " dry ");
+        pk_ti(&t, (int32_t)u.in_underruns);
+    }
     line(t.t);
     for (i = 0; i < 11u; i++) {
         if (i == 0u || i == 4u || i == 8u)

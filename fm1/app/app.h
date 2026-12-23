@@ -21,6 +21,15 @@ void app_overload(void);
 #define APP_LOG                          /* the development readout over USB-MIDI (F0 7D 4C 47 F7): the render's own
                                           * time (the longest block, the average), its late blocks, what plays */
 void app_log(void (*line)(const char *t));
+/* a computer's recording over USB keeps a block more in hand (felucca-bsp chip/usb.c: the ring is written when a
+ * render ends, so it must last through the render; plain, it holds 104 frames when a 128-frame render starts, which
+ * is enough under about half a block's time). PIKOVIBE's busy scenes take 46 to 67 % (measured on an FM-1, 4.2.1):
+ * the ring ran dry, a hold in the recording and a crackle, a few times in a recording's first seconds, until the
+ * holds had filled it. Deep, a render may take its whole time. The ring is 4 KB in the pool, the recording 2.9 ms
+ * later; the FM-1's own outputs are as they were. APP_USB_STATS: the readout counts the dry runs (app_log's
+ * "usb 1 dry 0"), so a recording of a real FM-1 shows whether it held */
+#define FM1B_UAC_DEEP 1
+#define APP_USB_STATS
 
 /* YOURS (pv_yours.h): a kit of one's own written from a computer over its own SysEx, F0 7D 50 56 .. F7 */
 #define APP_SYSEX
