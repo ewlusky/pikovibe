@@ -440,6 +440,41 @@ bits, so the last and the first shared one and a head reading across the loop's 
 (see `hd_miss` in the engine). The framework's 10 kHz timer stayed within 102 us all along, none late, and nothing
 crashed.
 
+### What every block runs, from RAM (4.5)
+
+The FM-1 runs its code from the flash, read through a 32 KB cache, and code that is not in the cache waits for the
+flash. Where the code lands in the image is then part of a block's time: a playing block does the same work in 4.5 as
+in 4.4, and its longest on the same test went from 1,933 us to 2,222 us (76.6 % of the block). FMLOOP, on the same
+chip and the same fm1-base, put the code that makes its sound in RAM in its 2.5.1, and its longest block fell from
+72.5 % of its time to 46.2 %.
+
+So what every block runs is copied to RAM at power-on and runs there (fm1-base's section `.app_ram`; the engine marks
+it `PV_RAM`, and `fm1.toml` asks for it, for the FM-1 alone):
+
+- `pv_begin` with the keys (`keys_update`) and the settings made into numbers (`apply`);
+- `pv_main` with the heads, a piece's decode, the tape's speed for every sample and SUB;
+- the colours: drive, the filters, the library's effects, AGE, COMB, the echo and the room's send;
+- `pv_end` with the tape loop and the limiter;
+- a slice starting (`trig`, `trig_slice_at`), the repeaters, the triplets' and a ratchet's hits, the part locks;
+- the maths all of them share (`f_exp2`, `fsin`, `svf_set`), one copy.
+
+What runs now and then stays in the flash: the step (`step_tick`, with the rules, the ghost and the dice's memory), the
+events of the keys and the buttons, RESET, YOURS, the start, and everything the panel asks the engine. The room
+(`pv_verb`) stays as it was, on the second core when that is running, and so does `app_render`, which fm1-base calls.
+
+RAM and flash are too far apart for a plain call, so every call that crosses is written as one: through a pointer the
+compiler cannot see through (`PV_FAR` in the engine, fm1-base's `PLAT_FAR` in `app.c`). From the flash into RAM:
+the block's three entries, each place where a step or an event starts a slice, and a few more (RESET's `apply`, the
+panel's question about a part lock's beats). From RAM into the flash: the events once a block, the step once a step,
+`memset`, and the two pointers that were there before (the readout's probe, a piece of YOURS). A helper of a few
+instructions that both sides use is a copy in each caller (`PV_INL`). fm1-base's build checks the image it links: RAM
+code calls nothing in the flash directly, the flash nothing in RAM, and only the RAM functions `fm1.toml` names
+(`ram_code_allow`) call through a pointer. Tables and constants stay in the flash, read as data.
+
+The sound is not touched. The marks are nothing on the bench, in the simulator, in a .rfm1 and in the VIBE edition:
+the engine they compile is, token for token, the one before. On the FM-1 the same code runs from another place; the
+memory it takes was free. What the blocks gain is for the next run on an FM-1 to say: there is no figure yet.
+
 ### Beside CHOPPAH
 
 Both firmwares as they are handed out (CHOPPAH 1.6, PIKOVIBE 2.0), each in the same emulator at 240 MHz with MASTER

@@ -19,6 +19,43 @@
  * once however many keys hold it: the key pressed last gives it its settings. A lock can be a part lock: the effect
  * is on for some of the beats, which ones by dice that can be played again (db_dice.h; "the part locks" below). */
 #include "pv_engine.h"
+
+/* The engine's code in RAM. The FM-1 runs its code from the flash, read through a 32 KB cache, and a block that walks
+ * more code than the cache holds waits for the flash. So what every block runs is marked PV_RAM and is copied to RAM
+ * at power-on (fm1-base's section .app_ram), and what runs now and then (a step, an event, RESET, the panel's
+ * questions) stays in the flash. The two are too far apart for a plain call, so a call that crosses, either way, is
+ * PV_FAR(fn)(...): the address is read back from memory, and the compiler can neither make the call a direct one
+ * again nor make fn part of its caller (that is what keeps step_tick and events in the flash). A helper of a few
+ * instructions that both sides use is PV_INL: a copy in each caller and no call; on a function the panel calls too
+ * (pv_clamp), its own body stays in the flash for the panel and the engine's calls are copies. A RAM function that
+ * calls through a pointer (PV_FAR, PROF, a kit of one's own) is named in fm1.toml's ram_code_allow, and the FM-1's
+ * build checks all of it over the image. A new helper of the block's code needs one of the marks.
+ * This is the FM-1's alone (fm1.toml's o2_cflags give PV_IN_RAM): on the bench, in the simulator, in a .rfm1 and in
+ * the VIBE edition the three marks are nothing and the code is what it was. db_dice.h is not ours to mark, so the
+ * dice the RAM code throws are declared here first, as copies in their callers; the definitions that follow take
+ * that from the declarations. */
+#if defined(PV_IN_RAM) && !defined(PLAT_HOST)
+#define PV_RAM __attribute__((section(".app_ram")))
+#define PV_INL __attribute__((always_inline))
+static inline __attribute__((always_inline)) void *pv_far_ptr(void *fn)
+{
+    void *volatile held = fn;            /* (read back from memory: the compiler no longer knows where it points) */
+    return held;
+}
+#define PV_FAR(fn) ((__typeof__(&(fn)))pv_far_ptr((void *)&(fn)))
+static inline PV_INL uint32_t dice_mix(uint32_t x);
+static inline PV_INL uint32_t dice_lane(uint32_t seed, uint32_t lane);
+static inline PV_INL uint32_t dice_roll(uint32_t lane, uint32_t a, uint32_t b);
+static inline PV_INL uint32_t dice_u16(uint32_t lane, uint32_t a, uint32_t b);
+static inline PV_INL int dice_hit(uint32_t lane, uint32_t a, uint32_t b, uint32_t p);
+static inline PV_INL uint32_t dice_pick(uint32_t lane, uint32_t a, uint32_t b, uint32_t n);
+static inline PV_INL uint32_t dice_rank(uint32_t lane, uint32_t a, uint32_t i, uint32_t n);
+static inline PV_INL uint32_t dice_count(uint32_t n, uint32_t d);
+#else
+#define PV_RAM
+#define PV_INL
+#define PV_FAR(fn) fn
+#endif
 #include "db_dice.h"                     /* dicebox (ewlusky/fingerpaint dicebox/): the dice, shared by the three firmwares */
 
 void *memset(void *, int, size_t);
@@ -34,7 +71,7 @@ void (*pv_prof)(int at);
 typedef union { float f; uint32_t u; } fbits;
 static float SR, ISR;
 static float SIN[1025];
-static inline float fsin(float ph)                         /* ph in turns, any value */
+static inline PV_RAM float fsin(float ph)                  /* ph in turns, any value */
 {
     ph -= (float)(int)ph;
     if (ph < 0.0f)
@@ -47,7 +84,7 @@ static inline float fsin(float ph)                         /* ph in turns, any v
 }
 /* 2^x: the whole part by the exponent, the rest (-0.5 to 0.5) by a series; right to a millionth near 0, where a
  * one-pole's factor lives */
-static float f_exp2(float x)
+static PV_RAM float f_exp2(float x)
 {
     if (x < -100.0f)
         return 0.0f;
@@ -60,10 +97,10 @@ static float f_exp2(float x)
     b.u = (uint32_t)(i + 127) << 23;
     return p * b.f;
 }
-static inline float f_coef(float s) { return s <= 0.0f ? 1.0f : 1.0f - f_exp2(-1.442695f / (s * SR)); }   /* a one-pole's step for s seconds */
-static inline float f_clamp(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
-static inline float rest(float v) { return v < 1e-15f && v > -1e-15f ? 0.0f : v; }   /* a filter's memory never idles in tiny numbers */
-static inline float f_tanh(float x)
+static inline PV_RAM float f_coef(float s) { return s <= 0.0f ? 1.0f : 1.0f - f_exp2(-1.442695f / (s * SR)); }   /* a one-pole's step for s seconds */
+static inline PV_INL float f_clamp(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
+static inline PV_RAM float rest(float v) { return v < 1e-15f && v > -1e-15f ? 0.0f : v; }   /* a filter's memory never idles in tiny numbers */
+static inline PV_RAM float f_tanh(float x)
 {
     if (x > 3.0f)
         return 1.0f;
@@ -85,7 +122,7 @@ static inline uint32_t rnd_u(void)
 static inline float rf(void) { return (float)(rnd_u() >> 8) * (1.0f / 16777216.0f); }      /* 0..1 */
 static inline int rn(int n) { return n <= 1 ? 0 : (int)((rnd_u() >> 8) % (uint32_t)n); }   /* 0..n-1 */
 static uint32_t nz = 0x9e3779b9u;                          /* the hiss has a generator of its own: the ghost's dice stay the ghost's */
-static inline float noise(void)
+static inline PV_RAM float noise(void)
 {
     uint32_t x = nz;
     x ^= x << 13;
@@ -94,7 +131,7 @@ static inline float noise(void)
     nz = x;
     return (float)(int32_t)x * (1.0f / 2147483648.0f);
 }
-static inline int16_t q16(float x)                         /* -1..1 into 16 bits, never past the ends */
+static inline PV_RAM int16_t q16(float x)                  /* -1..1 into 16 bits, never past the ends */
 {
     x *= 32767.0f;
     if (x > 32766.0f)
@@ -106,7 +143,7 @@ static inline int16_t q16(float x)                         /* -1..1 into 16 bits
 
 /* a state-variable filter in its trapezoidal form: low, band and high from one step */
 typedef struct { float k, a1, a2, a3; } svfc;
-static void svf_set(svfc *c, float fc, float q)
+static PV_RAM void svf_set(svfc *c, float fc, float q)
 {
     fc = f_clamp(fc, 16.0f, SR * 0.45f);
     float ph = fc * ISR * 0.5f;                            /* tan(pi fc / sr) as sin / cos */
@@ -172,9 +209,9 @@ static const uint8_t *UBK;
 static const pv_brk_t *UBR;
 static pv_kit_t UKT;
 static const uint8_t *(*UPC)(uint32_t);
-static inline const pv_brk_t *brk_at(int i) { return i < NB0 ? &BR[i] : &UBR[i - NB0]; }
-static inline const pv_kit_t *kit_at(int i) { return i < NK0 ? &KT[i] : &UKT; }
-static inline int is_user(const pv_brk_t *b)
+static inline PV_INL const pv_brk_t *brk_at(int i) { return i < NB0 ? &BR[i] : &UBR[i - NB0]; }
+static inline PV_INL const pv_kit_t *kit_at(int i) { return i < NK0 ? &KT[i] : &UKT; }
+static inline PV_RAM int is_user(const pv_brk_t *b)
 {
     return NB > NB0 && (uintptr_t)b - (uintptr_t)UBR < (uintptr_t)(NB - NB0) * (uintptr_t)sizeof *b;
 }
@@ -183,9 +220,9 @@ int pv_nbreaks(void) { return NB; }
 int pv_nkits_bank(void) { return NK0; }
 const pv_brk_t *pv_break(int i) { return brk_at(i < 0 ? 0 : i >= NB ? NB - 1 : i); }
 int pv_nkits(void) { return NK; }
-const pv_kit_t *pv_kit(int i) { return kit_at(i < 0 ? 0 : i >= NK ? NK - 1 : i); }
+PV_INL const pv_kit_t *pv_kit(int i) { return kit_at(i < 0 ? 0 : i >= NK ? NK - 1 : i); }
 /* the top of a setting whose range is the bank's: the kits, and the grooves of the kit in v */
-static inline int bank_hi(int id, const volatile int16_t *v, int hi)
+static inline PV_INL int bank_hi(int id, const volatile int16_t *v, int hi)
 {
     if (id == P_KIT)
         return NK - 1;
@@ -193,9 +230,9 @@ static inline int bank_hi(int id, const volatile int16_t *v, int hi)
         return pv_kit(v[P_KIT])->nsec - 1;
     return hi;
 }
-static inline int fx_of(int v) { return v < 0 ? 0 : v >= FX_COUNT ? FX_COUNT - 1 : v; }
-static inline int in_range(const pv_pinfo_t *p, int v) { return v < p->lo ? p->lo : v > p->hi ? p->hi : v; }
-const pv_pinfo_t *pv_info(int id)
+static inline PV_INL int fx_of(int v) { return v < 0 ? 0 : v >= FX_COUNT ? FX_COUNT - 1 : v; }
+static inline PV_INL int in_range(const pv_pinfo_t *p, int v) { return v < p->lo ? p->lo : v > p->hi ? p->hi : v; }
+PV_INL const pv_pinfo_t *pv_info(int id)
 {
     int k, i;
     if (id < P_NGLOBAL)
@@ -206,7 +243,7 @@ const pv_pinfo_t *pv_info(int id)
     i = (id - P_NGLOBAL) & 3;
     return i ? &pv_fxp[fx_of(pv_val[P_KEY(k)])][i - 1] : &INFO_FX;
 }
-int pv_clamp(int id, int v)
+PV_INL int pv_clamp(int id, int v)
 {
     const pv_pinfo_t *p = pv_info(id);
     int hi = bank_hi(id, pv_val, p->hi);
@@ -228,7 +265,7 @@ void pv_defaults(int16_t *v)
         pv_key_set(v, i, KEY_DEF[i]);
     v[P_LOCKS] = v[P_ODDS] = v[P_ODDS + 1] = 0;
 }
-int pv_lock_get(const volatile int16_t *v, int key)
+PV_INL int pv_lock_get(const volatile int16_t *v, int key)
 {
     if (key < 0 || key >= PV_NKEYS)
         return 0;
@@ -283,14 +320,14 @@ int pv_param_at(int page, int slot)
             return i;
     return -1;
 }
-static inline float pct(int id) { return (float)pv_val[id] * 0.01f; }                       /* 0..1 */
-static inline float bip(int id) { return (float)pv_val[id] * 0.02f; }                       /* -1..1 */
-static inline int ival(int id) { return pv_clamp(id, pv_val[id]); }
+static inline PV_INL float pct(int id) { return (float)pv_val[id] * 0.01f; }                /* 0..1 */
+static inline PV_INL float bip(int id) { return (float)pv_val[id] * 0.02f; }                /* -1..1 */
+static inline PV_INL int ival(int id) { return pv_clamp(id, pv_val[id]); }
 /* the effects' settings in force: each effect's three, copied from the key that drives it (keys_update) */
 static int16_t fx_p[FX_COUNT][3];
-static inline float fpct(int fx, int i) { return (float)fx_p[fx][i] * 0.01f; }
-static inline float fbip(int fx, int i) { return (float)fx_p[fx][i] * 0.02f; }
-static inline int fint(int fx, int i) { return fx_p[fx][i]; }
+static inline PV_INL float fpct(int fx, int i) { return (float)fx_p[fx][i] * 0.01f; }
+static inline PV_INL float fbip(int fx, int i) { return (float)fx_p[fx][i] * 0.02f; }
+static inline PV_INL int fint(int fx, int i) { return fx_p[fx][i]; }
 
 /* ================================================================ the bank and the heads ========================= */
 const int16_t pv_ima_step[89] = {                        /* (pv_engine.h: RESAMPLE's coder reads the same table) */
@@ -303,7 +340,7 @@ static const int8_t IDXT[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
 static uint32_t n_decodes;
 
 /* piece c of a break (PV_CK samples from its mark), decoded into out */
-static void dec_chunk(const pv_brk_t *b, uint32_t c, int16_t *out)
+static PV_RAM void dec_chunk(const pv_brk_t *b, uint32_t c, int16_t *out)
 {
     int u = is_user(b);                                     /* (yours: its pieces wherever the flash keeps them) */
     const pv_ck_t *ck = (const pv_ck_t *)(const void *)((u ? UBK : BK) + b->ck_off) + c;
@@ -349,7 +386,7 @@ typedef struct {
     int32_t i;
     float f;
 } place_t;
-static inline place_t pl_at(float p, int32_t len)
+static inline PV_INL place_t pl_at(float p, int32_t len)
 {
     place_t q;
     int32_t i = (int32_t)p;
@@ -360,7 +397,7 @@ static inline place_t pl_at(float p, int32_t len)
     q.i = i < 0 ? i + len : i;
     return q;
 }
-static inline void pl_move(place_t *q, float d, int32_t len)   /* |d| is less than the break */
+static inline PV_RAM void pl_move(place_t *q, float d, int32_t len)   /* |d| is less than the break */
 {
     float f = q->f + d;
     int32_t k = (int32_t)f;
@@ -370,7 +407,7 @@ static inline void pl_move(place_t *q, float d, int32_t len)   /* |d| is less th
     k += q->i;
     q->i = k >= len ? k - len : k < 0 ? k + len : k;
 }
-static inline float pl_f(place_t q) { return (float)q.i + q.f; }
+static inline PV_RAM float pl_f(place_t q) { return (float)q.i + q.f; }
 /* where a head sits between the speakers, in two bands: its top (over 2 kHz: hats, rides, a snare's crack, a kick's
  * click) and its body (the kick, the bass, the band); -1 left .. 1 right. The sides are s - d and s + d, so the two
  * always add up to the mono head: a speaker that plays L + R hears the same as before, whatever WIDTH says */
@@ -412,7 +449,7 @@ static uint32_t hd_clock;                /* counts the turns from one kept piece
  * 33 pieces long and read at about a quarter of the output's rate, so a head spends some twelve samples there: up to 33
  * decodes in one block at the loop's end, which took 4.8 ms of the block's 2.9 on the FM-1. The samples read are the
  * same as before, so the sound is too */
-static const int16_t *hd_miss(head_t *h, uint32_t c, int32_t tag)
+static PV_RAM const int16_t *hd_miss(head_t *h, uint32_t c, int32_t tag)
 {
     uint32_t k, old = 0, age = 0;
     for (k = 0; k < NCH; k++) {
@@ -431,18 +468,18 @@ found:
     h->use[k] = ++hd_clock;
     return h->buf[k];
 }
-static inline const int16_t *hd_piece(head_t *h, uint32_t c)
+static inline PV_RAM const int16_t *hd_piece(head_t *h, uint32_t c)
 {
     int32_t tag = (h->bi << 16) | (int32_t)c;
     if (h->tag[h->mru] == tag)
         return h->buf[h->mru];
     return hd_miss(h, c, tag);
 }
-static inline float hd_s(head_t *h, int32_t i)             /* sample i, 0 <= i < len */
+static inline PV_RAM float hd_s(head_t *h, int32_t i)      /* sample i, 0 <= i < len */
 {
     return (float)hd_piece(h, (uint32_t)i >> PV_CK_SHIFT)[(uint32_t)i & (PV_CK - 1u)];
 }
-static inline float hd_read(head_t *h, place_t p)          /* between the samples: four points (Hermite) */
+static inline PV_RAM float hd_read(head_t *h, place_t p)   /* between the samples: four points (Hermite) */
 {
     int32_t len = h->len, i = p.i;
     uint32_t o = (uint32_t)i & (PV_CK - 1u);
@@ -469,7 +506,7 @@ static inline float hd_read(head_t *h, place_t p)          /* between the sample
     float c1 = 0.5f * (y1 - ym), c2 = ym - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
     return ((c3 * f + c2) * f + c1) * f + y0;
 }
-static inline float wrapf(float p, float len)
+static inline PV_RAM float wrapf(float p, float len)
 {
     while (p >= len)
         p -= len;
@@ -488,7 +525,7 @@ static float step_acc;                   /* the part of a sample the steps owe *
 static int32_t base_step;                /* the break's step, 0..LENGTH-1 */
 static uint32_t gstep;                   /* steps since PLAY (the phrase) */
 static int cur_brk;                      /* the section that plays: KIT, SECTION and the fill take effect at a step */
-float pv_speaker_trim(void) { return f_exp2((float)brk_at(cur_brk)->spk_db10 * (0.1f / 6.0206f)); }
+float pv_speaker_trim(void) { return PV_FAR(f_exp2)((float)brk_at(cur_brk)->spk_db10 * (0.1f / 6.0206f)); }
 static int cur_kit, cur_sect;
 static float tempo;
 
@@ -603,9 +640,9 @@ static float cur_start;
 /* ================================================================ slices and heads =============================== */
 /* a slice is an eighth note: a sixteenth of a groove of two bars, an eighth of a fill or of a groove of one bar,
  * whose slices 8 to 15 are its slices 0 to 7 again (the bank lists their hits one length further on) */
-static inline float sl_unit(const pv_brk_t *b) { return (float)b->len * (b->beats == 4 ? 0.125f : 0.0625f); }
+static inline PV_INL float sl_unit(const pv_brk_t *b) { return (float)b->len * (b->beats == 4 ? 0.125f : 0.0625f); }
 /* where a slice starts when it is played: on the even grid, or (SNAP) on its drum hit */
-static inline float sl_start(const pv_brk_t *b, int s)
+static inline PV_INL float sl_start(const pv_brk_t *b, int s)
 {
     float g = (float)s * sl_unit(b);
     return g + snap * ((float)b->hit[s] - g);
@@ -613,14 +650,14 @@ static inline float sl_start(const pv_brk_t *b, int s)
 /* where a slice sits between the speakers, by its kind: a kick's body in the middle and its top (the hats over it) a
  * little to one side; a snare's crack off to one side, beat 2 and beat 4 on opposite sides; hats and rests wide and
  * alternating, eighth by eighth; the ghost's cuts and a roll's repeats swing from side to side, body and all */
-static pan_t pan_of(float top, float body)
+static PV_RAM pan_t pan_of(float top, float body)
 {
     pan_t p;
     p.top = top * width;
     p.body = body * width;
     return p;
 }
-static pan_t sl_pan(const pv_brk_t *b, int s, int who)
+static PV_RAM pan_t sl_pan(const pv_brk_t *b, int s, int who)
 {
     float d;
     if (who == 2) {
@@ -640,7 +677,7 @@ static pan_t sl_pan(const pv_brk_t *b, int s, int who)
     d = (s & 1) ? 1.0f : -1.0f;
     return pan_of(0.9f * d, 0.25f * d);
 }
-static float top_gain(const pv_brk_t *b, int s)
+static PV_RAM float top_gain(const pv_brk_t *b, int s)
 {
     unsigned bit = 3u * (unsigned)(s & (PV_NSL - 1)), i = bit >> 3;
     unsigned w = b->top[i] | (i + 1u < sizeof b->top ? (unsigned)b->top[i + 1u] << 8 : 0u), n = (w >> (bit & 7u)) & 7u;
@@ -651,7 +688,7 @@ static float top_gain(const pv_brk_t *b, int s)
 /* a head starts a slice: its top's level, and its noise, which is the slice's own (the same every time it plays, as a
  * recorded top would be; a one-bar section's second eight are its first eight again). The noise goes with the
  * recording, not with its place among the sections: a bank's section made into YOURS plays the very samples it did */
-static void top_slice(head_t *h, int bi, int s)
+static PV_RAM void top_slice(head_t *h, int bi, int s)
 {
     const pv_brk_t *b = brk_at(bi);
     h->tg = top_gain(b, s);
@@ -671,16 +708,17 @@ static void top_init(void)
                 f[1] = f[2] = f[3] = f[4] = 0.0f;
                 continue;
             }
-            float sn = fsin(fc * ISR), cs = fsin(fc * ISR + 0.25f), al = sn / (2.0f * q), a0 = 1.0f + al;
+            float sn = PV_FAR(fsin)(fc * ISR), cs = PV_FAR(fsin)(fc * ISR + 0.25f), al = sn / (2.0f * q),
+                  a0 = 1.0f + al;
             f[0] = f[2] = 0.5f * (1.0f - cs) / a0;
             f[1] = (1.0f - cs) / a0;
             f[3] = -2.0f * cs / a0;
             f[4] = (1.0f - al) / a0;
         }
-    top_att = f_coef(0.0003f);
-    top_rel = f_coef(0.012f);
+    top_att = PV_FAR(f_coef)(0.0003f);
+    top_rel = PV_FAR(f_coef)(0.012f);
 }
-static void head_speeds(head_t *h)
+static PV_RAM void head_speeds(head_t *h)
 {
     float tape = h->unit * inv_sps * h->bend;
     if (!h->grain) {
@@ -701,12 +739,12 @@ static void head_speeds(head_t *h)
  * the block in which it was marked, so it lands with the kick to the sample. */
 static float sb_ph, sb_a, sb_at, sb_pe, sb_amp;  /* phase (turns), level, the level it goes after, the drop, the kick's by SUB's depth */
 static uint8_t sb_go;
-static int lock_now(int k);
+static PV_RAM int lock_now(int k);
 /* An effect that acts at the step (SUB, ACCENT) asks the keys as they are at this step, as rule_pick does: fx_on and
  * fx_x are keys_update's, which hears of a part lock's beat, the ghost's press and a kept pattern's a block later, so
  * the first step of a locked beat would be missed and the first after it taken. fx_step gives the effect's depth as
  * keys_update will reckon it (the deepest of its keys), or less than 0 when no key has it on. */
-static __attribute__((noinline)) float fx_step(int fx)     /* (one copy: it is asked from three places, and flash is short) */
+static PV_RAM __attribute__((noinline)) float fx_step(int fx)   /* (one copy, asked from three places: room is short) */
 {
     float best = -1.0f, x0 = (float)pv_fx[fx].x0 * 0.01f;
     int k;
@@ -733,7 +771,7 @@ static __attribute__((noinline)) float fx_step(int fx)     /* (one copy: it is a
     }
     return best;
 }
-static inline void sb_kick(const pv_brk_t *b, int s, float amp)
+static inline PV_RAM void sb_kick(const pv_brk_t *b, int s, float amp)
 {
     float d;
     if (b->kind[s & (PV_NSL - 1)] == PV_KIND_KICK && !rev_now && (d = fx_step(FX_SUB)) >= 0.0f) {
@@ -741,7 +779,7 @@ static inline void sb_kick(const pv_brk_t *b, int s, float amp)
         sb_amp = amp * d;                                  /* (the kick's level and SUB's depth at this step) */
     }
 }
-static void sub_run(float *l, float *r, int n)
+static PV_RAM void sub_run(float *l, float *r, int n)
 {
     float ph = sb_ph, a = sb_a, at = sb_at, pe = sb_pe, f0, fd, kd, kp, ka, len, drop;
     int i;
@@ -780,7 +818,7 @@ static void sub_run(float *l, float *r, int n)
     sb_at = rest(at);
     sb_pe = rest(pe);
 }
-static void trig(int bi, int slice, float start, float amp, pan_t pan, float bend, float lpc, int xf)
+static PV_RAM void trig(int bi, int slice, float start, float amp, pan_t pan, float bend, float lpc, int xf)
 {
     head_t *h;
     PROF(10);
@@ -812,7 +850,7 @@ static void trig(int bi, int slice, float start, float amp, pan_t pan, float ben
     top_slice(h, bi, slice);
     h->tz = 1e30f;                                         /* (the envelope's band starts from the first sample) */
     h->te = h->tn1 = h->tn2 = 0.0f;
-    memset(h->tq, 0, sizeof h->tq);
+    PV_FAR(memset)(h->tq, 0, sizeof h->tq);
     h->bend = bend;
     h->lpc = lpc;
     h->lpz = 0.0f;
@@ -826,7 +864,7 @@ static void trig(int bi, int slice, float start, float amp, pan_t pan, float ben
     head_speeds(h);
     ui_slice = (int8_t)slice;
 }
-static inline int base_slice(void)
+static inline PV_INL int base_slice(void)
 {
     int s;
     if (fill_run)                                          /* a fill keeps to the bar, whatever START and LENGTH say */
@@ -841,7 +879,7 @@ static float hm_lp = 1.0f;               /* HUMAN: the tone of the played hit ab
  * break would have been; if this slice's hit came a little early in the recording it starts on the hit, so that no
  * attack is ever chopped. Within 3 % of a step of the break's time it runs that much faster or slower for the
  * step, and is exactly on it by the next. */
-static void trig_slice_at(int bi, int s, float frac, float amp, int who)
+static PV_RAM void trig_slice_at(int bi, int s, float frac, float amp, int who)
 {
     const pv_brk_t *b = brk_at(bi);
     float u = sl_unit(b), st, lag = 0.0f;
@@ -889,7 +927,7 @@ static void trig_slice_at(int bi, int s, float frac, float amp, int who)
 }
 /* back to where the break is underneath (a key or a pad let go). Stopped there is nothing underneath: a slice that an
  * effect held (STOP, SCRATCH, STRETCH, HALF: no end of its own) goes out in 30 ms, or it went on for ever */
-static void resync(void)
+static PV_RAM void resync(void)
 {
     int s, bi;
     if (!run) {
@@ -913,14 +951,14 @@ static const float ROLL_STEPS[17] = { 4.0f, 3.0f, 2.0f, 1.5f, 1.0f, 0.666667f, 0
 static const float BOUNCE_OVER[3] = { 4.0f, 8.0f, 16.0f };
 /* the step the dice go by (the rules', a roll's character): the clock's, or under KEEP the step of the kept two bars
  * that this one repeats */
-static inline uint32_t kept_step(uint32_t s) { return kept ? keep_t - ((keep_t - s) & KM) : s; }
-static inline uint32_t rule_step(void) { return kept_step(gstep); }
+static inline PV_INL uint32_t kept_step(uint32_t s) { return kept ? keep_t - ((keep_t - s) & KM) : s; }
+static inline PV_INL uint32_t rule_step(void) { return kept_step(gstep); }
 /* ROLL's characters, K3's list (pv_map.h): what the repeats do as they go. FADE is left of EVEN and SWELL at the far
  * right, where the knob had the fade and the swell when it was RAMP: a scene saved before 4.5 keeps the one it had. */
 enum { RC_FADE = -1, RC_EVEN, RC_SLOWS, RC_SWING, RC_GALLOP, RC_332, RC_PAIR, RC_DICE, RC_ANY, RC_SWELL };
 static int8_t rp_ch, rp_any, rp_beat;    /* the character of the roll that runs, ANY's pick for it, the beat it began in */
 /* the repeat about to sound: the steps until the next, its level and its pitch in semitones */
-static float rp_interval(float *amp, float *st)
+static PV_RAM float rp_interval(float *amp, float *st)
 {
     float iv, k = (float)roll_k, lo = 48.0f * inv_sps;
     *amp = 1.0f;
@@ -966,7 +1004,7 @@ static float rp_interval(float *amp, float *st)
     }
     return iv < lo ? lo : iv;
 }
-static void rp_tick(void)
+static PV_RAM void rp_tick(void)
 {
     float amp, st, iv = rp_interval(&amp, &st), start = roll_start;
     int xf = (int)(iv * sps * 0.25f), c = (int)(rp_clock / iv + 0.0005f), s = roll_slice;   /* c: its place on the grid */
@@ -1002,7 +1040,7 @@ static void rp_tick(void)
     }
 }
 /* a repeater begins: it takes the slice that sounds */
-static void rp_begin(int mode)
+static PV_RAM void rp_begin(int mode)
 {
     head_t *h = &HD[cur];
     uint32_t g = step_len > 0 ? gstep : gstep + 1u, r;      /* (PLAY and RESET: the count is a step behind till the first
@@ -1032,7 +1070,7 @@ static void rp_begin(int mode)
  * (1/16T); or three of two beats' eighths, across the two (1/4T). The first of every three is as loud as recorded, the
  * other two ACCENT softer. */
 static inline uint32_t trp_cycle(void) { return fint(FX_TRIPLET, 1) % 3 == 2 ? 3u : 1u; }   /* steps a cycle, less 1 */
-static void trp_tick(void)
+static PV_RAM void trp_tick(void)
 {
     static const uint8_t PICK[4][3] = { { 0, 1, 2 }, { 0, 1, 3 }, { 0, 2, 3 }, { 1, 2, 3 } };
     int q = PICK[fint(FX_TRIPLET, 0) & 3][trp_j % 3];
@@ -1140,7 +1178,7 @@ static inline uint32_t dice_var_at(uint32_t step)
 }
 /* a rule's own dice, for the part of the phrase it is in */
 static inline uint32_t rule_lane(uint32_t tag) { return dice_lane(rng_seed + 0x9e3779b1u * dice_var_at(rule_step()), tag); }
-static inline uint32_t rule_p(float p)                     /* a chance 0..1 as the dice take it: 0 never, 65536 always */
+static inline PV_INL uint32_t rule_p(float p)              /* a chance 0..1 as the dice take it: 0 never, 65536 always */
 {
     return p <= 0.0f ? 0u : p >= 1.0f ? 65536u : (uint32_t)(p * 65536.0f);
 }
@@ -1165,7 +1203,8 @@ static int rule_pick(void)
     int k, key = -1, gh = !(kept && !ghost_full);
     for (k = 0; k < PV_NKEYS; k++)
         if (is_rule(key_fx[k])) {
-            uint32_t r = key_held[k] ? 0x80000000u | (key_seq[k] & 0x0FFFFFFFu) : lock_now(k) ? 0x40000000u | (key_seq[k] & 0x0FFFFFFFu) :
+            uint32_t r = key_held[k] ? 0x80000000u | (key_seq[k] & 0x0FFFFFFFu) :
+                         PV_FAR(lock_now)(k) ? 0x40000000u | (key_seq[k] & 0x0FFFFFFFu) :
                          gh && key_gh[k] ? 0x20000000u : 0u;
             if (r > best) {
                 best = r;
@@ -1452,7 +1491,7 @@ static int rule_slice(int fx, int s, int *bi, int *who, float *amp)
     return t;
 }
 /* a ratchet's next hit: the step's slice from its start again */
-static void rat_tick(void)
+static PV_RAM void rat_tick(void)
 {
     const pv_brk_t *b = brk_at(rat_bi);
     int xf = step_len / (rat_n * 4);
@@ -1663,7 +1702,7 @@ static void ghost_cut(float g)
 /* The dice: the pattern the scene names, or what PLAY rolled. Asked at every block's start, and where pv_val changes
  * under the engine's own hand before a step reads the dice: RESET and a scene landing on its bar (a block late, the
  * first two bars after them were another pattern's). */
-static __attribute__((noinline)) void seed_now(void)
+static PV_RAM __attribute__((noinline)) void seed_now(void)
 {
     int pn = ival(P_PATTERN);
     rng_seed = pn ? pv_pattern_seed(pn) : seed_rolled;
@@ -1714,7 +1753,7 @@ static void dice_land(void)
             lkv[k]++;
         vary_due = 0;
     }
-    seed_now();
+    PV_FAR(seed_now)();
     if (run) {
         lane = dice_lane(rng_seed, 0x44524654u);
         rng = dice_roll(lane, dv[part & 7u], 64u + part) | 1u;
@@ -1874,7 +1913,7 @@ static void section_step(void)
 }
 /* REVERSE: does the piece that this step is in play backwards? LENGTH's pieces, ODDS of them, as the dice say: the
  * same pieces each time round */
-static int rev_odds(void)
+static PV_RAM int rev_odds(void)
 {
     uint32_t w = 1u << (fint(FX_REVERSE, 0) & 3), s = run ? gstep : lfo_step;
     if (fint(FX_REVERSE, 2) >= 100)
@@ -1915,7 +1954,7 @@ static void accent_step(uint32_t st, int slice)
     const pv_brk_t *b = brk_at(cur_brk);
     int which = fint(FX_ACCENT, 1) & 3, hits = fint(FX_ACCENT, 2), n = 0, on = 0;
     uint32_t lane = dice_lane(rng_seed, 0x41434E54u), me = dice_u16(lane, 0u, st & 15u), k, bit = 1u << (st & 15u);
-    float d = fx_step(FX_ACCENT);
+    float d = PV_FAR(fx_step)(FX_ACCENT);
     if (d < 0.0f) {
         ac_mask = 0;
         return;
@@ -1961,7 +2000,7 @@ static void step_tick(void)
     trp_base = run && (gstep & trp_cycle()) ? trp_base + step_len : 0;
     step_pos = 0;
     step_begin_len();
-    rev_now = (uint8_t)(fx_on[FX_REVERSE] && rev_odds());
+    rev_now = (uint8_t)(fx_on[FX_REVERSE] && PV_FAR(rev_odds)());
     if ((gstep & trp_cycle()) == 0u)
         trp_j = trp_n;                                     /* a new cycle: TRIPLET starts it below, or nothing does */
     if (scene_due && (!run || (gstep & 7u) == 0u)) {       /* a scene on its way lands on the bar */
@@ -1971,7 +2010,7 @@ static void step_tick(void)
                 pv_val[i] = v[i];
         scene_due = 0;
         pv_ui.scene_gen++;
-        seed_now();                                        /* its PATTERN's dice and its keys from this step on */
+        PV_FAR(seed_now)();                                /* its PATTERN's dice and its keys from this step on */
         keys_scene(0);
     }
     /* ... and the dice with it; KEEP holds what it took, so they wait for it to let go */
@@ -2004,7 +2043,7 @@ static void step_tick(void)
         int s;
         cyc = (cyc + 1) % nheld;
         s = held[cyc];
-        trig_slice_at(cur_brk, s, 0.0f, held_amp[cyc], 1);
+        PV_FAR(trig_slice_at)(cur_brk, s, 0.0f, held_amp[cyc], 1);
         rec.slice = prec.slice = (int8_t)s;
         rec.brk = -1;
         prec_any = 1;
@@ -2022,7 +2061,7 @@ static void step_tick(void)
             trp_n = (uint8_t)(g == 1 ? 6 : 3);
             trp_sp = sps * (g == 0 ? 0.666667f : g == 1 ? 0.333333f : 1.333333f);
             trp_j = 0;
-            trp_tick();
+            PV_FAR(trp_tick)();
         }
         return;
     }
@@ -2061,7 +2100,7 @@ static void step_tick(void)
             return;
         }
         if (rule >= 0 && (t != s || bi != cur_brk || amp != 1.0f)) {
-            trig_slice_at(bi, t, 0.0f, who ? human(amp) : amp, who);
+            PV_FAR(trig_slice_at)(bi, t, 0.0f, who ? human(amp) : amp, who);
             if (mine) {
                 rec.slice = (int8_t)t;
                 rec.brk = (int8_t)(bi != cur_brk ? bi : -1);
@@ -2076,7 +2115,7 @@ static void step_tick(void)
             t = g_cut_slice;
             who = PA_WHO(g_act) >= 0 ? PA_WHO(g_act) : 2;
             amp = PA_WHO(g_act) >= 0 ? g_amp : 1.0f;
-            trig_slice_at(bi, t, 0.0f, who ? human(amp) : amp, who);
+            PV_FAR(trig_slice_at)(bi, t, 0.0f, who ? human(amp) : amp, who);
             if (PA_WHO(g_act) >= 0) {
                 ui_dice = PV_DICE_CUT;
                 HD[cur].life = -1;                         /* (a rule's: it sounds until the next thing starts) */
@@ -2084,11 +2123,11 @@ static void step_tick(void)
         } else {
             t = fx_on[FX_SHUFFLE] ? shuffle_of(s) : s;
             if (t != s) {                                  /* SHUFFLE: another slice stands in, and KEEP keeps it */
-                trig_slice_at(cur_brk, t, 0.0f, 1.0f, 2);
+                PV_FAR(trig_slice_at)(cur_brk, t, 0.0f, 1.0f, 2);
                 rec.slice = (int8_t)t;
                 rec.brk = -1;
             } else {
-                trig_slice_at(cur_brk, s, 0.0f, 1.0f, 0);
+                PV_FAR(trig_slice_at)(cur_brk, s, 0.0f, 1.0f, 0);
             }
         }
         if (rat_n) {                                       /* LIFE: this step's slice again, by the clock */
@@ -2212,7 +2251,7 @@ static float lim_env;
 /* the block */
 static float BL[PV_MAXBLOCK], BRt[PV_MAXBLOCK];
 
-static inline uint8_t mu_enc(int s)
+static inline PV_RAM uint8_t mu_enc(int s)
 {
     int sign = 0, exp = 7, mask = 0x4000;
     if (s < 0) {
@@ -2261,10 +2300,10 @@ static void fx_clear(void)                                 /* every tail and eve
 /* ================================================================ settings into numbers ========================== */
 /* What moves in time reads the song: song0 is where the block begins, in steps, and dsong one sample's worth. */
 static float song0, dsong;
-static inline float ph_of(float steps) { float p = song0 / steps; return p - (float)(int)p; }
+static inline PV_RAM float ph_of(float steps) { float p = song0 / steps; return p - (float)(int)p; }
 static const float EC_FRAC[5] = { 0.5f, 0.666667f, 1.0f, 1.5f, 2.0f };
 static const float SCR_FRAC[8] = { 2.0f, 1.0f, 0.666667f, 0.5f, 0.333333f, 0.25f, 0.166667f, 0.125f };
-static void apply(int n)
+static PV_RAM void apply(int n)
 {
     float v, a, t;
     int i;
@@ -2418,7 +2457,7 @@ static void apply(int n)
  * and RESET starts the same ones from the top. KEEP holds
  * the two bars it took, the part locks' beats among them. Stopped, the beats are counted on the clock that never
  * stops, so a part lock still comes and goes under a slice played by hand. */
-static uint32_t lock_step(void)                            /* the step whose beat the part locks go by */
+static PV_RAM uint32_t lock_step(void)                     /* the step whose beat the part locks go by */
 {
     uint32_t s = run ? gstep : lfo_step;
     if (s == 0xFFFFFFFFu)                                  /* PLAY, before its first step: that step */
@@ -2427,7 +2466,8 @@ static uint32_t lock_step(void)                            /* the step whose bea
         s = keep_t - ((keep_t - s) & KM);
     return s;
 }
-static uint32_t lock_pattern(uint32_t seed, int k, int level, uint32_t var)   /* bit b: on for beat b of the phrase */
+/* bit b: on for beat b of the phrase */
+static PV_RAM uint32_t lock_pattern(uint32_t seed, int k, int level, uint32_t var)
 {
     uint32_t lane = dice_lane(seed, 0x4C4F434Bu + (uint32_t)k), m = 0, b;
     uint32_t n = dice_count(PV_LOCK_BEATS, (uint32_t)level * (65536u / PV_LOCK_ON));
@@ -2437,7 +2477,7 @@ static uint32_t lock_pattern(uint32_t seed, int k, int level, uint32_t var)   /*
 }
 static uint32_t lk_var[PV_NKEYS], lk_seed[PV_NKEYS];       /* what key k's pattern was worked out from, and the pattern: */
 static uint8_t lk_lv[PV_NKEYS], lk_mask[PV_NKEYS];         /* the dice are asked once a ranking, not once a block */
-static int lock_now(int k)                                 /* is key k's lock holding its effect on, this block? */
+static PV_RAM int lock_now(int k)                          /* is key k's lock holding its effect on, this block? */
 {
     int level = pv_lock_get(pv_val, k);
     uint32_t beat, var;
@@ -2456,19 +2496,19 @@ static int lock_now(int k)                                 /* is key k's lock ho
 int pv_lock_beats(int key, int *beat)
 {
     int level = pv_lock_get(pv_val, key);
-    uint32_t b = lock_step() >> 1;
+    uint32_t b = PV_FAR(lock_step)() >> 1;
     if (beat)
         *beat = (int)(b % PV_LOCK_BEATS);
     if (level <= 0 || level >= PV_LOCK_ON)
         return 0;
-    return (int)lock_pattern(rng_seed, key, level, lkv[key]);
+    return (int)PV_FAR(lock_pattern)(rng_seed, key, level, lkv[key]);
 }
 
 /* ================================================================ the keys ======================================== */
 /* Who holds each key down and how deep, then each effect from the keys that hold it: on when any is, as deep as the
  * deepest, with the settings of the key that counts most (a finger's before a lock's before the ghost's; of two
  * fingers, the later). A key that only holds an effect still gives it its settings: tails ring on as the key says. */
-static void to_grains(void)                                /* the slice that sounds goes on as grains, from where it is */
+static PV_RAM void to_grains(void)                         /* the slice that sounds goes on as grains, from where it is */
 {
     head_t *h = &HD[cur];
     if (h->on && !h->grain) {
@@ -2480,12 +2520,12 @@ static void to_grains(void)                                /* the slice that sou
 /* A lock on an effect that sounds by itself (the rolls and NOISE), or that holds what sounds (STOP, SCRATCH, STRETCH,
  * HALF), rests while the break stands and no slice is held: STOP is silence, and a slice ends with its key. Under a
  * slice played by hand it is there, as every lock. */
-static int lock_rests(int fx)
+static PV_RAM int lock_rests(int fx)
 {
     return !run && !nheld && (fx == FX_ROLL || fx == FX_BOUNCE || fx == FX_BUILD || fx == FX_NOISE || fx == FX_STOP ||
                               fx == FX_SCRATCH || fx == FX_STRETCH || fx == FX_HALF);
 }
-static void keys_update(void)
+static PV_RAM void keys_update(void)
 {
     uint16_t on = 0, gh = 0;
     int k, e, mode = -1, time_was = hold_heads, was_roll = roll_on, was_mode = rp_mode, was_trp = trp_on, was_half = half_on;
@@ -2664,7 +2704,7 @@ void pv_ev_reset(const int16_t *v)
     ev_put(0, EV_RESET, 0, 0, 0);
 }
 void pv_seed(uint32_t s) { seed_rolled = rng = rng_seed = s ? s : 1u; }
-uint32_t pv_pattern_seed(int n) { return dice_lane(0x50415454u, (uint32_t)n); }
+PV_INL uint32_t pv_pattern_seed(int n) { return dice_lane(0x50415454u, (uint32_t)n); }
 __attribute__((noinline)) void pv_dice_get(pv_dice_t *d)   /* (the main loop: a byte the audio side writes is read whole) */
 {
     d->rolled = seed_rolled;
@@ -2694,7 +2734,7 @@ void pv_ev_dice(const pv_dice_t *d, int pattern)
 
 static void lib_clear(void);
 /* the loop's place is given, here and now: the beat's count starts from it */
-static void tape_anchor(void)
+static PV_RAM void tape_anchor(void)
 {
     float into = run ? (float)(beat_off + step_pos) / (2.0f * sps) : 0.0f;
     tp_beat0 = run ? (int32_t)(gstep >> 1) : 0;
@@ -2729,7 +2769,7 @@ static void do_reset(void)
     dice_due = 0;                                          /* (NEW or A/B on its way: the scene as saved wins; a VARY
                                                             * that waited ends in rules_clear below) */
     pv_ui.scene_gen++;
-    seed_now();                                            /* (the scene's PATTERN, before its dice are taken below) */
+    PV_FAR(seed_now)();                                    /* (the scene's PATTERN, before its dice are taken below) */
     memset(fx_on, 0, sizeof fx_on);                        /* a key still held comes on again, as a new press */
     memset(key_on, 0, sizeof key_on);
     kept = 0;
@@ -2770,7 +2810,7 @@ static void do_reset(void)
         HD[i].on = 0;
     cur = 0;                                               /* the heads take turns from the first again: they are summed in order */
     ui_slice = -1;
-    apply(blk_n);                                          /* the scene's numbers, before the tails are cleared to them */
+    PV_FAR(apply)(blk_n);                                  /* the scene's numbers, before the tails are cleared to them */
     fx_clear();
     lib_clear();
     for (i = 0; i < (int)HIST_N; i++)
@@ -2796,7 +2836,7 @@ static void tape_tap(void)
     if (tp_rest) {                                         /* at rest: it plays again, from its top */
         tp_rest = 0;
         tp_pos = pl_at(tp_top, tp_len);
-        tape_anchor();
+        PV_FAR(tape_anchor)();
     } else if (tp_state == PV_TAPE_EMPTY)
         tp_state = PV_TAPE_WAIT;                           /* taken as soon as the bars are all there */
     else if (tp_state == PV_TAPE_WAIT)
@@ -2956,11 +2996,11 @@ static void events(void)
                     roll_slice = (int)a;
                     roll_start = sl_start(brk_at(cur_brk), (int)a);
                     roll_k = 0;
-                    rp_tick();
+                    PV_FAR(rp_tick)();
                 } else {
                     if (hold_heads)
                         HD[cur].life = -1;
-                    trig_slice_at(cur_brk, (int)a, 0.0f, amp, 1);
+                    PV_FAR(trig_slice_at)(cur_brk, (int)a, 0.0f, amp, 1);
                     if (hold_heads)
                         HD[cur].life = -1;
                 }
@@ -2973,7 +3013,7 @@ static void events(void)
                     prec_any = 1;
                 }
             } else if (!nheld && !roll_on && !hold_heads) {
-                resync();
+                PV_FAR(resync)();
             }
             break;
         case EV_PAD:
@@ -3047,7 +3087,7 @@ static void events(void)
 }
 
 /* ================================================================ the block: heads =============================== */
-static void heads(float *l, float *r, int i0, int m)
+static PV_RAM void heads(float *l, float *r, int i0, int m)
 {
     for (int k = 0; k < NHEAD; k++) {
         head_t *h = &HD[k];
@@ -3195,7 +3235,7 @@ static void heads(float *l, float *r, int i0, int m)
 }
 
 /* the time and the level of every sample of a stretch of the block */
-static void time_fill(int i0, int m)
+static PV_RAM void time_fill(int i0, int m)
 {
     static const float HALF_SP[4] = { 0.5f, 0.666667f, 0.75f, 0.25f };
     float wow = 1.0f, gl = (float)step_len * gate_frac, ga = f_coef(0.0004f), gr = f_coef(0.004f);
@@ -3284,12 +3324,12 @@ static void time_fill(int i0, int m)
 }
 
 /* ================================================================ the block ====================================== */
-void pv_begin(int n)
+PV_RAM void pv_begin(int n)
 {
     seed_now();                                            /* the dice: the pattern the scene names, or what PLAY rolled */
     blk_n = n < 1 ? 1 : n > PV_MAXBLOCK ? PV_MAXBLOCK : n;
     vb_cur ^= 1;
-    events();
+    PV_FAR(events)();                                      /* (in the flash: most blocks have none) */
     apply(blk_n);
     {                                                      /* REVERSE let go: back to the break */
         uint8_t was = rev_was;
@@ -3307,12 +3347,13 @@ void pv_begin(int n)
 /* ================================================================ the library's colours ========================== */
 /* Each runs only while its effect is on (or its fade is not over) and clears its memory otherwise. What moves in time
  * reads the song: song0 is where the block begins, in steps, and dsong one sample's worth. */
-static inline float wet_of(float a) { return a > 0.25f ? 1.0f : a * 4.0f; }   /* all of it from the lightest touch on */
+static inline PV_RAM float wet_of(float a) { return a > 0.25f ? 1.0f : a * 4.0f; }   /* all of it from the lightest
+                                                                                      * touch on */
 
 /* KILL: the lows, the mids, everything or the highs, out and back in FADE's time; FLICK: out for the first half of
  * every quarter, eighth or sixteenth and back for the second */
 static float kl_a, kl1[2], kl2[2];
-static void c_kill(float *l, float *r, int n)
+static PV_RAM void c_kill(float *l, float *r, int n)
 {
     static const float FL[4] = { 0.0f, 2.0f, 1.0f, 0.5f };
     float tgt = fx_on[FX_KILL] ? 1.0f : 0.0f, fl = FL[fint(FX_KILL, 2) & 3], c, a = kl_a, *ch[2];
@@ -3354,7 +3395,7 @@ static void c_kill(float *l, float *r, int n)
 /* RADIO: one narrow band, driven */
 static float rd1[2], rd2[2], rd_g = 1.0f, rd_tgt = 1.0f;   /* ... and the station's level as it drops in and out */
 static int rd_left;                      /* ... samples until the station may drop again */
-static void c_radio(float *l, float *r, int n)
+static PV_RAM void c_radio(float *l, float *r, int n)
 {
     float a = fx_xs[FX_RADIO], g, mk, w, *ch[2];
     int i, k;
@@ -3395,7 +3436,7 @@ static void c_radio(float *l, float *r, int n)
 
 /* FUZZ: a hard clip on the lows, the highs or all of it; OCTAVE folds it over (a rectifier) */
 static float fz_lp[2], fz_dc[2];
-static void c_fuzz(float *l, float *r, int n)
+static PV_RAM void c_fuzz(float *l, float *r, int n)
 {
     float a = fx_xs[FX_FUZZ], g, mk, band, oct, wl, wh, w, lc, *ch[2];
     int i, k;
@@ -3434,7 +3475,7 @@ static void c_fuzz(float *l, float *r, int n)
 
 /* RING: times a sine, a square, a saw or held noise at NOTE; MELODY moves NOTE around a minor pentatonic in time */
 static float rg_ph, rg_sh;
-static void c_ring(float *l, float *r, int n)
+static PV_RAM void c_ring(float *l, float *r, int n)
 {
     static const int8_t PENTA[8] = { 0, 3, 5, 7, 10, 12, -2, -5 };
     static const float MEL[5] = { 0.0f, 8.0f, 4.0f, 2.0f, 1.0f };
@@ -3462,7 +3503,7 @@ static void c_ring(float *l, float *r, int n)
 
 /* WAH: a resonant low-pass that swings with the song, climbs, jumps to a place the dice pick, or opens with the drums */
 static float wh1[2], wh2[2], wh_env;
-static void c_wah(float *l, float *r, int n)
+static PV_RAM void c_wah(float *l, float *r, int n)
 {
     static const float STEPS[7] = { 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.666667f, 0.5f };
     float a = fx_xs[FX_WAH], w, mv, steps = STEPS[fint(FX_WAH, 0) % 7], *ch[2];
@@ -3505,7 +3546,7 @@ static void c_wah(float *l, float *r, int n)
 
 /* VOWEL: a mouth's two formants, A E I O U and between; TALK moves it in time */
 static float vw1[2][2], vw2[2][2];
-static void c_vowel(float *l, float *r, int n)
+static PV_RAM void c_vowel(float *l, float *r, int n)
 {
     static const float F1[5] = { 730.0f, 530.0f, 270.0f, 570.0f, 300.0f }, F2[5] = { 1090.0f, 1840.0f, 2290.0f, 840.0f, 870.0f };
     static const float STEPS[6] = { 0.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f };
@@ -3513,8 +3554,8 @@ static void c_vowel(float *l, float *r, int n)
     int i, k, v0;
     svfc fa, fb;
     if (a < 0.002f) {
-        memset(vw1, 0, sizeof vw1);
-        memset(vw2, 0, sizeof vw2);
+        PV_FAR(memset)(vw1, 0, sizeof vw1);
+        PV_FAR(memset)(vw2, 0, sizeof vw2);
         return;
     }
     pos = fpct(FX_VOWEL, 0) * 4.0f;
@@ -3554,7 +3595,7 @@ static void c_vowel(float *l, float *r, int n)
 
 /* BUILD's other half: the lows drain away as it climbs */
 static float bh1[2], bh2[2], bld_s;
-static void c_build(float *l, float *r, int n)
+static PV_RAM void c_build(float *l, float *r, int n)
 {
     float tgt = roll_on && rp_mode == FX_BUILD ? bld_u * fpct(FX_BUILD, 1) : 0.0f, *ch[2];
     int i, k;
@@ -3580,13 +3621,13 @@ static void c_build(float *l, float *r, int n)
 
 /* PHASE: STAGES all-passes a side, swept with the song, fed back */
 static float pz[2][8], pz_fb[2];
-static void c_phase(float *l, float *r, int n)
+static PV_RAM void c_phase(float *l, float *r, int n)
 {
     static const float STEPS[6] = { 64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f };
     float a = fx_xs[FX_PHASE], w, fb, ph, *ch[2];
     int i, k, s, ns = 2 + 2 * (fint(FX_PHASE, 1) & 3);
     if (a < 0.002f) {
-        memset(pz, 0, sizeof pz);
+        PV_FAR(memset)(pz, 0, sizeof pz);
         pz_fb[0] = pz_fb[1] = 0.0f;
         return;
     }
@@ -3615,7 +3656,7 @@ static void c_phase(float *l, float *r, int n)
 }
 
 /* a delay line read between its samples, d behind where it is written */
-static inline float dl_read(const float *b, int size, int w, float d)
+static inline PV_RAM float dl_read(const float *b, int size, int w, float d)
 {
     float rp = (float)w - d;
     int i0, i1;
@@ -3635,7 +3676,7 @@ static inline float dl_read(const float *b, int size, int w, float d)
 static float fl_buf[2][FL_N], fl_d[2];
 static int fl_w;
 static uint8_t fl_live;
-static void c_flange(float *l, float *r, int n)
+static PV_RAM void c_flange(float *l, float *r, int n)
 {
     static const float STEPS[6] = { 64.0f, 32.0f, 16.0f, 8.0f, 4.0f, 2.0f };
     float a = fx_xs[FX_FLANGE], w, fb, ph, *ch[2];
@@ -3648,7 +3689,7 @@ static void c_flange(float *l, float *r, int n)
     fb = fbip(FX_FLANGE, 2) * 0.9f;
     w = wet_of(a);
     if (!fl_live) {
-        memset(fl_buf, 0, sizeof fl_buf);
+        PV_FAR(memset)(fl_buf, 0, sizeof fl_buf);
         fl_d[0] = fl_d[1] = 0.0f;
         fl_live = 1;
     }
@@ -3685,7 +3726,7 @@ static float ww_buf[2][WW_N], fm_buf[2][FM_N];
 static int ww_w, fm_w;
 static float ww_ph, ww_mix, ww_from, ww_to, fm_ph, fm_mix;
 static uint8_t ww_live, fm_live;
-static void c_wobble(float *l, float *r, int n)
+static PV_RAM void c_wobble(float *l, float *r, int n)
 {
     static const float STEPS[7] = { 8.0f, 4.0f, 2.0f, 1.0f, 0.666667f, 0.5f, 0.25f };
     static const float ZAP[4] = { 0.0f, 2.0f, 1.0f, 0.5f };
@@ -3703,7 +3744,7 @@ static void c_wobble(float *l, float *r, int n)
         if (amp > (float)(WW_N / 2 - 8))
             amp = (float)(WW_N / 2 - 8);
         if (!ww_live) {
-            memset(ww_buf, 0, sizeof ww_buf);
+            PV_FAR(memset)(ww_buf, 0, sizeof ww_buf);
             ww_live = 1;
             ww_from = ww_to = 1.0f;
         }
@@ -3750,7 +3791,7 @@ static void c_wobble(float *l, float *r, int n)
         if (amp > (float)(FM_N / 2 - 8))
             amp = (float)(FM_N / 2 - 8);
         if (!fm_live) {
-            memset(fm_buf, 0, sizeof fm_buf);
+            PV_FAR(memset)(fm_buf, 0, sizeof fm_buf);
             fm_live = 1;
         }
         for (i = 0; i < n; i++) {
@@ -3779,7 +3820,7 @@ static void c_wobble(float *l, float *r, int n)
 static float un_buf[2][UN_N], un_ph[2][UN_V];
 static int un_w;
 static uint8_t un_live;
-static void c_unison(float *l, float *r, int n)
+static PV_RAM void c_unison(float *l, float *r, int n)
 {
     static const float BASE[UN_V] = { 0.014f, 0.024f, 0.009f }, RT[UN_V] = { 1.13f, 1.71f, 0.83f };
     float a = fx_xs[FX_UNISON], m, det = fpct(FX_UNISON, 0) * 0.006f * SR, sp = fpct(FX_UNISON, 2), gs, go;
@@ -3789,7 +3830,7 @@ static void c_unison(float *l, float *r, int n)
         return;
     }
     if (!un_live) {
-        memset(un_buf, 0, sizeof un_buf);
+        PV_FAR(memset)(un_buf, 0, sizeof un_buf);
         un_live = 1;
     }
     m = a * 0.75f * (nv == 1 ? 1.0f : nv == 2 ? 0.7f : 0.58f);
@@ -3830,7 +3871,7 @@ static void c_unison(float *l, float *r, int n)
 static float oc_buf[OC_N], oc_ph, oc_ph2, oc_y;
 static int oc_w;
 static uint8_t oc_live;
-static inline float oc_read(int wp, float ph, int up)
+static inline PV_RAM float oc_read(int wp, float ph, int up)
 {
     float p1 = ph + 0.5f, w0, w1;
     if (p1 >= 1.0f)
@@ -3840,7 +3881,7 @@ static inline float oc_read(int wp, float ph, int up)
     return w0 * w0 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - ph : ph)) +
            w1 * w1 * dl_read(oc_buf, OC_N, wp, 2.0f + OC_W * (up ? 1.0f - p1 : p1));
 }
-static void c_octave(float *l, float *r, int n)
+static PV_RAM void c_octave(float *l, float *r, int n)
 {
     static const int8_t SHIFT[6] = { -12, -7, -5, 5, 7, 12 }, SEC[7] = { 0, 7, 5, -5, -7, 12, -12 };
     float a = fx_xs[FX_OCTAVE], m, dry, wet, ratio, inc, inc2 = 0.0f, ph = oc_ph, ph2 = oc_ph2, fb = fpct(FX_OCTAVE, 2) * 0.62f, y1 = oc_y;
@@ -3850,7 +3891,7 @@ static void c_octave(float *l, float *r, int n)
         return;
     }
     if (!oc_live) {
-        memset(oc_buf, 0, sizeof oc_buf);
+        PV_FAR(memset)(oc_buf, 0, sizeof oc_buf);
         oc_live = 1;
         y1 = 0.0f;
     }
@@ -3889,8 +3930,8 @@ static void c_octave(float *l, float *r, int n)
     oc_y = rest(y1);
 }
 
-static inline int ac_at(int i) { return (int)((ac_mask >> ((uint32_t)(song0 + (float)i * dsong) & 15u)) & 1u); }
-static void c_accent(float *l, float *r, int n)            /* ACCENT's levels and DARK (its ECHO is the echo's send) */
+static inline PV_RAM int ac_at(int i) { return (int)((ac_mask >> ((uint32_t)(song0 + (float)i * dsong) & 15u)) & 1u); }
+static PV_RAM void c_accent(float *l, float *r, int n)     /* ACCENT's levels and DARK (its ECHO is the echo's send) */
 {
     float a = fx_xs[FX_ACCENT], g = ac_g, w = ac_w, z0 = ac_lp[0], z1 = ac_lp[1], c = f_coef(0.001f), kl = 0.082f;
     int i, kind = fint(FX_ACCENT, 0) % 3;
@@ -3918,7 +3959,7 @@ static void c_accent(float *l, float *r, int n)            /* ACCENT's levels an
 
 /* NOISE: hiss, vinyl crackle, bursts on the backbeat or a riser, coloured; RIDE: steady, or only where the drums are */
 static float ns_env, ns1[2], ns2[2], ns_t, ns_ck[2];
-static void c_noise(float *l, float *r, int n)
+static PV_RAM void c_noise(float *l, float *r, int n)
 {
     float a = fx_xs[FX_NOISE], lvl, ride, col, e = ns_env, i1 = ns1[0], i2 = ns2[0], j1 = ns1[1], j2 = ns2[1], v1, v2;
     int i, type = fint(FX_NOISE, 0) & 3;
@@ -3979,13 +4020,13 @@ static void c_noise(float *l, float *r, int n)
  * the kicks that play (found in the lows); PAN: smooth, hard, a side for each hit, or a place the dice pick */
 static float gt_g = 1.0f, pm_g = 1.0f, pn_p, pm_lp, pm_ef, pm_es, pm_t = 9.0f, pn_ef, pn_es, pn_side = 1.0f, pn_lp[2];
 static int pn_rf;
-static inline int onset(float e, float *ef, float *es, float rel, float slow)   /* a hit: the level jumps over its mean */
+static inline PV_RAM int onset(float e, float *ef, float *es, float rel, float slow)   /* a hit: the level jumps over its mean */
 {
     *ef = e > *ef ? e : *ef * rel;
     *es += (e - *es) * slow;
     return *ef > 2.0f * *es + 0.01f;
 }
-static void c_level(float *l, float *r, int n)
+static PV_RAM void c_level(float *l, float *r, int n)
 {
     float a = fx_xs[FX_CHOP];
     int i;
@@ -4136,7 +4177,7 @@ static void lib_clear(void)                                /* the library's colo
     fl_w = ww_w = fm_w = un_w = oc_w = 0;
 }
 
-static void colours(float *l, float *r, int n)
+static PV_RAM void colours(float *l, float *r, int n)
 {
     int i, c;
     float *ch[2];
@@ -4350,7 +4391,7 @@ static void colours(float *l, float *r, int n)
                     ea *= ec_hush;
                     eb *= ec_hush;
                     if (ec_hush <= 0.0f) {
-                        memset(ec_buf, 0, sizeof ec_buf);
+                        PV_FAR(memset)(ec_buf, 0, sizeof ec_buf);
                         ea = eb = ec_hush = ec_a0 = ec_a1 = ec_b0 = ec_b1 = ec_lp = ec_hp = 0.0f;
                         ec_quiet = EC_N * 8;
                     }
@@ -4362,19 +4403,19 @@ static void colours(float *l, float *r, int n)
     }
 }
 
-void pv_main(int n)
+PV_RAM void pv_main(int n)
 {
     int i = 0;
     pv_started = 1;
     if (n > PV_MAXBLOCK)
         n = PV_MAXBLOCK;
-    memset(BL, 0, (size_t)n * sizeof(float));
-    memset(BRt, 0, (size_t)n * sizeof(float));
+    PV_FAR(memset)(BL, 0, (size_t)n * sizeof(float));
+    PV_FAR(memset)(BRt, 0, (size_t)n * sizeof(float));
     while (i < n) {
         int m = n - i, left, trp = 0;
         float trp_at = 0.0f;
         if (step_pos >= step_len)
-            step_tick();
+            PV_FAR(step_tick)();                           /* (in the flash: once a step, not once a block) */
         if (!i) {                                          /* the block's place in the song, read after a step that begins
                                                             * with the block: PLAY and RESET leave the count a step behind
                                                             * till that tick, and their first block was step 255's to what
@@ -4574,7 +4615,7 @@ void pv_verb(int n)
 }
 
 /* the tape's speed from here to the next beat: there it is exactly where the beat says. Called every block. */
-static void tape_aim(void)
+static PV_RAM void tape_aim(void)
 {
     float nominal = tp_spd * tp_per / (2.0f * sps), left, want, err, len = (float)tp_len, lim;
     int32_t nb;
@@ -4608,7 +4649,7 @@ static void tape_aim(void)
 }
 
 /* the tape loop: one sample of it; live is what it hears */
-static inline float tape_step(float live)
+static inline PV_RAM float tape_step(float live)
 {
     float out, a, b;
     int ia, ib, ja, jb;
@@ -4706,7 +4747,7 @@ static inline float tape_step(float live)
     return tp_lp * tp_level * tp_dip;
 }
 
-void pv_end(float *l, float *r, int n)
+PV_RAM void pv_end(float *l, float *r, int n)
 {
     int i;
     float pk = 0.0f, rel = f_coef(0.09f);

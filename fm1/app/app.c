@@ -12,6 +12,11 @@
  * is pv_map.h's: the buttons' table (PV_BUTTONS) sends every press through pk_act, the one place an action is done,
  * and the knobs' table (PV_KNOBS) through pk_turn. */
 #include "pv_engine.h"
+/* pv_begin, pv_main and pv_end run from RAM on the FM-1 (pv_engine.c, PV_RAM), too far from here for a plain call:
+ * app_render calls them through fm1-base's PLAT_FAR. The VIBE edition has no plat.h: there the call is plain. */
+#ifndef PLAT_FAR
+#define PLAT_FAR(fn) fn
+#endif
 #include "spk_voice.h"                 /* the built-in speaker's voice */
 
 /* ----------------------------------------------------------------- scenes --- */
@@ -407,12 +412,12 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         pk_wait = plat_ticks24() - pk_mark_t;
         pk_mark = 0;
     }
-    pv_begin((int)n);
+    PLAT_FAR(pv_begin)((int)n);
 #ifdef APP_LOG
     tb = plat_ticks24();
 #endif
     on2 = pk_two && pv_verb_busy() && plat_cpu2_on() && plat_cpu2_run(pk_job, n);
-    pv_main((int)n);
+    PLAT_FAR(pv_main)((int)n);
 #ifdef APP_LOG
     tm = plat_ticks24();
 #endif
@@ -421,7 +426,7 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 #ifdef APP_LOG
     tj = plat_ticks24();
 #endif
-    pv_end(pk_l, pk_r, (int)n);
+    PLAT_FAR(pv_end)(pk_l, pk_r, (int)n);
 #ifdef APP_LOG
     te = plat_ticks24();
 #endif
