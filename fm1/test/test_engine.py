@@ -2104,9 +2104,10 @@ def test_fixes_45():
 
 
 def test_roll_as_is():
-    """ROLL as it plays today, in numbers: its third setting is to become a list of characters, and a roll with that
-    setting at rest must come out of it the sample it went in. Each take's sum is printed (nothing is compared here:
-    the next change to the roll is held against this run's sums)."""
+    """ROLL with its third setting at rest (EVEN), in numbers: each take's sum is printed, and nothing is compared
+    here (the next change to the roll is held against this run's sums). When that setting became the list of
+    characters (4.5), the four takes locked on mid-run came out the sample they went in: e9685262, 8d53b0d5,
+    19b6742e and 03adfd1d before and after. The two from PLAY changed, as meant: they are on the bar's grid now."""
     import zlib
 
     def crc(script):
@@ -2131,7 +2132,7 @@ def test_roll_chars():
     b = BANK[0]
     step = RATE * 60 / round(b.bpm10 / 10) / 2               # samples a step (an eighth note)
     t0 = int(round(8 * step))                                # where the roll begins
-    MARKED = False                                           # (False: the numbers are shown and nothing fails yet)
+    MARKED = True                                            # (False: the numbers are shown and nothing fails)
 
     def told(name, got):
         ok, words = got
@@ -2224,12 +2225,18 @@ def test_roll_chars():
         def bar2(seed):
             r = take(f"pseed {seed}\nkset 1 CHAR 6\n", bars=5)
             return r, [sorted(set(int(round(v * 2)) % 8 for v in moves(r, 8.0 * k - 0.25, 8.0 * k + 7.75))) for k in range(1, 4)]
+
+        def rule(seed):                                      # the rule written again: a bar's figure is eight bits of
+            s = dice_lane(0x50415454, seed)                  # the pattern's seed, five further on each bar, four bars
+            return [[i for i in range(8) if ((s >> (((k + 1) & 3) * 5)) | 0x11) >> i & 1] for k in range(1, 4)]
         (a, fa), (a2, _), (c, fc), (d, fd) = bar2(5), bar2(5), bar2(37), bar2(12)
         same = np.array_equal(a.x, a2.x)
-        differ = len({str(fa), str(fc), str(fd)})
-        return same and differ >= 2 and all(0 in bar and 2 <= len(bar) for bar in fa + fc + fd), (
-            f"DICE: the places of every eight that sound, bar by bar: pattern 5 {fa}, pattern 37 {fc}, pattern 12 {fd}; "
-            f"the same pattern twice is the same sound ({same})")
+        spelt = fa == rule(5) and fc == rule(37) and fd == rule(12)
+        full = sum(len(bar) == 8 for bar in fa + fc + fd)
+        return same and spelt and full <= 1 and len({str(fa), str(fc), str(fd)}) == 3, (
+            f"DICE: the places of every eight that sound, bar by bar: pattern 5 {fa}, pattern 37 {fc}, pattern 12 {fd}: "
+            f"what the pattern's seed spells, the first and the fifth in every one ({spelt}); all eight, as EVEN has "
+            f"them, in {full} of the nine bars; the same pattern twice is the same sound ({same})")
 
     def any_():
         e = take("pseed 5\n", block=256).x

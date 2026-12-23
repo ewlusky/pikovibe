@@ -573,10 +573,11 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   EVEN is the roll as it was. FADE and SWELL are RAMP's two ends, over sixteen repeats. SLOWS runs down, a rate
   slower every beat, and starts again after two bars; lean on the key and it holds its speed. SWING is long, short.
   GALLOP and 3-3-2 leave repeats out in those figures, and the one before rings on. PAIR takes turns with the slice
-  a beat away: kick, snare, kick, snare. With DICE the pattern's dice write the figure, a bar at a time, and with ANY
-  they pick the character each time a roll begins: both are the same every time round, come back with RESET and
-  change with NEW. Every character goes with every RATE and every BEND. The ghost's rolls have the key's character
-  too: RUSH (scene 7) has ANY on its second roll, GLITCH (scene 14) DICE.
+  a beat away: kick, snare, kick, snare. With DICE the pattern's dice write the figure, a bar at a time (which of
+  every eight repeats sound; the first and the fifth always do), and with ANY they pick the character each time a
+  roll begins: both are the same every time round, come back with RESET and change with NEW. Every character goes
+  with every RATE and every BEND. The ghost's rolls have the key's character too: RUSH (scene 7) has ANY on its
+  second roll, GLITCH (scene 14) DICE.
   A scene saved before 4.5 keeps what it had: RAMP to the left is FADE, RAMP at 0 EVEN, RAMP at 8 or more SWELL
   (FADE sits left of EVEN and SWELL at the far right for that). Only a RAMP of 1 to 7, a swell of a beat at most,
   now plays the character of that number.
@@ -605,8 +606,8 @@ The kits are listed in [bank/SOURCES.md](bank/SOURCES.md).
   the kit's rate, and it marks them.
 - **Room in the flash.** The code that runs from RAM and the start values are stored packed and unpacked at
   power-on (fm1-base's `boot_pack`), the manual's sentences' pointers are out of the FM-1's tables, and RESAMPLE's
-  coder reads the same table of steps as the player. With this version's fixes in, about 4.5 KB of the 880,572
-  bytes the image may be are free, where 4.4 had 1.2 KB. Nothing you hear or press changes by it; the build prints
+  coder reads the same table of steps as the player. With this version's fixes and ROLL's characters in (those
+  take 400 bytes), about 4.1 KB of the 880,572 bytes the image may be are free, where 4.4 had 1.2 KB. Nothing you hear or press changes by it; the build prints
   what each function takes (`tools/size_report.py`), so the next feature's cost is seen before it is built.
 
 ## Changes in 4.4

@@ -977,8 +977,8 @@ static void rp_tick(void)
     } else if (ch == RC_332) {                             /* three, three, two */
         fig = 0x49u;
     } else if (ch == RC_DICE) {                            /* the pattern's: a figure a bar, four bars of them, back */
-        fig = rng_seed >> (((rule_step() >> 3) & 3u) * 5u);   /* with RESET, other ones with NEW, KEEP's under KEEP */
-        fig |= (fig >> 9) | 1u;
+        fig = (rng_seed >> (((rule_step() >> 3) & 3u) * 5u)) | 0x11u;   /* with RESET, other ones with NEW, KEEP's
+                                                            * under KEEP. The first and the fifth always sound */
     } else if (ch == RC_PAIR && (roll_k & 1)) {            /* every second repeat is the slice a beat away, when the */
         const pv_brk_t *b = brk_at(roll_brk);              /* kit has a drum there */
         if (b->kind[(s ^ 2) & (PV_NSL - 1)] != PV_KIND_REST) {
