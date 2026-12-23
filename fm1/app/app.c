@@ -90,10 +90,11 @@ static const struct {
      * that goes on by itself */
     {5, P_KIT, 5}, {5, P_TEMPO, 97}, {5, P_GHOST, 20}, {5, P_CUTS, 40}, {5, P_COLORS, 45}, {5, P_AGE, 30},
     {5, P_KEYP(9, 0), 80}, {5, P_FEVERY, 3}, {5, P_FTHEN, 1},
-    /* 7 RUSH: the Amen's B, fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second; a
-     * sub under every kick (SUB locked on: a bit a key, 64 the seventh) */
+    /* 7 RUSH: the Amen's B, fast rolls, two of them: sixteenths on the first key, sixteenth triplets on the second,
+     * and that one with the character the dice pick each time it begins (CHAR at ANY, 7); a sub under every kick (SUB
+     * locked on: a bit a key, 64 the seventh) */
     {6, P_SECT, 1}, {6, P_TEMPO, 174}, {6, P_GHOST, 50}, {6, P_CUTS, 50}, {6, P_ROLLS, 80}, {6, P_COLORS, 45},
-    {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7}, {6, P_DRIFT, 60}, {6, P_HUMAN, 30}, {6, P_LOCKS, 64},
+    {6, P_KEYP(0, 0), 6}, {6, P_KEYP(1, 0), 7}, {6, P_KEYP(1, 2), 7}, {6, P_DRIFT, 60}, {6, P_HUMAN, 30}, {6, P_LOCKS, 64},
     /* 8 WARP: FATED's B, the game tune in warps and colours */
     {7, P_KIT, 6}, {7, P_SECT, 1}, {7, P_TEMPO, 186}, {7, P_GHOST, 65}, {7, P_WARPS, 60}, {7, P_COLORS, 55},
     {7, P_KEYP(6, 0), 75}, {7, P_KEYP(2, 0), 70},
@@ -116,9 +117,9 @@ static const struct {
     {12, P_KIT, 3}, {12, P_SECT, 1}, {12, P_TEMPO, 119}, {12, P_GHOST, 55}, {12, P_CUTS, 20}, {12, P_ROLLS, 20},
     {12, P_WARPS, 90}, {12, P_COLORS, 20}, {12, P_AGE, 45}, {12, P_KEYP(3, 0), 55}, {12, P_PHRASE, 3},
     /* 14 GLITCH: the Amen's C in grains, crushed rolls; one pattern of two bars that never moves: a sequence the
-     * dice wrote (PATTERN 14, DRIFT 0), the same at every PLAY */
+     * dice wrote (PATTERN 14, DRIFT 0), the same at every PLAY, and its rolls' figures with it (CHAR at DICE, 6) */
     {13, P_SECT, 2}, {13, P_TEMPO, 160}, {13, P_GHOST, 90}, {13, P_CUTS, 70}, {13, P_ROLLS, 90}, {13, P_COLORS, 80},
-    {13, P_KEYP(0, 0), 7}, {13, P_KEYP(0, 1), -20}, {13, P_KEYP(4, 1), 55}, {13, P_TIME, 1},
+    {13, P_KEYP(0, 0), 7}, {13, P_KEYP(0, 1), -20}, {13, P_KEYP(0, 2), 6}, {13, P_KEYP(4, 1), 55}, {13, P_TIME, 1},
     {13, P_PATTERN, 14}, {13, P_DRIFT, 0}, {13, P_PHRASE, 0},
     /* 15 HALF: the amen at half speed, an octave down */
     {14, P_TEMPO, 84}, {14, P_GHOST, 30}, {14, P_DRIVE, 45}, {14, P_FILTER, -15}, {14, P_AGE, 30},
@@ -237,9 +238,10 @@ static void pk_val_text(pk_txt *o, int id, int v)
     case PK_ST:
         pk_tsigned(o, v);
         break;
-    case PK_LIST: {                                          /* the v-th of "A|B|C" */
-        const char *s = p->list;
-        uint32_t n = 0;
+    case PK_LIST: {                                          /* the v-th of "A|B|C", counted from its lowest (a scene */
+        const char *s = p->list;                             /* from before 4.5 may hold a number past ROLL's list's */
+        uint32_t n = 0;                                      /* ends, RAMP's: it reads as the end it plays as) */
+        v = clamp(v, p->lo, p->hi) - p->lo;
         while (v > 0 && *s)
             if (*s++ == '|')
                 v--;

@@ -260,6 +260,10 @@ no lock anywhere.
   grains. (WOW and FM wobble the pitch after the heads, in a short delay line, so they never move the playhead.)
 - **The repeaters** (ROLL, BOUNCE, BUILD, TRIPLET, SHUFFLE, HALF) move the heads. Their clock is the song's, counted
   in steps from the bar, so a roll in 3/16 or in triplets comes back to the one, and letting go lands on the break.
+  ROLL's characters (4.5) are all read off that clock: a place on the roll's own grid is left out (GALLOP, 3-3-2,
+  DICE's figure from the pattern's seed), comes a third late (SWING) or takes the slice a beat away (PAIR); SLOWS
+  goes a rate down at each beat's line, where the old rate's grid and the new one's meet. No state of its own, so
+  KEEP, RESET and a scene bring a roll back as it was.
 - **The colours** come after, in one order whatever is on: drive, the DJ filter, KILL, RADIO, FUZZ, CRUSH, RING,
   SWEEP, WAH, VOWEL, BUILD's high-pass, PHASE, FLANGE, the pitch wobbles' delay line, UNISON, OCTAVE, NOISE, then
   CHOP, PUMP and PAN, AGE, COMB, the sends to ECHO and VERB, the tape loop, a limiter. An effect that is off costs

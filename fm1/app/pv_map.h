@@ -159,7 +159,7 @@
  *     depth when no pressure is read (0..100), floor (1: the lightest touch is already a quarter of the way),
  *     "what it does" (short: the screen shows it beside the name), "what pressure adds", "more, for the manual") */
 #define PV_FX(X) \
-    X(FX_ROLL,    "ROLL",    "ROL", "CUT",    FAM_ROLL,  4, 1, 4, GH_ROLL,   0, 0, "the slice that sounds repeats", "faster", "The repeats keep to the bar's grid, so 3/16 or a triplet rate lands back on the one.") \
+    X(FX_ROLL,    "ROLL",    "ROL", "CUT",    FAM_ROLL,  4, 1, 4, GH_ROLL,   0, 0, "the slice that sounds repeats", "faster", "The repeats keep to the bar's grid, so 3/16 or a triplet rate lands back on the one. CHAR gives the roll a character; with ANY the pattern's dice pick one each time a roll begins, the same each time round.") \
     X(FX_BOUNCE,  "BOUNCE",  "BNC", "CUT",    FAM_ROLL,  1, 4, 8, GH_FULL, 100, 0, "repeats like a bouncing ball", "", "They speed up over the first half of OVER and slow down over the second, quieter in the middle, as the Pocket Operator's bouncing ball.") \
     X(FX_BUILD,   "BUILD",   "BLD", "CUT",    FAM_NONE,  0, 0, 0, GH_FULL, 100, 0, "a riser: repeats double, the lows drain", "", "Quarters, eighths, sixteenths, thirty-seconds over OVER while a high-pass climbs. Let go on the one. The ghost leaves this one to you.") \
     X(FX_TRIPLET, "TRIPLET", "TRP", "CUT",    FAM_ROLL,  1, 2, 4, GH_FULL, 100, 0, "the beat in triplets", "", "Three of every four sixteenths, evenly spaced across the beat (the Pocket Operator's 6/8).") \
@@ -207,7 +207,7 @@
 #define PV_FXP(X) \
     X(FX_ROLL,    0, "RATE",     PK_LIST,   0,  12,   6, "1/2|3/8|1/4|3/16|1/8|1/8T|1/16|1/16T|1/32|1/32T|1/64|1/64T|1/128", "how often it repeats; pressure makes it faster") \
     X(FX_ROLL,    1, "BEND",     PK_BI,   -50,  50,   0, "", "each repeat lower (left) or higher (right)") \
-    X(FX_ROLL,    2, "RAMP",     PK_BI,   -50,  50,   0, "", "the repeats fade away (left) or swell up from quiet (right), slower further out: up to two bars") \
+    X(FX_ROLL,    2, "CHAR",     PK_LIST,  -1,   8,   0, "FADE|EVEN|SLOWS|SWING|GALLOP|3-3-2|PAIR|DICE|ANY|SWELL", "what the repeats do as they go. EVEN: as they are. FADE away, or SWELL up from quiet, over sixteen repeats. SLOWS: a rate slower every beat, from the top again after two bars. SWING: long, short. GALLOP and 3-3-2 leave repeats out in those figures. PAIR takes turns with the slice a beat away. DICE: the pattern's dice write the figure. ANY: they pick the character") \
     X(FX_BOUNCE,  0, "OVER",     PK_LIST,   0,   2,   1, "1/2|1 BAR|2 BARS", "it speeds up over the first half of this and slows down over the second") \
     X(FX_BOUNCE,  1, "TOP",      PK_LIST,   0,   3,   2, "1/16|1/32|1/64|1/128", "the fastest it gets") \
     X(FX_BOUNCE,  2, "BEND",     PK_BI,   -50,  50,   0, "", "the pitch falls (left) or climbs (right) with the speed") \
